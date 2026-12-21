@@ -13,7 +13,7 @@
 
 #define SORT_ID 1
 #define ATTRS "standard::name,standard::display-name,standard::icon,standard::content-type," \
-              "standard::size,standard::type,standard::is-hidden,standard::is-backup," \
+              "standard::size,standard::type,standard::is-hidden,standard::is-backup,standard::is-symlink," \
               "time::modified"
 
 typedef struct {
@@ -191,6 +191,28 @@ static void icon_cell_col(GtkTreeViewColumn *col, GtkCellRenderer *r, GtkTreeMod
     icon_cell_set(data, r, m, it);
 }
 
+/* Name cell: a symlink's name is italic, as in Dolphin. */
+static void name_cell_set(GtkCellRenderer *r, GtkTreeModel *m, GtkTreeIter *it)
+{
+    char *name = NULL;
+    gboolean symlink = FALSE;
+    gtk_tree_model_get(m, it, KF_COL_NAME, &name, KF_COL_SYMLINK, &symlink, -1);
+    g_object_set(r, "text", name, "style", symlink ? PANGO_STYLE_ITALIC : PANGO_STYLE_NORMAL, NULL);
+    g_free(name);
+}
+
+static void name_cell(GtkCellLayout *layout, GtkCellRenderer *r, GtkTreeModel *m, GtkTreeIter *it, gpointer data)
+{
+    (void)layout; (void)data;
+    name_cell_set(r, m, it);
+}
+
+static void name_cell_col(GtkTreeViewColumn *col, GtkCellRenderer *r, GtkTreeModel *m, GtkTreeIter *it, gpointer data)
+{
+    (void)col; (void)data;
+    name_cell_set(r, m, it);
+}
+
 static gboolean visible_cb(GtkTreeModel *m, GtkTreeIter *it, gpointer data)
 {
     KfPane *p = data;
@@ -274,7 +296,7 @@ static void fill_row(KfPane *p, GtkTreeIter *it, GFile *child, GFileInfo *info)
         KF_COL_MTIME, (gint64)g_file_info_get_attribute_uint64(info, "time::modified"),
         KF_COL_TYPEDESC, type_desc(p, ctype), KF_COL_ISDIR, isdir, KF_COL_HIDDEN, hidden,
         KF_COL_COLLATE, collate, KF_COL_CTYPE, ctype ? ctype : "", KF_COL_ICONSTR, iconstr,
-        KF_COL_EXT, ext, -1);
+        KF_COL_EXT, ext, KF_COL_SYMLINK, g_file_info_get_is_symlink(info), -1);
     g_free(iconstr);
     g_free(collate);
     g_free(ext);
@@ -1440,7 +1462,8 @@ KfPane *kf_pane_new(KfApp *app)
     p->typedescs = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
     p->store = gtk_list_store_new(KF_N_COLS, G_TYPE_OBJECT, G_TYPE_STRING, GDK_TYPE_PIXBUF,
                                   G_TYPE_UINT64, G_TYPE_INT64, G_TYPE_STRING, G_TYPE_BOOLEAN, G_TYPE_BOOLEAN,
-                                  G_TYPE_STRING, G_TYPE_STRING, G_TYPE_STRING, G_TYPE_STRING, G_TYPE_INT);
+                                  G_TYPE_STRING, G_TYPE_STRING, G_TYPE_STRING, G_TYPE_STRING, G_TYPE_INT,
+                                  G_TYPE_BOOLEAN);
     p->filter = gtk_tree_model_filter_new(GTK_TREE_MODEL(p->store), NULL);
     gtk_tree_model_filter_set_visible_func(GTK_TREE_MODEL_FILTER(p->filter), visible_cb, p, NULL);
     p->sort = gtk_tree_model_sort_new_with_model(p->filter);
@@ -1490,7 +1513,7 @@ KfPane *kf_pane_new(KfApp *app)
      * would shift it by the same amount again. */
     g_object_set(p->icon_text_r, "xalign", 0.0, "alignment", PANGO_ALIGN_CENTER, "wrap-mode", PANGO_WRAP_WORD_CHAR, NULL);
     gtk_cell_layout_pack_start(GTK_CELL_LAYOUT(iv), p->icon_text_r, FALSE);
-    gtk_cell_layout_add_attribute(GTK_CELL_LAYOUT(iv), p->icon_text_r, "text", KF_COL_NAME);
+    gtk_cell_layout_set_cell_data_func(GTK_CELL_LAYOUT(iv), p->icon_text_r, name_cell, NULL, NULL);
     g_signal_connect(iv, "item-activated", G_CALLBACK(on_item_activated), p);
     g_signal_connect(iv, "selection-changed", G_CALLBACK(on_selection), p);
     g_signal_connect(iv, "button-press-event", G_CALLBACK(on_view_button), p);
@@ -1517,7 +1540,7 @@ KfPane *kf_pane_new(KfApp *app)
     GtkCellRenderer *tr = gtk_cell_renderer_text_new();
     g_object_set(tr, "ellipsize", PANGO_ELLIPSIZE_END, NULL);
     gtk_tree_view_column_pack_start(ncol, tr, TRUE);
-    gtk_tree_view_column_add_attribute(ncol, tr, "text", KF_COL_NAME);
+    gtk_tree_view_column_set_cell_data_func(ncol, tr, name_cell_col, NULL, NULL);
     gtk_tree_view_column_set_expand(ncol, TRUE);
     gtk_tree_view_column_set_resizable(ncol, TRUE);
     gtk_tree_view_column_set_min_width(ncol, 120);

@@ -7,7 +7,7 @@
 #include <gio/gio.h>
 #include "../shared/xis_sound.h"
 
-#define KIFILES_VERSION "0.1.34"
+#define KIFILES_VERSION "0.1.35"
 
 typedef enum { KF_VIEW_ICONS, KF_VIEW_LIST } KfViewMode;
 typedef enum { KF_SORT_NAME, KF_SORT_SIZE, KF_SORT_MTIME, KF_SORT_TYPE, KF_SORT_EXT, KF_SORT_N } KfSortKey;
@@ -48,6 +48,7 @@ enum {
     KF_COL_ICONSTR,     /* g_icon_to_string() */
     KF_COL_EXT,         /* lowercase extension, "" if none */
     KF_COL_THSTATE,     /* KfThumbState */
+    KF_COL_SYMLINK,     /* shown with an italic name, as in Dolphin */
     KF_N_COLS
 };
 
