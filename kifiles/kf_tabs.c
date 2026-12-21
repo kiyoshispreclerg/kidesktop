@@ -34,6 +34,135 @@ GList *kf_tabs_all(KfApp *app)
     return out;
 }
 
+/* Where a tab is, as text: the path, or the URI for non-native places. */
+static char *tab_where(KfTab *t)
+{
+    if (!t->active || !t->active->dir)
+        return NULL;
+    return g_file_is_native(t->active->dir) ? g_file_get_path(t->active->dir)
+                                            : g_file_get_uri(t->active->dir);
+}
+
+/* The last K components of WHERE's parent, joined: "projA/" for
+ * /projA/src, "a/b/" for K=2. Fewer components than K gives the whole
+ * parent ("/" at the root). */
+static char *parent_suffix(const char *where, int k)
+{
+    char *dir = g_path_get_dirname(where);
+    char **parts = g_strsplit(dir, "/", -1);
+    int n = 0;
+    for (int i = 0; parts[i]; i++)
+        if (*parts[i])
+            n++;
+    char *out;
+    if (n == 0) {
+        out = g_strdup("/");
+    } else {
+        GString *joined = g_string_new(NULL);
+        int skip = MAX(n - k, 0), seen = 0;
+        for (int i = 0; parts[i]; i++) {
+            if (!*parts[i] || seen++ < skip)
+                continue;
+            if (joined->len)
+                g_string_append_c(joined, '/');
+            g_string_append(joined, parts[i]);
+        }
+        out = g_strdup_printf("%s/", joined->str);
+        g_string_free(joined, TRUE);
+    }
+    g_strfreev(parts);
+    g_free(dir);
+    return out;
+}
+
+/* Tabs whose folders share a name get the part of the path that tells them
+ * apart under the name, small and faint (the same scheme as kipad): the
+ * shortest parent suffix that differs from every other same-named tab. */
+static void update_sublabels(KfApp *app)
+{
+    int n = kf_tabs_count(app);
+    for (int i = 0; i < n; i++) {
+        KfTab *t = nth_tab(app, i);
+        char *sub = NULL;
+        char *where = tab_where(t);
+        if (where) {
+            char *name = kf_app_dir_name(t->active->dir);
+            gboolean dup = FALSE;
+            for (int j = 0; j < n && !dup; j++) {
+                if (j == i)
+                    continue;
+                KfTab *o = nth_tab(app, j);
+                if (!o->active || !o->active->dir)
+                    continue;
+                char *oname = kf_app_dir_name(o->active->dir);
+                dup = !strcmp(name, oname);
+                g_free(oname);
+            }
+            if (dup) {
+                for (int k = 1; !sub; k++) {
+                    char *mine = parent_suffix(where, k);
+                    gboolean unique = TRUE, exhausted = TRUE;
+                    for (int j = 0; j < n; j++) {
+                        if (j == i)
+                            continue;
+                        KfTab *o = nth_tab(app, j);
+                        char *owhere = tab_where(o);
+                        if (!owhere)
+                            continue;
+                        char *oname = kf_app_dir_name(o->active->dir);
+                        if (strcmp(name, oname)) {
+                            g_free(oname);
+                            g_free(owhere);
+                            continue;
+                        }
+                        g_free(oname);
+                        char *theirs = parent_suffix(owhere, k);
+                        if (!strcmp(mine, theirs))
+                            unique = FALSE;
+                        char *full = parent_suffix(owhere, G_MAXINT);
+                        if (strcmp(theirs, full))
+                            exhausted = FALSE;
+                        g_free(theirs);
+                        g_free(full);
+                        g_free(owhere);
+                    }
+                    char *full = parent_suffix(where, G_MAXINT);
+                    if (strcmp(mine, full))
+                        exhausted = FALSE;
+                    g_free(full);
+                    if (unique || exhausted)
+                        sub = mine;
+                    else
+                        g_free(mine);
+                }
+            }
+            g_free(name);
+            g_free(where);
+        }
+        if (sub) {
+            char *esc = g_markup_escape_text(sub, -1);
+            char *markup = g_strdup_printf("<span size=\"smaller\" foreground=\"#888888\">%s</span>", esc);
+            gtk_label_set_markup(GTK_LABEL(t->sublabel), markup);
+            /* sized by its text like the name above it, up to ~24 chars */
+            PangoLayout *layout = gtk_widget_create_pango_layout(t->sublabel, sub);
+            int w;
+            pango_layout_get_pixel_size(layout, &w, NULL);
+            g_object_unref(layout);
+            PangoFontMetrics *m = pango_context_get_metrics(gtk_widget_get_pango_context(t->sublabel),
+                                                            gtk_widget_get_style(t->sublabel)->font_desc, NULL);
+            int cap = PANGO_PIXELS(pango_font_metrics_get_approximate_char_width(m)) * 24;
+            pango_font_metrics_unref(m);
+            gtk_widget_set_size_request(t->sublabel, MIN(w, cap), -1);
+            gtk_widget_show(t->sublabel);
+            g_free(markup);
+            g_free(esc);
+            g_free(sub);
+        } else {
+            gtk_widget_hide(t->sublabel);
+        }
+    }
+}
+
 void kf_tabs_update_label(KfTab *t)
 {
     KfPane *p = t->active;
@@ -57,6 +186,7 @@ void kf_tabs_update_label(KfTab *t)
     gtk_widget_set_tooltip_text(gtk_notebook_get_tab_label(nb(t->app), t->page), where);
     g_free(where);
     g_free(name);
+    update_sublabels(t->app);
 }
 
 static void on_switch_page(GtkNotebook *n, gpointer page, guint num, gpointer d)
@@ -88,12 +218,17 @@ static void on_close_clicked(GtkButton *b, gpointer d)
 static GtkWidget *make_label(KfTab *t)
 {
     GtkWidget *box = gtk_hbox_new(FALSE, 4);
+    GtkWidget *names = gtk_vbox_new(FALSE, 0);
     t->label = gtk_label_new("");
     gtk_label_set_ellipsize(GTK_LABEL(t->label), PANGO_ELLIPSIZE_END);
     gtk_misc_set_alignment(GTK_MISC(t->label), 0, 0.5);
-    gtk_box_pack_start(GTK_BOX(box), t->label, TRUE, TRUE, 0);
+    t->sublabel = gtk_label_new("");
+    gtk_label_set_ellipsize(GTK_LABEL(t->sublabel), PANGO_ELLIPSIZE_END);
+    gtk_misc_set_alignment(GTK_MISC(t->sublabel), 0, 0.5);
+    gtk_box_pack_start(GTK_BOX(names), t->label, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(names), t->sublabel, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(box), names, TRUE, TRUE, 0);
     GtkWidget *close = gtk_button_new();
-    gtk_widget_set_name(close, "kifiles-tab-close");
     gtk_button_set_relief(GTK_BUTTON(close), GTK_RELIEF_NONE);
     gtk_button_set_focus_on_click(GTK_BUTTON(close), FALSE);
     gtk_container_add(GTK_CONTAINER(close), gtk_image_new_from_stock(GTK_STOCK_CLOSE, GTK_ICON_SIZE_MENU));
@@ -129,6 +264,7 @@ static KfTab *tabs_open(KfApp *app, GFile *dir, gboolean switch_to, gboolean at_
     kf_pane_navigate(p, dir, FALSE, NULL);
     if (switch_to)
         gtk_notebook_set_current_page(nb(app), n);
+    update_sublabels(app);
     kf_app_pane_changed(app, app->active, KF_CHANGE_SELECTION);    /* tab actions' sensitivity */
     return t;
 }
@@ -162,6 +298,7 @@ void kf_tabs_close(KfTab *t)
     gtk_widget_destroy(t->panes_paned);
     gtk_notebook_remove_page(nb(app), gtk_notebook_page_num(nb(app), t->page));   /* frees t */
     sync_tab_bar(app);
+    update_sublabels(app);
     kf_app_pane_changed(app, app->active, KF_CHANGE_SELECTION);
 }
 
@@ -292,14 +429,10 @@ static void on_notebook_style(GtkWidget *w, GtkStyle *prev, gpointer d)
 
 void kf_tabs_setup(KfApp *app)
 {
+    /* the close button keeps the theme's padding, as in kipad, so the tabs
+     * of both programs come out the same height */
     gtk_rc_parse_string("style \"kifiles-tabs\" { xthickness = 0 }\n"
-                        "widget \"*.kifiles-tabs\" style \"kifiles-tabs\"\n"
-                        "style \"kifiles-tab-close\" {\n"
-                        "  xthickness = 0\n  ythickness = 0\n"
-                        "  GtkButton::inner-border = { 0, 0, 0, 0 }\n"
-                        "  GtkWidget::focus-padding = 0\n  GtkWidget::focus-line-width = 0\n"
-                        "}\n"
-                        "widget \"*.kifiles-tab-close\" style \"kifiles-tab-close\"\n");
+                        "widget \"*.kifiles-tabs\" style \"kifiles-tabs\"\n");
     app->notebook = gtk_notebook_new();
     gtk_widget_set_name(app->notebook, "kifiles-tabs");
     gtk_notebook_set_show_border(nb(app), FALSE);      /* a lone tab: no frame at all */

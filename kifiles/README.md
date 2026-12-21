@@ -15,7 +15,8 @@ are used when installed).
   and close. Middle click on a folder, or "Open in New Tab", opens it in a
   background tab. Each tab has its own panes and split view; the toolbar and
   places sidebar are shared and follow the current tab. Closing the last tab
-  closes the window
+  closes the window. Tabs whose folders share a name show the part of the
+  path that tells them apart under the name, small and faint, as in kipad
 - Split view (`F3`): two folders side by side, drag between them
 - Places sidebar (resizable, up to half the window): standard folders, bookmarks (shared with GTK3's
   `~/.config/gtk-3.0/bookmarks`) and devices with a thin usage bar under the name. Their context menu

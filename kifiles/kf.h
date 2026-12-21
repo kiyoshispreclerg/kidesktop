@@ -106,7 +106,7 @@ struct KfTab {
     KfApp *app;
     GtkWidget *page;            /* notebook page; holds app->body while current */
     GtkWidget *panes_paned;     /* in app->panes_box, shown only while current */
-    GtkWidget *label;
+    GtkWidget *label, *sublabel;
     KfPane *panes[2];
     KfPane *active;             /* the active pane, kept while in the background */
     gboolean center_split;      /* keep the split at half of panes_paned until the user drags it */
