@@ -23,6 +23,8 @@ Simple tabbed text editor for KiDesktop (GTK2).
 - If a file changes on disk while it is open, kipad asks whether to reload
   it or keep the open copy (checked when the window or tab gains focus,
   not by polling)
+- A file owned by another user (root's, say) is flagged in red in the
+  status bar: *Owned by root*
 - Font and size from *View > Font...*; the size also changes with
   `Ctrl`+mouse wheel, `Ctrl+Plus` / `Ctrl+Minus`, and `Ctrl+0` resets it
 - *View > Word wrap* wraps long lines to the window width

@@ -16,6 +16,7 @@
 #include <gio/gio.h>
 #include <gio/gunixsocketaddress.h>
 #include <limits.h>
+#include <pwd.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -227,7 +228,7 @@ typedef struct {
     int space_px;        /* width of a space in the view's font, for wrapped-line indentation */
 } Doc;
 
-static GtkWidget *g_win, *g_notebook, *g_status, *g_pos_label, *g_lang_label;
+static GtkWidget *g_win, *g_notebook, *g_status, *g_pos_label, *g_lang_label, *g_owner_label;
 static GtkWidget *g_linenum_item, *g_wrap_item;
 static int g_untitled_count;
 
@@ -329,6 +330,18 @@ static void window_update_title(void)
 static void status_update(void)
 {
     Doc *d = doc_current();
+    /* A file belonging to someone else (root's, say) says so in red:
+     * saving it goes through the administrator password. */
+    char *owner = NULL;
+    struct stat st;
+    if (d && d->path && stat(d->path, &st) == 0 && st.st_uid != getuid()) {
+        struct passwd *pw = getpwuid(st.st_uid);
+        owner = pw ? g_strdup_printf(_("Owned by %s"), pw->pw_name)
+                   : g_strdup_printf(_("Owned by uid %d"), (int)st.st_uid);
+    }
+    if (strcmp(gtk_label_get_text(GTK_LABEL(g_owner_label)), owner ? owner : ""))
+        gtk_label_set_text(GTK_LABEL(g_owner_label), owner ? owner : "");
+    g_free(owner);
     const char *lang = d ? syn_doc_language(d->syn) : NULL;
     if (strcmp(gtk_label_get_text(GTK_LABEL(g_lang_label)), lang ? lang : ""))
         gtk_label_set_text(GTK_LABEL(g_lang_label), lang ? lang : "");
@@ -1487,6 +1500,7 @@ static gboolean save_doc(Doc *d)
     }
     gtk_text_buffer_set_modified(d->buf, FALSE);
     doc_stat_remember(d);
+    status_update();
     doc_update_label(d);
     window_update_title();
     return TRUE;
@@ -2944,6 +2958,12 @@ int main(int argc, char **argv)
     gtk_box_pack_start(GTK_BOX(vbox), build_findbar(), FALSE, FALSE, 0);
 
     g_status = gtk_hbox_new(FALSE, 0);
+    g_owner_label = gtk_label_new("");
+    gtk_misc_set_padding(GTK_MISC(g_owner_label), 8, 2);
+    GdkColor red;
+    gdk_color_parse("#c00000", &red);
+    gtk_widget_modify_fg(g_owner_label, GTK_STATE_NORMAL, &red);
+    gtk_box_pack_start(GTK_BOX(g_status), g_owner_label, FALSE, FALSE, 0);
     g_pos_label = gtk_label_new("");
     gtk_misc_set_padding(GTK_MISC(g_pos_label), 8, 2);
     gtk_box_pack_end(GTK_BOX(g_status), g_pos_label, FALSE, FALSE, 0);
