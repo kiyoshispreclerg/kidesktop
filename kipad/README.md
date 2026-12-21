@@ -8,6 +8,8 @@ Simple tabbed text editor for KiDesktop (GTK2).
   screen
 - `Alt+Up` / `Alt+Down` move the current (or selected) lines; `Alt+Shift+Up` /
   `Alt+Shift+Down` copy them above/below, as in VS Code
+- Double-click selects the whole identifier, underscores included:
+  `um_teste` is one word, not two
 - Font and size from *View > Font...*; the size also changes with
   `Ctrl`+mouse wheel, `Ctrl+Plus` / `Ctrl+Minus`, and `Ctrl+0` resets it
 - *View > Word wrap* wraps long lines to the window width

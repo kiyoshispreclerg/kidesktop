@@ -597,6 +597,96 @@ static gboolean on_view_key(GtkWidget *w, GdkEventKey *ev, Doc *d)
     return TRUE;
 }
 
+/* GTK's double-click word selection treats "_" as a divider, so it selects
+ * only "teste" in "um_teste". Take the double click over when it lands on a
+ * letter, digit or underscore and select the whole identifier instead,
+ * clicking the underscore itself included; dragging then extends the
+ * selection a word at a time, as GTK's own double click does. Anything else
+ * (punctuation, whitespace, triple click) keeps GTK's behaviour. */
+static gboolean word_char(gunichar c)
+{
+    return c == '_' || g_unichar_isalnum(c) || g_unichar_ismark(c);
+}
+
+static gboolean word_bounds(const GtkTextIter *at, GtkTextIter *start, GtkTextIter *end)
+{
+    if (!word_char(gtk_text_iter_get_char(at)))
+        return FALSE;
+    *start = *end = *at;
+    while (gtk_text_iter_backward_char(start)) {
+        if (!word_char(gtk_text_iter_get_char(start))) {
+            gtk_text_iter_forward_char(start);
+            break;
+        }
+    }
+    while (!gtk_text_iter_is_end(end) && word_char(gtk_text_iter_get_char(end)))
+        gtk_text_iter_forward_char(end);
+    return TRUE;
+}
+
+static void iter_at_event(GtkWidget *w, gdouble x, gdouble y, GtkTextIter *iter)
+{
+    int bx, by;
+    gtk_text_view_window_to_buffer_coords(GTK_TEXT_VIEW(w), GTK_TEXT_WINDOW_TEXT, (int)x, (int)y, &bx, &by);
+    /* at_position, not at_location: the latter rounds to the nearest
+     * insertion point, so the left half of a character would count as the
+     * character before it */
+    gtk_text_view_get_iter_at_position(GTK_TEXT_VIEW(w), iter, NULL, bx, by);
+}
+
+/* The word a double click selected, while the button is still held. */
+static Doc *g_word_drag_doc;
+static int g_word_drag_start, g_word_drag_end;
+
+static gboolean on_view_double_click(GtkWidget *w, GdkEventButton *ev, Doc *d)
+{
+    if (ev->type != GDK_2BUTTON_PRESS || ev->button != 1 ||
+        (ev->state & (GDK_SHIFT_MASK | GDK_CONTROL_MASK | GDK_MOD1_MASK)) ||
+        ev->window != gtk_text_view_get_window(GTK_TEXT_VIEW(w), GTK_TEXT_WINDOW_TEXT))
+        return FALSE;
+    GtkTextIter at, start, end;
+    iter_at_event(w, ev->x, ev->y, &at);
+    if (!word_bounds(&at, &start, &end))
+        return FALSE;
+    gtk_widget_grab_focus(w);
+    gtk_text_buffer_select_range(d->buf, &end, &start);
+    g_word_drag_doc = d;
+    g_word_drag_start = gtk_text_iter_get_offset(&start);
+    g_word_drag_end = gtk_text_iter_get_offset(&end);
+    return TRUE;
+}
+
+static gboolean on_view_motion(GtkWidget *w, GdkEventMotion *ev, Doc *d)
+{
+    if (g_word_drag_doc != d)
+        return FALSE;
+    if (!(ev->state & GDK_BUTTON1_MASK)) {
+        g_word_drag_doc = NULL;
+        return FALSE;
+    }
+    GtkTextIter at, start, end, anchor_start, anchor_end;
+    iter_at_event(w, ev->x, ev->y, &at);
+    if (!word_bounds(&at, &start, &end))
+        start = end = at;
+    gtk_text_buffer_get_iter_at_offset(d->buf, &anchor_start, g_word_drag_start);
+    gtk_text_buffer_get_iter_at_offset(d->buf, &anchor_end, g_word_drag_end);
+    if (gtk_text_iter_compare(&end, &anchor_start) <= 0)
+        gtk_text_buffer_select_range(d->buf, &start, &anchor_end);
+    else if (gtk_text_iter_compare(&start, &anchor_end) >= 0)
+        gtk_text_buffer_select_range(d->buf, &end, &anchor_start);
+    else
+        gtk_text_buffer_select_range(d->buf, &anchor_end, &anchor_start);
+    return TRUE;
+}
+
+static gboolean on_view_release(GtkWidget *w, GdkEventButton *ev, Doc *d)
+{
+    (void)w;
+    if (ev->button == 1 && g_word_drag_doc == d)
+        g_word_drag_doc = NULL;
+    return FALSE;
+}
+
 static gboolean on_scroll(GtkWidget *w, GdkEventScroll *ev, gpointer data)
 {
     (void)data;
@@ -838,6 +928,10 @@ static Doc *doc_new(void)
     g_signal_connect(d->view, "expose-event", G_CALLBACK(on_expose), d);
     g_signal_connect(d->view, "scroll-event", G_CALLBACK(on_scroll), NULL);
     g_signal_connect(d->view, "key-press-event", G_CALLBACK(on_view_key), d);
+    /* before GTK's own double-click selection, to keep "_" in the word */
+    g_signal_connect(d->view, "button-press-event", G_CALLBACK(on_view_double_click), d);
+    g_signal_connect(d->view, "motion-notify-event", G_CALLBACK(on_view_motion), d);
+    g_signal_connect(d->view, "button-release-event", G_CALLBACK(on_view_release), d);
 
     /* tab label: name + close button */
     GtkWidget *box = gtk_hbox_new(FALSE, 4);
