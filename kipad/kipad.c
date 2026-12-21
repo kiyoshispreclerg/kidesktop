@@ -679,6 +679,32 @@ static gboolean on_view_key(GtkWidget *w, GdkEventKey *ev, Doc *d)
         backtab(d);
         return TRUE;
     }
+    /* Backspace at the end of a line holding only tabs/spaces clears the
+     * whole line at once, leaving just the line break. */
+    if (ev->keyval == GDK_BackSpace && !mods && gtk_text_view_get_editable(GTK_TEXT_VIEW(d->view))) {
+        GtkTextIter a, b;
+        if (!gtk_text_buffer_get_selection_bounds(d->buf, &a, &b) && gtk_text_iter_ends_line(&a) &&
+            !gtk_text_iter_starts_line(&a)) {
+            GtkTextIter ls = a, it;
+            gtk_text_iter_set_line_offset(&ls, 0);
+            gboolean blank = TRUE;
+            for (it = ls; gtk_text_iter_compare(&it, &a) < 0; gtk_text_iter_forward_char(&it)) {
+                gunichar c = gtk_text_iter_get_char(&it);
+                if (c != ' ' && c != '\t') {
+                    blank = FALSE;
+                    break;
+                }
+            }
+            if (blank) {
+                gtk_text_buffer_begin_user_action(d->buf);
+                gtk_text_buffer_delete(d->buf, &ls, &a);
+                gtk_text_buffer_end_user_action(d->buf);
+                gtk_text_view_scroll_mark_onscreen(GTK_TEXT_VIEW(d->view), gtk_text_buffer_get_insert(d->buf));
+                return TRUE;
+            }
+        }
+        return FALSE;
+    }
     if ((tab && !g_use_spaces) || (!tab && !enter))
         return FALSE;
     GtkTextBuffer *buf = d->buf;
