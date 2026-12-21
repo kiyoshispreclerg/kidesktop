@@ -23,7 +23,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#define KIPAD_VERSION "0.3.5"
+#define KIPAD_VERSION "0.3.6"
 #define DEFAULT_FONT "Monospace 11"
 #define MIN_FONT_PT 6
 #define MAX_FONT_PT 72
@@ -209,7 +209,7 @@ typedef struct {
 } UndoOp;
 
 typedef struct {
-    GtkWidget *scroll, *view, *label;
+    GtkWidget *scroll, *view, *label, *sublabel;
     GtkTextBuffer *buf;
     char *path;       /* NULL: not saved yet */
     int untitled;
@@ -311,6 +311,110 @@ static void doc_update_label(Doc *d)
         gtk_widget_set_tooltip_text(d->label, d->path);
     g_free(text);
     g_free(name);
+}
+
+/* The last K directory components of PATH, joined: "b/src" for K=2.
+ * Fewer components than K gives the whole directory ("/" for the root). */
+static char *dir_suffix(const char *path, int k)
+{
+    char *dir = g_path_get_dirname(path);
+    char **parts = g_strsplit(dir, "/", -1);
+    int n = 0;
+    for (int i = 0; parts[i]; i++)
+        if (*parts[i])
+            n++;
+    char *out;
+    if (n == 0) {
+        out = g_strdup("/");
+    } else {
+        GString *joined = g_string_new(NULL);
+        int skip = MAX(n - k, 0), seen = 0;
+        for (int i = 0; parts[i]; i++) {
+            if (!*parts[i] || seen++ < skip)
+                continue;
+            if (joined->len)
+                g_string_append_c(joined, '/');
+            g_string_append(joined, parts[i]);
+        }
+        out = g_strdup_printf("%s/", joined->str);
+        g_string_free(joined, TRUE);
+    }
+    g_strfreev(parts);
+    g_free(dir);
+    return out;
+}
+
+/* Tabs whose files share a name get the part of the path that tells them
+ * apart under the name, small and faint: the shortest directory suffix
+ * that differs from every other same-named tab. */
+static void tabs_update_labels(void)
+{
+    int n = gtk_notebook_get_n_pages(GTK_NOTEBOOK(g_notebook));
+    for (int i = 0; i < n; i++) {
+        Doc *d = doc_of(gtk_notebook_get_nth_page(GTK_NOTEBOOK(g_notebook), i));
+        char *sub = NULL;
+        if (d->path) {
+            char *base = g_path_get_basename(d->path);
+            gboolean dup = FALSE;
+            for (int j = 0; j < n && !dup; j++) {
+                if (j == i)
+                    continue;
+                Doc *o = doc_of(gtk_notebook_get_nth_page(GTK_NOTEBOOK(g_notebook), j));
+                if (!o->path)
+                    continue;
+                char *obase = g_path_get_basename(o->path);
+                dup = !strcmp(base, obase);
+                g_free(obase);
+            }
+            if (dup) {
+                for (int k = 1; !sub; k++) {
+                    char *mine = dir_suffix(d->path, k);
+                    gboolean unique = TRUE, exhausted = TRUE;
+                    for (int j = 0; j < n; j++) {
+                        if (j == i)
+                            continue;
+                        Doc *o = doc_of(gtk_notebook_get_nth_page(GTK_NOTEBOOK(g_notebook), j));
+                        if (!o->path)
+                            continue;
+                        char *obase = g_path_get_basename(o->path);
+                        if (strcmp(base, obase)) {
+                            g_free(obase);
+                            continue;
+                        }
+                        g_free(obase);
+                        char *theirs = dir_suffix(o->path, k);
+                        if (!strcmp(mine, theirs))
+                            unique = FALSE;
+                        char *full = dir_suffix(o->path, G_MAXINT);
+                        if (strcmp(theirs, full))
+                            exhausted = FALSE;
+                        g_free(theirs);
+                        g_free(full);
+                    }
+                    char *full = dir_suffix(d->path, G_MAXINT);
+                    if (strcmp(mine, full))
+                        exhausted = FALSE;
+                    g_free(full);
+                    if (unique || exhausted)
+                        sub = mine;
+                    else
+                        g_free(mine);
+                }
+            }
+            g_free(base);
+        }
+        if (sub) {
+            char *esc = g_markup_escape_text(sub, -1);
+            char *markup = g_strdup_printf("<span size=\"smaller\" foreground=\"#888888\">%s</span>", esc);
+            gtk_label_set_markup(GTK_LABEL(d->sublabel), markup);
+            gtk_widget_show(d->sublabel);
+            g_free(markup);
+            g_free(esc);
+            g_free(sub);
+        } else {
+            gtk_widget_hide(d->sublabel);
+        }
+    }
 }
 
 static void window_update_title(void)
@@ -1144,16 +1248,22 @@ static Doc *doc_new(void)
     g_signal_connect(d->view, "focus-in-event", G_CALLBACK(on_view_focus), d);
     g_signal_connect(d->view, "focus-out-event", G_CALLBACK(on_view_focus), d);
 
-    /* tab label: name + close button */
+    /* tab label: name (path difference under it when names clash) + close */
     GtkWidget *box = gtk_hbox_new(FALSE, 4);
+    GtkWidget *names = gtk_vbox_new(FALSE, 0);
     d->label = gtk_label_new("");
+    gtk_misc_set_alignment(GTK_MISC(d->label), 0, 0.5);
+    d->sublabel = gtk_label_new("");
+    gtk_misc_set_alignment(GTK_MISC(d->sublabel), 0, 0.5);
+    gtk_box_pack_start(GTK_BOX(names), d->label, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(names), d->sublabel, FALSE, FALSE, 0);
     GtkWidget *btn = gtk_button_new();
     gtk_button_set_relief(GTK_BUTTON(btn), GTK_RELIEF_NONE);
     gtk_button_set_focus_on_click(GTK_BUTTON(btn), FALSE);
     gtk_container_add(GTK_CONTAINER(btn), gtk_image_new_from_stock(GTK_STOCK_CLOSE, GTK_ICON_SIZE_MENU));
     gtk_widget_set_tooltip_text(btn, _("Close tab"));
     g_signal_connect(btn, "clicked", G_CALLBACK(tab_close_clicked), d->scroll);
-    gtk_box_pack_start(GTK_BOX(box), d->label, TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(box), names, TRUE, TRUE, 0);
     gtk_box_pack_start(GTK_BOX(box), btn, FALSE, FALSE, 0);
     GtkWidget *ebox = gtk_event_box_new();
     gtk_event_box_set_visible_window(GTK_EVENT_BOX(ebox), FALSE);
@@ -1164,6 +1274,7 @@ static Doc *doc_new(void)
     gtk_widget_show_all(d->scroll);
     int n = gtk_notebook_append_page(GTK_NOTEBOOK(g_notebook), d->scroll, ebox);
     gtk_notebook_set_tab_reorderable(GTK_NOTEBOOK(g_notebook), d->scroll, TRUE);
+    tabs_update_labels();
     gtk_notebook_set_current_page(GTK_NOTEBOOK(g_notebook), n);
     gtk_widget_grab_focus(d->view);
     return d;
@@ -1464,6 +1575,7 @@ static void open_path(const char *path)
     doc_restore_cursor(d, state_get_pos(&st, d->path));
     state_clear(&st);
     doc_update_label(d);
+    tabs_update_labels();
     window_update_title();
     status_update();
 }
@@ -1524,6 +1636,7 @@ static gboolean save_doc_as(Doc *d)
                 backup_remove(old);
             g_free(old);
             syn_doc_set_file(d->syn, d->path);
+            tabs_update_labels();
             status_update();
         } else {
             g_free(d->path);
@@ -1564,6 +1677,7 @@ static void close_tab(GtkWidget *scroll)
         backup_remove(d->path); /* closed on purpose: the changes are gone */
     doc_remember_cursor(d);
     gtk_notebook_remove_page(GTK_NOTEBOOK(g_notebook), n);
+    tabs_update_labels();
     if (gtk_notebook_get_n_pages(GTK_NOTEBOOK(g_notebook)) == 0) {
         /* closed the last tab on purpose: next start is empty */
         State s;

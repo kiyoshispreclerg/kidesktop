@@ -25,6 +25,8 @@ Simple tabbed text editor for KiDesktop (GTK2).
   not by polling)
 - A file owned by another user (root's, say) is flagged in red in the
   status bar: *Owned by root*
+- Tabs with the same file name show the part of the path that tells them
+  apart under the name, small and faint
 - Font and size from *View > Font...*; the size also changes with
   `Ctrl`+mouse wheel, `Ctrl+Plus` / `Ctrl+Minus`, and `Ctrl+0` resets it
 - *View > Word wrap* wraps long lines to the window width
