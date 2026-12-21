@@ -2507,10 +2507,10 @@ int main(int argc, char **argv)
 
     if (g_single && !new_window)
         service_start();
-    for (int i = 0; i < nfiles; i++)
-        open_path(files[i]);
-    if (!nfiles) {
-        /* no files given: reopen the tabs the last window had */
+    if (!nfiles || !new_window) {
+        /* reopen the tabs the last window had; files given on the command
+         * line are added to them below (--new-window with files, as used by
+         * Detach, opens only those) */
         State s;
         state_load(&s);
         int active = -1, opened = 0;
@@ -2528,6 +2528,8 @@ int main(int argc, char **argv)
             gtk_notebook_set_current_page(GTK_NOTEBOOK(g_notebook), active >= 0 && active < n ? active : n - 1);
         state_clear(&s);
     }
+    for (int i = 0; i < nfiles; i++)
+        open_path(files[i]);
     if (gtk_notebook_get_n_pages(GTK_NOTEBOOK(g_notebook)) == 0)
         new_empty_tab();
     status_update();

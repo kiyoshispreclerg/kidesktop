@@ -49,7 +49,8 @@ Simple tabbed text editor for KiDesktop (GTK2).
 
 Cursor positions (last 200 files) and the open tabs are remembered in
 `~/.local/state/kipad/state`: files reopen at the last cursor position, and
-`kipad` with no arguments reopens the tabs the last window had (closing the
+`kipad` reopens the tabs the last window had, adding any files given on the
+command line to them (`--new-window` with files opens only those; closing the
 last tab on purpose starts empty next time). With several windows, the last
 one closed decides the tab list.
 
