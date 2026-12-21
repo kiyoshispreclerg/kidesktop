@@ -217,6 +217,12 @@ typedef struct {
     int digits;       /* width of the line number column, in digits */
     gboolean bk_dirty;   /* edited since the last backup was written */
     gboolean bk_exists;  /* the hidden backup file is on disk */
+    /* the file as last read/written by us, to spot external edits */
+    gboolean disk_known;
+    time_t disk_mtime;
+    off_t disk_size;
+    ino_t disk_ino;
+    gboolean ext_asking; /* the external-change dialog is up */
     SynDoc *syn;
     int space_px;        /* width of a space in the view's font, for wrapped-line indentation */
 } Doc;
@@ -227,6 +233,7 @@ static int g_untitled_count;
 
 /* defined with the find bar, below */
 static void hl_schedule_update(void);
+static void doc_check_external(Doc *d);
 
 static Doc *doc_of(GtkWidget *scroll)
 {
@@ -280,6 +287,18 @@ static void backup_write(Doc *d)
         d->bk_exists = TRUE;
     g_free(bk);
     g_free(text);
+}
+
+/* Remember the file as we last read or wrote it. */
+static void doc_stat_remember(Doc *d)
+{
+    struct stat st;
+    d->disk_known = d->path && stat(d->path, &st) == 0;
+    if (d->disk_known) {
+        d->disk_mtime = st.st_mtime;
+        d->disk_size = st.st_size;
+        d->disk_ino = st.st_ino;
+    }
 }
 
 static void doc_update_label(Doc *d)
@@ -1025,9 +1044,10 @@ static void on_view_size_allocate(GtkWidget *w, GtkAllocation *alloc, Doc *d)
 static gboolean on_view_focus(GtkWidget *w, GdkEventFocus *ev, Doc *d)
 {
     (void)w;
-    (void)ev;
     (void)d;
     hl_schedule_update();
+    if (ev->in)
+        doc_check_external(d);
     return FALSE;
 }
 
@@ -1417,6 +1437,7 @@ static void open_path(const char *path)
                  : doc_new();
     d->path = abs;
     doc_set_text(d, utf8, len); /* also drops the backup file */
+    doc_stat_remember(d);
     g_free(utf8);
     if (choice == BK_BACKUP) {
         /* the unsaved text, shown as the saved file with changes */
@@ -1465,6 +1486,7 @@ static gboolean save_doc(Doc *d)
         return FALSE;
     }
     gtk_text_buffer_set_modified(d->buf, FALSE);
+    doc_stat_remember(d);
     doc_update_label(d);
     window_update_title();
     return TRUE;
@@ -1625,10 +1647,55 @@ static void doc_reload(Doc *d, int cursor)
         return;
     doc_set_text(d, utf8, len);
     g_free(utf8);
+    doc_stat_remember(d);
     doc_restore_cursor(d, cursor);
     doc_update_label(d);
     window_update_title();
     status_update();
+}
+
+/* No polling: the file is checked when the window or the tab gains focus.
+ * If it changed on disk since we read/wrote it, ask whether to reload it
+ * or keep the open copy (which overwrites the disk one when saved). */
+static void doc_check_external(Doc *d)
+{
+    if (!d || !d->path || !d->disk_known || d->ext_asking || d != doc_current())
+        return;
+    struct stat st;
+    if (stat(d->path, &st) != 0)
+        return;
+    if (st.st_mtime == d->disk_mtime && st.st_size == d->disk_size && st.st_ino == d->disk_ino)
+        return;
+    /* whatever the answer, this change is not asked about twice */
+    doc_stat_remember(d);
+    char *name = doc_name(d);
+    gboolean modified = gtk_text_buffer_get_modified(d->buf);
+    GtkWidget *dlg = gtk_message_dialog_new(GTK_WINDOW(g_win), GTK_DIALOG_MODAL, GTK_MESSAGE_QUESTION, GTK_BUTTONS_NONE,
+                                            _("\"%s\" was changed on disk."), name);
+    gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(dlg), "%s",
+                                             modified ? _("Reloading discards your unsaved changes. Keeping the open copy "
+                                                          "overwrites the file on disk when you save.")
+                                                      : _("Reload it, or keep the open copy? Saving overwrites the "
+                                                          "file on disk."));
+    gtk_dialog_add_buttons(GTK_DIALOG(dlg), _("Keep open copy"), GTK_RESPONSE_REJECT,
+                           _("Reload"), GTK_RESPONSE_ACCEPT, NULL);
+    gtk_dialog_set_default_response(GTK_DIALOG(dlg), modified ? GTK_RESPONSE_REJECT : GTK_RESPONSE_ACCEPT);
+    d->ext_asking = TRUE;
+    int r = gtk_dialog_run(GTK_DIALOG(dlg));
+    d->ext_asking = FALSE;
+    gtk_widget_destroy(dlg);
+    g_free(name);
+    if (r == GTK_RESPONSE_ACCEPT)
+        doc_reload(d, doc_cursor_offset(d));
+}
+
+static gboolean on_window_focus(GtkWidget *w, GdkEventFocus *ev, gpointer data)
+{
+    (void)w;
+    (void)data;
+    if (ev->in)
+        doc_check_external(doc_current());
+    return FALSE;
 }
 
 static void tab_reopen_item(GtkWidget *item, GtkWidget *scroll)
@@ -2004,6 +2071,7 @@ static gboolean page_switched_idle(gpointer data)
     window_update_title();
     status_update();
     hl_schedule_update();
+    doc_check_external(doc_current());
     return FALSE;
 }
 
@@ -2849,6 +2917,7 @@ int main(int argc, char **argv)
     g_signal_connect(g_win, "delete-event", G_CALLBACK(on_delete_event), NULL);
     g_signal_connect(g_win, "destroy", G_CALLBACK(gtk_main_quit), NULL);
     g_signal_connect(g_win, "key-press-event", G_CALLBACK(on_key), NULL);
+    g_signal_connect(g_win, "focus-in-event", G_CALLBACK(on_window_focus), NULL);
 
     GtkAccelGroup *ag = gtk_accel_group_new();
     gtk_window_add_accel_group(GTK_WINDOW(g_win), ag);

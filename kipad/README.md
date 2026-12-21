@@ -20,6 +20,9 @@ Simple tabbed text editor for KiDesktop (GTK2).
   and with a selection it outdents every line the selection touches
 - `Backspace` at the end of a line holding only tabs/spaces clears the
   whole line at once
+- If a file changes on disk while it is open, kipad asks whether to reload
+  it or keep the open copy (checked when the window or tab gains focus,
+  not by polling)
 - Font and size from *View > Font...*; the size also changes with
   `Ctrl`+mouse wheel, `Ctrl+Plus` / `Ctrl+Minus`, and `Ctrl+0` resets it
 - *View > Word wrap* wraps long lines to the window width
