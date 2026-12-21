@@ -26,10 +26,22 @@ static GtkAction *act(KfApp *app, const char *name) { return gtk_action_group_ge
 
 /* ---- status bar ---------------------------------------------------------- */
 
-static char *format_counts(guint folders, guint files, guint64 bytes)
+/* "3 folders", or "3 folders (1 symlink)" when some of them are links. */
+static char *with_links(char *base, guint links)
 {
-    char *fo = g_strdup_printf(ngettext("%u folder", "%u folders", folders), folders);
-    char *fi = g_strdup_printf(ngettext("%u file", "%u files", files), files);
+    if (!links)
+        return base;
+    char *ln = g_strdup_printf(ngettext("%u symlink", "%u symlinks", links), links);
+    char *out = g_strdup_printf("%s (%s)", base, ln);
+    g_free(base);
+    g_free(ln);
+    return out;
+}
+
+static char *format_counts(guint folders, guint folder_links, guint files, guint file_links, guint64 bytes)
+{
+    char *fo = with_links(g_strdup_printf(ngettext("%u folder", "%u folders", folders), folders), folder_links);
+    char *fi = with_links(g_strdup_printf(ngettext("%u file", "%u files", files), files), file_links);
     char *sz = g_format_size_full(bytes, G_FORMAT_SIZE_IEC_UNITS);
     char *out = files ? g_strdup_printf("%s, %s (%s)", fo, fi, sz) : g_strdup_printf("%s, %s", fo, fi);
     g_free(fo);
@@ -43,20 +55,24 @@ static void update_status(KfApp *app)
     KfPane *p = active(app);
     if (!p)
         return;
-    guint folders, files;
+    guint folders, folder_links, files, file_links;
     guint64 bytes;
     guint sel = kf_pane_selection_count(p);
     char *txt;
     if (sel > 0) {
-        kf_pane_stats(p, TRUE, &folders, &files, &bytes);
-        char *counts = format_counts(folders, files, bytes);
+        kf_pane_stats(p, TRUE, &folders, &folder_links, &files, &file_links, &bytes);
+        char *counts = format_counts(folders, folder_links, files, file_links, bytes);
         char *head = g_strdup_printf(ngettext("%u item selected", "%u items selected", sel), sel);
-        txt = g_strdup_printf("%s -- %s", head, counts);
+        char *target = sel == 1 ? kf_pane_selected_link_target(p) : NULL;
+        txt = target ? g_strdup_printf(_("%s -- %s -- symlink to %s"), head, counts, target)
+                     : g_strdup_printf("%s -- %s", head, counts);
         g_free(head);
         g_free(counts);
+        g_free(target);
     } else {
-        kf_pane_stats(p, FALSE, &folders, &files, &bytes);
-        txt = p->loading ? g_strdup(_("Loading...")) : format_counts(folders, files, bytes);
+        kf_pane_stats(p, FALSE, &folders, &folder_links, &files, &file_links, &bytes);
+        txt = p->loading ? g_strdup(_("Loading..."))
+                         : format_counts(folders, folder_links, files, file_links, bytes);
     }
     gtk_label_set_text(GTK_LABEL(app->status_left), txt);
     g_free(txt);
@@ -1398,10 +1414,10 @@ static void a_properties(GtkAction *a, gpointer d)
     GFile *f = sel ? sel->data : p->dir;
     GString *s = g_string_new(NULL);
     if (sel && sel->next) {
-        guint fo, fi;
+        guint fo, fol, fi, fil;
         guint64 b;
-        kf_pane_stats(p, TRUE, &fo, &fi, &b);
-        char *counts = format_counts(fo, fi, b);
+        kf_pane_stats(p, TRUE, &fo, &fol, &fi, &fil, &b);
+        char *counts = format_counts(fo, fol, fi, fil, b);
         g_string_append(s, counts);
         g_free(counts);
     } else {

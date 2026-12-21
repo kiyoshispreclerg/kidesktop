@@ -7,7 +7,7 @@
 #include <gio/gio.h>
 #include "../shared/xis_sound.h"
 
-#define KIFILES_VERSION "0.1.35"
+#define KIFILES_VERSION "0.1.36"
 
 typedef enum { KF_VIEW_ICONS, KF_VIEW_LIST } KfViewMode;
 typedef enum { KF_SORT_NAME, KF_SORT_SIZE, KF_SORT_MTIME, KF_SORT_TYPE, KF_SORT_EXT, KF_SORT_N } KfSortKey;
@@ -49,6 +49,7 @@ enum {
     KF_COL_EXT,         /* lowercase extension, "" if none */
     KF_COL_THSTATE,     /* KfThumbState */
     KF_COL_SYMLINK,     /* shown with an italic name, as in Dolphin */
+    KF_COL_LINKTARGET,  /* where the symlink points, as written in it */
     KF_N_COLS
 };
 
@@ -175,7 +176,10 @@ void kf_pane_select_when_added(KfPane *p, const char *name);   /* now, or when i
 void kf_pane_show_filter(KfPane *p, gboolean show);
 void kf_pane_focus_view(KfPane *p);
 void kf_pane_set_active(KfPane *p, gboolean active, gboolean show_marker);
-void kf_pane_stats(KfPane *p, gboolean selection_only, guint *folders, guint *files, guint64 *bytes);
+void kf_pane_stats(KfPane *p, gboolean selection_only, guint *folders, guint *folder_links,
+                   guint *files, guint *file_links, guint64 *bytes);
+/* The target of the single selected symlink, for the status bar; NULL otherwise. */
+char *kf_pane_selected_link_target(KfPane *p);
 gboolean kf_pane_file_info(KfPane *p, GFile *f, gboolean *is_dir, char **ctype);
 void kf_pane_request_thumbs(KfPane *p);
 void kf_pane_drop_thumbs(KfPane *p);       /* thumbnails turned off */

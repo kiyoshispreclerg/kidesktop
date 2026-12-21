@@ -14,6 +14,7 @@
 #define SORT_ID 1
 #define ATTRS "standard::name,standard::display-name,standard::icon,standard::content-type," \
               "standard::size,standard::type,standard::is-hidden,standard::is-backup,standard::is-symlink," \
+              "standard::symlink-target," \
               "time::modified"
 
 typedef struct {
@@ -296,7 +297,8 @@ static void fill_row(KfPane *p, GtkTreeIter *it, GFile *child, GFileInfo *info)
         KF_COL_MTIME, (gint64)g_file_info_get_attribute_uint64(info, "time::modified"),
         KF_COL_TYPEDESC, type_desc(p, ctype), KF_COL_ISDIR, isdir, KF_COL_HIDDEN, hidden,
         KF_COL_COLLATE, collate, KF_COL_CTYPE, ctype ? ctype : "", KF_COL_ICONSTR, iconstr,
-        KF_COL_EXT, ext, KF_COL_SYMLINK, g_file_info_get_is_symlink(info), -1);
+        KF_COL_EXT, ext, KF_COL_SYMLINK, g_file_info_get_is_symlink(info),
+        KF_COL_LINKTARGET, g_file_info_get_symlink_target(info), -1);
     g_free(iconstr);
     g_free(collate);
     g_free(ext);
@@ -913,43 +915,65 @@ gboolean kf_pane_file_info(KfPane *p, GFile *f, gboolean *is_dir, char **ctype)
     return TRUE;
 }
 
-void kf_pane_stats(KfPane *p, gboolean selection_only, guint *folders, guint *files, guint64 *bytes)
+void kf_pane_stats(KfPane *p, gboolean selection_only, guint *folders, guint *folder_links,
+                   guint *files, guint *file_links, guint64 *bytes)
 {
-    *folders = *files = 0;
+    *folders = *folder_links = *files = *file_links = 0;
     *bytes = 0;
-    if (selection_only) {
-        GList *paths = selected_paths(p);
-        for (GList *l = paths; l; l = l->next) {
-            GtkTreeIter it;
-            if (!gtk_tree_model_get_iter(p->sort, &it, l->data))
-                continue;
-            gboolean d;
-            guint64 s;
-            gtk_tree_model_get(p->sort, &it, KF_COL_ISDIR, &d, KF_COL_SIZE, &s, -1);
-            if (d)
-                (*folders)++;
-            else {
-                (*files)++;
-                *bytes += s;
-            }
-        }
-        g_list_free_full(paths, (GDestroyNotify)gtk_tree_path_free);
-        return;
-    }
+    GtkTreeModel *m = selection_only ? p->sort : p->filter;
+    GList *paths = selection_only ? selected_paths(p) : NULL;
     GtkTreeIter it;
-    gboolean ok = gtk_tree_model_get_iter_first(p->filter, &it);
-    while (ok) {
-        gboolean d;
-        guint64 s;
-        gtk_tree_model_get(p->filter, &it, KF_COL_ISDIR, &d, KF_COL_SIZE, &s, -1);
-        if (d)
+    gboolean ok = selection_only ? paths != NULL : gtk_tree_model_get_iter_first(m, &it);
+    for (GList *l = paths; ok; ok = selection_only ? (l = l->next) != NULL : gtk_tree_model_iter_next(m, &it)) {
+        if (selection_only && !gtk_tree_model_get_iter(m, &it, l->data))
+            continue;
+        gboolean d, link;
+        guint64 sz;
+        gtk_tree_model_get(m, &it, KF_COL_ISDIR, &d, KF_COL_SYMLINK, &link, KF_COL_SIZE, &sz, -1);
+        if (d) {
             (*folders)++;
-        else {
+            if (link)
+                (*folder_links)++;
+        } else {
             (*files)++;
-            *bytes += s;
+            if (link)
+                (*file_links)++;
+            *bytes += sz;
         }
-        ok = gtk_tree_model_iter_next(p->filter, &it);
     }
+    g_list_free_full(paths, (GDestroyNotify)gtk_tree_path_free);
+}
+
+char *kf_pane_selected_link_target(KfPane *p)
+{
+    GList *paths = selected_paths(p);
+    char *out = NULL;
+    GtkTreeIter it;
+    if (paths && !paths->next && gtk_tree_model_get_iter(p->sort, &it, paths->data)) {
+        gboolean link = FALSE;
+        char *target = NULL;
+        GFile *f = NULL;
+        gtk_tree_model_get(p->sort, &it, KF_COL_SYMLINK, &link, KF_COL_LINKTARGET, &target, KF_COL_FILE, &f, -1);
+        if (link && target) {
+            /* a relative target is shown resolved against the link's folder */
+            if (!g_path_is_absolute(target) && f && g_file_is_native(f)) {
+                GFile *parent = g_file_get_parent(f);
+                GFile *resolved = parent ? g_file_get_child(parent, target) : NULL;
+                out = resolved ? g_file_get_path(resolved) : NULL;
+                if (resolved)
+                    g_object_unref(resolved);
+                if (parent)
+                    g_object_unref(parent);
+            }
+            if (!out)
+                out = g_strdup(target);
+        }
+        g_free(target);
+        if (f)
+            g_object_unref(f);
+    }
+    g_list_free_full(paths, (GDestroyNotify)gtk_tree_path_free);
+    return out;
 }
 
 static gboolean stats_idle_cb(gpointer data)
@@ -1463,7 +1487,7 @@ KfPane *kf_pane_new(KfApp *app)
     p->store = gtk_list_store_new(KF_N_COLS, G_TYPE_OBJECT, G_TYPE_STRING, GDK_TYPE_PIXBUF,
                                   G_TYPE_UINT64, G_TYPE_INT64, G_TYPE_STRING, G_TYPE_BOOLEAN, G_TYPE_BOOLEAN,
                                   G_TYPE_STRING, G_TYPE_STRING, G_TYPE_STRING, G_TYPE_STRING, G_TYPE_INT,
-                                  G_TYPE_BOOLEAN);
+                                  G_TYPE_BOOLEAN, G_TYPE_STRING);
     p->filter = gtk_tree_model_filter_new(GTK_TREE_MODEL(p->store), NULL);
     gtk_tree_model_filter_set_visible_func(GTK_TREE_MODEL_FILTER(p->filter), visible_cb, p, NULL);
     p->sort = gtk_tree_model_sort_new_with_model(p->filter);

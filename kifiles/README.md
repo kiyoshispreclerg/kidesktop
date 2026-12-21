@@ -44,7 +44,9 @@ are used when installed).
   Whether anything is heard depends on the theme; no theme, no sound
 - Thumbnails (see below), quick filter (`Ctrl+I`), type-to-select, find files with kifind (`Ctrl+F`), hidden files (`Ctrl+H`)
 - Status bar: folder / file counts and total size (of the selection when there
-  is one), free space of the current device with a bar
+  is one), with symlink counts in parentheses when there are links -- "3 folders
+  (1 symlink), 5 files (2 symlinks)" -- and, for a single selected symlink, its
+  target; free space of the current device with a bar
 
 ## Thumbnails
 
