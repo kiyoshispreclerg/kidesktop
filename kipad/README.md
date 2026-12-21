@@ -10,6 +10,9 @@ Simple tabbed text editor for KiDesktop (GTK2).
   `Alt+Shift+Down` copy them above/below, as in VS Code
 - Double-click selects the whole identifier, underscores included:
   `um_teste` is one word, not two
+- `Shift+Tab` undoes a Tab at the cursor, deleting the tab or spaces right
+  before it; at the start of a line it takes a level of indentation off,
+  and with a selection it outdents every line the selection touches
 - Font and size from *View > Font...*; the size also changes with
   `Ctrl`+mouse wheel, `Ctrl+Plus` / `Ctrl+Minus`, and `Ctrl+0` resets it
 - *View > Word wrap* wraps long lines to the window width

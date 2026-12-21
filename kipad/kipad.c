@@ -558,14 +558,124 @@ static void font_cb(void)
     gtk_widget_destroy(dlg);
 }
 
+/* How much indentation one Shift+Tab takes off at a line start: one tab,
+ * or spaces back to the previous multiple of the tab width. */
+static int indent_remove(const GtkTextIter *line_start)
+{
+    GtkTextIter it = *line_start;
+    if (gtk_text_iter_get_char(&it) == '\t')
+        return 1;
+    int spaces = 0;
+    while (gtk_text_iter_get_char(&it) == ' ') {
+        spaces++;
+        gtk_text_iter_forward_char(&it);
+    }
+    int rest = spaces % g_tab_spaces;
+    return rest ? rest : MIN(spaces, g_tab_spaces);
+}
+
+/* Shift+Tab undoes a Tab at the cursor: it deletes the tab or spaces
+ * right before the cursor, back to the previous multiple of the tab
+ * width, and touches nothing else. At the very start of a line there is
+ * nothing before the cursor, so it takes a level of indentation off the
+ * line instead -- removing indentation from the start of a line means
+ * putting the cursor there. A selection outdents every line it touches. */
+static void backtab(Doc *d)
+{
+    if (!gtk_text_view_get_editable(GTK_TEXT_VIEW(d->view)))
+        return;
+    GtkTextBuffer *buf = d->buf;
+    GtkTextIter a, b, it;
+    gtk_text_buffer_get_selection_bounds(buf, &a, &b);
+    if (gtk_text_iter_equal(&a, &b)) {
+        it = a;
+        int col = gtk_text_iter_get_line_offset(&it), n = 0;
+        GtkTextIter from = it, to = it;
+        if (col == 0) {
+            n = indent_remove(&it);
+            gtk_text_iter_forward_chars(&to, n);
+        } else if (gtk_text_iter_backward_char(&from)) {
+            if (gtk_text_iter_get_char(&from) == '\t') {
+                n = 1;
+            } else {
+                int spaces = 0;
+                GtkTextIter prev = from;
+                while (gtk_text_iter_get_char(&prev) == ' ') {
+                    spaces++;
+                    if (!gtk_text_iter_backward_char(&prev))
+                        break;
+                }
+                n = MIN(spaces, (col - 1) % g_tab_spaces + 1);
+                from = it;
+                gtk_text_iter_backward_chars(&from, n);
+            }
+        }
+        if (n) {
+            gtk_text_buffer_begin_user_action(buf);
+            gtk_text_buffer_delete(buf, &from, &to);
+            gtk_text_buffer_end_user_action(buf);
+            gtk_text_buffer_place_cursor(buf, &from);
+            gtk_text_view_scroll_mark_onscreen(GTK_TEXT_VIEW(d->view), gtk_text_buffer_get_insert(buf));
+        }
+        return;
+    }
+    int l1 = gtk_text_iter_get_line(&a), l2 = gtk_text_iter_get_line(&b);
+    if (l2 > l1 && gtk_text_iter_starts_line(&b))
+        l2--;
+    gtk_text_buffer_get_iter_at_mark(buf, &it, gtk_text_buffer_get_insert(buf));
+    int ends[2] = { gtk_text_iter_get_offset(&it), 0 };
+    gtk_text_buffer_get_iter_at_mark(buf, &it, gtk_text_buffer_get_selection_bound(buf));
+    ends[1] = gtk_text_iter_get_offset(&it);
+    int nlines = l2 - l1 + 1;
+    int *starts = g_new(int, nlines), *remove = g_new(int, nlines);
+    for (int i = 0; i < nlines; i++) {
+        gtk_text_buffer_get_iter_at_line(buf, &it, l1 + i);
+        starts[i] = gtk_text_iter_get_offset(&it);
+        remove[i] = indent_remove(&it);
+    }
+    for (int e = 0; e < 2; e++) {
+        int shift = 0;
+        for (int i = 0; i < nlines; i++)
+            if (ends[e] > starts[i])
+                shift += MIN(remove[i], ends[e] - starts[i]);
+        ends[e] -= shift;
+    }
+    gtk_text_buffer_begin_user_action(buf);
+    for (int i = nlines - 1; i >= 0; i--) {
+        if (!remove[i])
+            continue;
+        GtkTextIter from, to;
+        gtk_text_buffer_get_iter_at_line(buf, &from, l1 + i);
+        to = from;
+        gtk_text_iter_forward_chars(&to, remove[i]);
+        gtk_text_buffer_delete(buf, &from, &to);
+    }
+    gtk_text_buffer_end_user_action(buf);
+    GtkTextIter ins, bound;
+    gtk_text_buffer_get_iter_at_offset(buf, &ins, ends[0]);
+    gtk_text_buffer_get_iter_at_offset(buf, &bound, ends[1]);
+    gtk_text_buffer_select_range(buf, &ins, &bound);
+    gtk_text_view_scroll_mark_onscreen(GTK_TEXT_VIEW(d->view), gtk_text_buffer_get_insert(buf));
+    g_free(starts);
+    g_free(remove);
+}
+
 /* Tab types spaces up to the next multiple of the width when the option is
- * on; Enter starts the new line with the previous line's indentation. */
+ * on, Shift+Tab takes a level of indentation off; Enter starts the new line
+ * with the previous line's indentation. */
 static gboolean on_view_key(GtkWidget *w, GdkEventKey *ev, Doc *d)
 {
     (void)w;
     guint mods = ev->state & gtk_accelerator_get_default_mod_mask();
     gboolean tab = ev->keyval == GDK_Tab && !mods;
+    /* Shift+Tab arrives as ISO_Left_Tab; without this GTK just inserts a tab */
+    gboolean is_backtab = (ev->keyval == GDK_ISO_Left_Tab || (ev->keyval == GDK_Tab && (mods & GDK_SHIFT_MASK))) &&
+                       !(mods & ~GDK_SHIFT_MASK);
     gboolean enter = (ev->keyval == GDK_Return || ev->keyval == GDK_KP_Enter) && !(mods & ~GDK_SHIFT_MASK);
+    if (is_backtab) {
+        backtab(d);
+        return TRUE;
+    }
     if ((tab && !g_use_spaces) || (!tab && !enter))
         return FALSE;
     GtkTextBuffer *buf = d->buf;
