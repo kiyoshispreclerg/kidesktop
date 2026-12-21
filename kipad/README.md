@@ -17,9 +17,10 @@ Simple tabbed text editor for KiDesktop (GTK2).
   `Ctrl`+mouse wheel, `Ctrl+Plus` / `Ctrl+Minus`, and `Ctrl+0` resets it
 - *View > Word wrap* wraps long lines to the window width
 - *View > Line numbers* shows or hides the numbers beside the text
-- `Ctrl+F` opens a search bar at the bottom: `Enter` goes to the next
-  occurrence, `Ctrl+Enter` to the previous one, wrapping around the file;
-  `Esc` closes it. The `+` button opens a dialog with *Match case*, *Search in
+- `Ctrl+F` opens a search bar at the bottom: every occurrence of the
+  search text is highlighted (around the visible lines, following the
+  scroll), `Enter` goes to the next occurrence, `Ctrl+Enter` to the
+  previous one, wrapping around the file; `Esc` closes it. The `+` button opens a dialog with *Match case*, *Search in
   all open files* and the list of occurrences per open file (click one to
   jump to it, double-click to jump and close the dialog)
 - Single window: with *View > Open files in the same window* on (the

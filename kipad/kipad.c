@@ -225,6 +225,10 @@ static GtkWidget *g_win, *g_notebook, *g_status, *g_pos_label, *g_lang_label;
 static GtkWidget *g_linenum_item, *g_wrap_item;
 static int g_untitled_count;
 
+/* defined with the find bar, below */
+static void find_highlight_schedule(Doc *d);
+static void find_highlight_current(void);
+
 static Doc *doc_of(GtkWidget *scroll)
 {
     return g_object_get_data(G_OBJECT(scroll), "doc");
@@ -940,6 +944,7 @@ static void on_changed(GtkTextBuffer *buf, Doc *d)
     (void)buf;
     d->bk_dirty = TRUE;
     linenum_resize(d);
+    find_highlight_schedule(d);
     gtk_widget_queue_draw(d->view);
     if (d == doc_current())
         status_update(); /* typing moves the cursor without a mark-set */
@@ -969,6 +974,21 @@ static void on_mark_set(GtkTextBuffer *buf, GtkTextIter *loc, GtkTextMark *mark,
         status_update();
     if (g_line_numbers)
         gtk_widget_queue_draw(d->view); /* the current line's number is highlighted */
+}
+
+/* The find highlight covers the visible lines; scrolling or resizing
+ * brings new ones into view. */
+static void on_view_scrolled(GtkAdjustment *adj, Doc *d)
+{
+    (void)adj;
+    find_highlight_schedule(d);
+}
+
+static void on_view_size_allocate(GtkWidget *w, GtkAllocation *alloc, Doc *d)
+{
+    (void)w;
+    (void)alloc;
+    find_highlight_schedule(d);
 }
 
 /* ---- tabs ------------------------------------------------------------ */
@@ -1042,6 +1062,9 @@ static Doc *doc_new(void)
     g_signal_connect(d->view, "button-press-event", G_CALLBACK(on_view_double_click), d);
     g_signal_connect(d->view, "motion-notify-event", G_CALLBACK(on_view_motion), d);
     g_signal_connect(d->view, "button-release-event", G_CALLBACK(on_view_release), d);
+    g_signal_connect(gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(d->scroll)),
+                     "value-changed", G_CALLBACK(on_view_scrolled), d);
+    g_signal_connect(d->view, "size-allocate", G_CALLBACK(on_view_size_allocate), d);
 
     /* tab label: name + close button */
     GtkWidget *box = gtk_hbox_new(FALSE, 4);
@@ -1935,6 +1958,7 @@ static gboolean page_switched_idle(gpointer data)
     (void)data;
     window_update_title();
     status_update();
+    find_highlight_current();
     return FALSE;
 }
 
@@ -1996,9 +2020,13 @@ static gboolean fold_search(const gunichar *t, long n, const gunichar *q, long q
     return FALSE;
 }
 
-/* the document carrying the highlighted match */
+/* The document carrying the highlighted matches. Every occurrence of the
+ * search text is tagged, but only around the visible lines (plus a margin,
+ * like the syntax highlighting): tagging a whole large document, or
+ * searching it on every scroll tick, would cost more than it shows.
+ * Scrolling, resizing and editing schedule a refresh. */
+#define FIND_HL_MARGIN 60 /* lines above/below the visible ones */
 
-/* An unfocused GtkTextView hides its selection, so the match is also tagged. */
 static void find_unhighlight(void)
 {
     if (!g_find_hl)
@@ -2007,6 +2035,79 @@ static void find_unhighlight(void)
     gtk_text_buffer_get_bounds(g_find_hl->buf, &a, &b);
     gtk_text_buffer_remove_tag_by_name(g_find_hl->buf, "find-match", &a, &b);
     g_find_hl = NULL;
+}
+
+static void find_highlight_refresh(void)
+{
+    Doc *d = g_find_hl;
+    if (!d)
+        return;
+    GtkTextIter a, b;
+    gtk_text_buffer_get_bounds(d->buf, &a, &b);
+    gtk_text_buffer_remove_tag_by_name(d->buf, "find-match", &a, &b);
+    const char *qs = g_find_entry ? gtk_entry_get_text(GTK_ENTRY(g_find_entry)) : "";
+    if (!*qs || !gtk_widget_get_visible(g_findbar))
+        return;
+    GdkRectangle r;
+    GtkTextIter it;
+    gtk_text_view_get_visible_rect(GTK_TEXT_VIEW(d->view), &r);
+    gtk_text_view_get_line_at_y(GTK_TEXT_VIEW(d->view), &it, r.y, NULL);
+    int top = gtk_text_iter_get_line(&it);
+    gtk_text_view_get_line_at_y(GTK_TEXT_VIEW(d->view), &it, r.y + MAX(r.height, 1), NULL);
+    int bottom = gtk_text_iter_get_line(&it);
+    int n = gtk_text_buffer_get_line_count(d->buf);
+    int from = MAX(top - FIND_HL_MARGIN, 0);
+    int to = MIN(MAX(bottom, top + FIND_HL_MARGIN) + FIND_HL_MARGIN, n - 1);
+    gtk_text_buffer_get_iter_at_line(d->buf, &a, from);
+    gtk_text_buffer_get_iter_at_line(d->buf, &b, to);
+    if (!gtk_text_iter_ends_line(&b))
+        gtk_text_iter_forward_to_line_end(&b);
+    long base = gtk_text_iter_get_offset(&a);
+    char *text = gtk_text_buffer_get_text(d->buf, &a, &b, TRUE);
+    long tn, qn;
+    gunichar *t = fold_utf8(text, &tn);
+    gunichar *q = fold_utf8(qs, &qn);
+    g_free(text);
+    long at = 0;
+    while (fold_search(t, tn, q, qn, at, TRUE, &at)) {
+        GtkTextIter ma, mb;
+        gtk_text_buffer_get_iter_at_offset(d->buf, &ma, (int)(base + at));
+        gtk_text_buffer_get_iter_at_offset(d->buf, &mb, (int)(base + at + qn));
+        gtk_text_buffer_apply_tag_by_name(d->buf, "find-match", &ma, &mb);
+        at += qn;
+    }
+    g_free(t);
+    g_free(q);
+}
+
+static guint g_find_hl_idle;
+
+static gboolean find_highlight_idle(gpointer data)
+{
+    (void)data;
+    g_find_hl_idle = 0;
+    find_highlight_refresh();
+    return FALSE;
+}
+
+static void find_highlight_schedule(Doc *d)
+{
+    if (d && d == g_find_hl && !g_find_hl_idle)
+        g_find_hl_idle = g_idle_add(find_highlight_idle, NULL);
+}
+
+/* Highlight the search text in the current document (tab switch, opening
+ * the find bar), moving the highlight over from wherever it was. */
+static void find_highlight_current(void)
+{
+    Doc *d = doc_current();
+    if (!d || !g_findbar || !gtk_widget_get_visible(g_findbar) ||
+        !*gtk_entry_get_text(GTK_ENTRY(g_find_entry)))
+        return;
+    if (g_find_hl && g_find_hl != d)
+        find_unhighlight();
+    g_find_hl = d;
+    find_highlight_schedule(d);
 }
 
 static void find_msg(const char *text)
@@ -2024,9 +2125,11 @@ static void find_goto(Doc *d, long a, long b, gboolean fwd, gboolean focus_entry
     gtk_text_buffer_get_iter_at_offset(d->buf, &ia, (int)a);
     gtk_text_buffer_get_iter_at_offset(d->buf, &ib, (int)b);
     gtk_text_buffer_select_range(d->buf, fwd ? &ib : &ia, fwd ? &ia : &ib);
-    find_unhighlight();
-    gtk_text_buffer_apply_tag_by_name(d->buf, "find-match", &ia, &ib);
+    if (g_find_hl && g_find_hl != d)
+        find_unhighlight();
     g_find_hl = d;
+    find_highlight_refresh();
+    find_highlight_schedule(d); /* again once the scroll below settles */
     if (d == cur) {
         gtk_text_view_scroll_to_mark(GTK_TEXT_VIEW(d->view), gtk_text_buffer_get_insert(d->buf), 0.15, FALSE, 0, 0);
     } else {
@@ -2045,8 +2148,10 @@ static void find_step(gboolean fwd, gboolean incremental, gboolean focus_entry)
     Doc *cur = doc_current();
     const char *qs = gtk_entry_get_text(GTK_ENTRY(g_find_entry));
     find_msg(NULL);
-    if (!cur || !*qs)
+    if (!cur || !*qs) {
+        find_unhighlight();
         return;
+    }
     long qn;
     gunichar *q = fold_utf8(qs, &qn);
     GtkNotebook *nb = GTK_NOTEBOOK(g_notebook);
@@ -2072,8 +2177,10 @@ static void find_step(gboolean fwd, gboolean incremental, gboolean focus_entry)
     }
     if (hit)
         find_goto(hit, at, at + qn, fwd, focus_entry);
-    else
+    else {
+        find_unhighlight();
         find_msg(_("Not found"));
+    }
     g_free(q);
 }
 
@@ -2139,6 +2246,7 @@ static void find_show(void)
     }
     find_msg(NULL);
     gtk_widget_show(g_findbar);
+    find_highlight_current();
     gtk_widget_grab_focus(g_find_entry);
     gtk_editable_select_region(GTK_EDITABLE(g_find_entry), 0, -1);
 }
@@ -2253,12 +2361,14 @@ static void find_dlg_entry_changed(GtkEditable *e, gpointer store)
 {
     find_entry_set(gtk_entry_get_text(GTK_ENTRY(e)));
     find_msg(NULL);
+    find_highlight_current();
     find_list_fill(store);
 }
 
 static void find_dlg_case_toggled(GtkToggleButton *b, gpointer store)
 {
     g_find_case = gtk_toggle_button_get_active(b);
+    find_highlight_schedule(g_find_hl);
     find_list_fill(store);
 }
 
