@@ -71,11 +71,16 @@ kifiles; see [SERVICEMENUS.md](SERVICEMENUS.md) and [examples/](examples/).
 Copy / Create Link / Cancel, as Dolphin does. Holding Ctrl/Shift skips the menu
 and acts at once; with it off every drop acts at once. Drops on the trash never ask.
 
-Started with no folder argument, kifiles reopens the tabs it had (and the two
-folders of each split tab) and goes back to the tab that was showing. They are
-the repeated `tab=URI` / `tab=URI URI` lines plus `current_tab`. The file is
-also written on SIGTERM/SIGHUP and when the X connection drops, so logging out
-keeps it. A window opened on a given folder leaves the saved tabs alone.
+kifiles reopens the tabs it had (and the two folders of each split tab) and
+goes back to the tab that was showing; folders given on the command line are
+added as tabs after them. While kifiles is running, a plain `kifiles FOLDER`
+opens FOLDER as a new tab of that window (a plain `kifiles` just raises it);
+`kifiles --new-window FOLDER` (`-n`) always opens a window of its own, as do
+New Window and Detach. A socket in `$XDG_RUNTIME_DIR` does the hand-over, one
+per display. The saved tabs are the repeated `tab=URI` / `tab=URI URI` lines
+plus `current_tab`. The file is also written on SIGTERM/SIGHUP and when the X
+connection drops, so logging out keeps it. A `--new-window` window leaves the
+saved tabs alone.
 
 ## Using it as the default
 

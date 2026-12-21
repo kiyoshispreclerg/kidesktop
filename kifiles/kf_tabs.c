@@ -104,7 +104,7 @@ static GtkWidget *make_label(KfTab *t)
     return box;
 }
 
-KfTab *kf_tabs_open(KfApp *app, GFile *dir, gboolean switch_to)
+static KfTab *tabs_open(KfApp *app, GFile *dir, gboolean switch_to, gboolean at_end)
 {
     KfTab *t = g_new0(KfTab, 1);
     t->app = app;
@@ -119,7 +119,9 @@ KfTab *kf_tabs_open(KfApp *app, GFile *dir, gboolean switch_to)
     gtk_paned_pack1(GTK_PANED(t->panes_paned), p->box, TRUE, FALSE);
     kf_app_setup_pane(app, p);
 
-    int pos = app->tab ? gtk_notebook_page_num(nb(app), app->tab->page) + 1 + (switch_to ? 0 : bg_run++) : -1;
+    int pos = at_end || !app->tab
+                  ? -1
+                  : gtk_notebook_page_num(nb(app), app->tab->page) + 1 + (switch_to ? 0 : bg_run++);
     gtk_widget_show(t->page);
     int n = gtk_notebook_insert_page(nb(app), t->page, make_label(t), pos);
     gtk_notebook_set_tab_reorderable(nb(app), t->page, TRUE);
@@ -129,6 +131,18 @@ KfTab *kf_tabs_open(KfApp *app, GFile *dir, gboolean switch_to)
         gtk_notebook_set_current_page(nb(app), n);
     kf_app_pane_changed(app, app->active, KF_CHANGE_SELECTION);    /* tab actions' sensitivity */
     return t;
+}
+
+KfTab *kf_tabs_open(KfApp *app, GFile *dir, gboolean switch_to)
+{
+    return tabs_open(app, dir, switch_to, FALSE);
+}
+
+/* After every existing tab, however the current one sits: a folder handed
+ * over from outside joins the end of the session's tabs. */
+KfTab *kf_tabs_open_end(KfApp *app, GFile *dir)
+{
+    return tabs_open(app, dir, TRUE, TRUE);
 }
 
 void kf_tabs_close(KfTab *t)

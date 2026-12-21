@@ -7,7 +7,7 @@
 #include <gio/gio.h>
 #include "../shared/xis_sound.h"
 
-#define KIFILES_VERSION "0.1.32"
+#define KIFILES_VERSION "0.1.33"
 
 typedef enum { KF_VIEW_ICONS, KF_VIEW_LIST } KfViewMode;
 typedef enum { KF_SORT_NAME, KF_SORT_SIZE, KF_SORT_MTIME, KF_SORT_TYPE, KF_SORT_EXT, KF_SORT_N } KfSortKey;
@@ -254,6 +254,7 @@ void kf_props_show(KfApp *app, const char *general_text, GList *files, gboolean 
 /* kf_tabs.c */
 void kf_tabs_setup(KfApp *app);                     /* creates app->notebook */
 KfTab *kf_tabs_open(KfApp *app, GFile *dir, gboolean switch_to);    /* after the current tab */
+KfTab *kf_tabs_open_end(KfApp *app, GFile *dir);                    /* after the last tab, shown */
 void kf_tabs_close(KfTab *t);                       /* the last one closes the window */
 void kf_tabs_close_others(KfTab *keep);
 void kf_tabs_detach(KfTab *t);                      /* into a new window */

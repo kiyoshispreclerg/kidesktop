@@ -14,7 +14,9 @@
 #include <stdio.h>
 #include <unistd.h>
 #include <signal.h>
+#include <sys/stat.h>
 #include <glib-unix.h>
+#include <gio/gunixsocketaddress.h>
 
 static KfApp *the_app;
 
@@ -365,7 +367,8 @@ void kf_app_open_window(GFile *dir)
         return;
     self[n] = 0;
     char *uri = g_file_get_uri(dir);
-    char *argv[] = { self, uri, NULL };
+    /* --new-window: a window of its own, not a tab of the session window */
+    char *argv[] = { self, (char *)"--new-window", (char *)"--", uri, NULL };
     spawn_detached(NULL, argv);
     g_free(uri);
 }
@@ -852,9 +855,12 @@ static void a_about(GtkAction *a, gpointer d)
 }
 
 /* ---- session: open tabs and split panes ---------------------------------------
- * Only a window started without a folder argument restores the saved tabs
- * and records its own; one opened on a specific folder (from another
- * program, "New Window", a detached tab) leaves the saved session alone. */
+ * The session window restores the saved tabs and records its own. Folders
+ * given on the command line are added as tabs after the restored ones, and
+ * a later plain kifiles hands its folders to the running session window
+ * instead of starting another (single instance, below). Only a
+ * --new-window window ("New Window", a detached tab) stands apart: it
+ * opens just its folder and leaves the saved session alone. */
 
 #define KF_MAX_TABS 64
 
@@ -909,6 +915,18 @@ static void save_state(KfApp *app)
         app->cfg.places_w = gtk_paned_get_position(GTK_PANED(app->main_paned));
     if (owns_session)
         session_collect(app);
+    else {
+        /* The saved tabs are the session window's, and it may have recorded
+         * newer ones since this window loaded the config: write back what
+         * is on disk now, not the stale copy. */
+        KfConfig fresh;
+        kf_config_load(&fresh);
+        if (fresh.tabs) {
+            g_strfreev(app->cfg.tabs);
+            app->cfg.tabs = fresh.tabs;
+            app->cfg.cur_tab = fresh.cur_tab;
+        }
+    }
     kf_config_save(&app->cfg);
 }
 
@@ -988,8 +1006,136 @@ static void session_restore(KfApp *app)
     gtk_notebook_set_current_page(GTK_NOTEBOOK(app->notebook), CLAMP(shown, 0, count - 1));
 }
 
+/* ---- single instance ----------------------------------------------------------
+ * The session window of a display listens on a Unix socket; a later plain
+ * kifiles hands it its folders (NUL-separated URIs, none to just raise the
+ * window) and exits. A leftover socket from a crash is told apart by the
+ * refused connection. Same scheme as kipad's. */
+static GSocketService *g_service;
+static char *g_sock_path;
+
+static char *sock_path(void)
+{
+    const char *rt = g_getenv("XDG_RUNTIME_DIR"), *disp = g_getenv("DISPLAY");
+    char *name = g_strdup_printf("kifiles%s.sock", disp ? disp : "");
+    for (char *p = name; *p; p++)
+        if (*p == ':' || *p == '/')
+            *p = '_';
+    char *path = g_build_filename(rt && *rt ? rt : g_get_tmp_dir(), name, NULL);
+    g_free(name);
+    return path;
+}
+
+static gboolean on_service_incoming(GSocketService *svc, GSocketConnection *conn, GObject *src, gpointer data)
+{
+    (void)svc;
+    (void)src;
+    KfApp *app = data;
+    g_socket_set_timeout(g_socket_connection_get_socket(conn), 2);
+    GInputStream *in = g_io_stream_get_input_stream(G_IO_STREAM(conn));
+    GString *blob = g_string_new(NULL);
+    char buf[4096];
+    gssize n;
+    while (blob->len < (1 << 20) && (n = g_input_stream_read(in, buf, sizeof(buf), NULL, NULL)) > 0)
+        g_string_append_len(blob, buf, n);
+    if (!app->quitting) {
+        for (gsize i = 0; i < blob->len;) {
+            gsize len = strnlen(blob->str + i, blob->len - i);
+            if (len) {
+                GFile *dir = g_file_new_for_uri(blob->str + i);
+                kf_tabs_open_end(app, dir);
+                g_object_unref(dir);
+            }
+            i += len + 1;
+        }
+        gtk_window_deiconify(GTK_WINDOW(app->win));
+        gtk_window_present(GTK_WINDOW(app->win));
+        if (app->active)
+            kf_pane_focus_view(app->active);
+    }
+    g_string_free(blob, TRUE);
+    return TRUE;
+}
+
+/* TRUE when a running session window took the folders. */
+static gboolean handover_to_running(GPtrArray *folders)
+{
+    char *path = sock_path();
+    GSocketClient *client = g_socket_client_new();
+    g_socket_client_set_timeout(client, 2);
+    GSocketAddress *addr = g_unix_socket_address_new(path);
+    GSocketConnection *conn = g_socket_client_connect(client, G_SOCKET_CONNECTABLE(addr), NULL, NULL);
+    gboolean ok = conn != NULL;
+    if (conn) {
+        GOutputStream *out = g_io_stream_get_output_stream(G_IO_STREAM(conn));
+        for (guint i = 0; i < folders->len && ok; i++) {
+            char *uri = g_file_get_uri(g_ptr_array_index(folders, i));
+            ok = g_output_stream_write_all(out, uri, strlen(uri) + 1, NULL, NULL, NULL);
+            g_free(uri);
+        }
+        g_io_stream_close(G_IO_STREAM(conn), NULL, NULL);
+        g_object_unref(conn);
+    }
+    g_object_unref(addr);
+    g_object_unref(client);
+    g_free(path);
+    return ok;
+}
+
+static void service_stop(void)
+{
+    if (!g_service)
+        return;
+    g_socket_service_stop(g_service);
+    g_socket_listener_close(G_SOCKET_LISTENER(g_service));
+    g_object_unref(g_service);
+    g_service = NULL;
+    unlink(g_sock_path);
+    g_clear_pointer(&g_sock_path, g_free);
+}
+
+/* FALSE only when another kifiles won the startup race and took the
+ * folders: this window should go away without touching the session. */
+static gboolean service_start(KfApp *app, GPtrArray *folders)
+{
+    if (g_service)
+        return TRUE;
+    char *path = sock_path();
+    for (int attempt = 0; attempt < 2; attempt++) {
+        GSocketService *svc = g_socket_service_new();
+        GSocketAddress *addr = g_unix_socket_address_new(path);
+        GError *err = NULL;
+        gboolean ok = g_socket_listener_add_address(G_SOCKET_LISTENER(svc), addr, G_SOCKET_TYPE_STREAM,
+                                                    G_SOCKET_PROTOCOL_DEFAULT, NULL, NULL, &err);
+        g_object_unref(addr);
+        if (ok) {
+            chmod(path, 0600);
+            g_signal_connect(svc, "incoming", G_CALLBACK(on_service_incoming), app);
+            g_socket_service_start(svc);
+            g_service = svc;
+            g_sock_path = path;
+            return TRUE;
+        }
+        g_clear_error(&err);
+        g_object_unref(svc);
+        if (attempt == 0) {
+            /* Address in use: a live window that started meanwhile, or a
+             * stale file from a crash (nobody answers the hand-over). */
+            if (handover_to_running(folders)) {
+                g_free(path);
+                return FALSE;
+            }
+            unlink(path);
+        }
+    }
+    g_free(path);
+    return TRUE;   /* no socket: the window still works, it just takes no hand-overs */
+}
+
 void kf_app_quit(KfApp *app)
 {
+    /* No hand-overs into a closing window, even while jobs finish. */
+    service_stop();
     save_state(app);
     /* Running copies/moves finish on their own, with their progress
      * dialogs standing alone; the last one to end quits (kf_ops.c). */
@@ -1005,6 +1151,7 @@ void kf_app_quit(KfApp *app)
 /* Logging out or killing the program still records the session. */
 static gboolean on_term_signal(gpointer d)
 {
+    service_stop();
     save_state(d);
     exit(0);
     return G_SOURCE_REMOVE;
@@ -1579,18 +1726,29 @@ int main(int argc, char **argv)
     gtk_init(&argc, &argv);
     setlocale(LC_NUMERIC, "C");     /* gtk_init() resets LC_ALL */
 
-    GFile *start = NULL;
+    gboolean new_window = FALSE;
+    GPtrArray *folders = g_ptr_array_new_with_free_func(g_object_unref);
     for (int i = 1; i < argc; i++) {
-        if (!strcmp(argv[i], "-h") || !strcmp(argv[i], "--help")) {
-            printf("kifiles %s - file manager\n\nUsage: kifiles [FOLDER|URI]\n", KIFILES_VERSION);
+        if (!strcmp(argv[i], "--")) {
+            while (++i < argc)
+                g_ptr_array_add(folders, file_from_arg(argv[i]));
+        } else if (!strcmp(argv[i], "-h") || !strcmp(argv[i], "--help")) {
+            printf("kifiles %s - file manager\n\nUsage: kifiles [-n|--new-window] [FOLDER|URI...]\n\n"
+                   "Folders open as tabs after the previous session's tabs, in the running\n"
+                   "kifiles when there is one; --new-window always starts a window of its own.\n",
+                   KIFILES_VERSION);
             return 0;
-        }
-        if (!strcmp(argv[i], "-v") || !strcmp(argv[i], "--version")) {
+        } else if (!strcmp(argv[i], "-v") || !strcmp(argv[i], "--version")) {
             printf("kifiles %s\n", KIFILES_VERSION);
             return 0;
-        }
-        if (!start && argv[i][0] != '-')
-            start = file_from_arg(argv[i]);
+        } else if (!strcmp(argv[i], "-n") || !strcmp(argv[i], "--new-window"))
+            new_window = TRUE;
+        else if (argv[i][0] != '-')
+            g_ptr_array_add(folders, file_from_arg(argv[i]));
+    }
+    if (!new_window && handover_to_running(folders)) {
+        g_ptr_array_free(folders, TRUE);
+        return 0;
     }
 
     KfApp *app = g_new0(KfApp, 1);
@@ -1679,8 +1837,10 @@ int main(int argc, char **argv)
     gtk_toggle_tool_button_set_active(GTK_TOGGLE_TOOL_BUTTON(app->cfg.view == KF_VIEW_LIST ? app->view_toggle_list : app->view_toggle_icons), TRUE);
     app->updating_ui = FALSE;
 
-    owns_session = !start;
+    owns_session = !new_window;
     gboolean restoring = owns_session && have_session(app);
+    GFile *start = NULL;
+    guint first_folder = 0;
     if (restoring) {
         GFile *dirs[2];
         double scroll[2];
@@ -1689,12 +1849,22 @@ int main(int argc, char **argv)
         if (dirs[1])
             g_object_unref(dirs[1]);
     }
+    if (!start && !restoring && folders->len) {
+        start = g_object_ref(g_ptr_array_index(folders, 0));
+        first_folder = 1;
+    }
     if (!start)
         start = g_file_new_for_path(g_get_home_dir());
     kf_tabs_open(app, start, TRUE);
     g_object_unref(start);
     gtk_widget_show_all(app->win);
     gtk_widget_set_visible(app->places, app->cfg.show_places);
+    if (owns_session && !service_start(app, folders)) {
+        /* Another kifiles took the folders: leave the session to it. */
+        state_saved = TRUE;   /* save_at_exit() must not record this window */
+        g_ptr_array_free(folders, TRUE);
+        return 0;
+    }
     if (restoring) {
         session_restore(app);
     } else if (app->cfg.split) {
@@ -1703,8 +1873,13 @@ int main(int argc, char **argv)
         app->updating_ui = FALSE;
         set_split(app, TRUE);
     }
+    /* The folders asked for join the end of the restored tabs. */
+    for (guint i = first_folder; i < folders->len; i++)
+        kf_tabs_open_end(app, g_ptr_array_index(folders, i));
+    g_ptr_array_free(folders, TRUE);
     kf_pane_focus_view(app->active);
     update_actions(app);
     gtk_main();
+    service_stop();
     return 0;
 }
