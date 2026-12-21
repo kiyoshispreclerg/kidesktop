@@ -22,7 +22,8 @@ are used when installed).
   `~/.config/gtk-3.0/bookmarks`) and devices with a thin usage bar under the name. Their context menu
   unmounts, or powers the drive off when it can ("Safely Remove") and says when
   it is safe to unplug. Unmounted volumes are listed; a click mounts them
-- Copy / cut / paste (interoperable with GNOME/KDE/Thunar file managers),
+- Copy / cut / paste (interoperable with GNOME/KDE/Thunar file managers;
+  pasting plain text asks a name and creates a text file with it),
   drag and drop (also to and from other applications, onto the sidebar and
   onto the Trash), move to trash, restore, delete, rename, new folder / file,
   **undo** (`Ctrl+Z`: move, copy, rename, trash, create)

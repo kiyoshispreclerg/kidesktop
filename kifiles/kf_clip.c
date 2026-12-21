@@ -180,9 +180,39 @@ static void paste_run(PasteCtx *c, GList *files, gboolean cut)
     g_free(c);
 }
 
-static void on_uris(GtkClipboard *cb, GtkSelectionData *sel, gpointer data)
+/* No files on the clipboard: plain text becomes a text file (asking its
+ * name first), unless the text is itself the path/URI of an existing file,
+ * which is pasted as that file. */
+static void on_text(GtkClipboard *cb, const gchar *text, gpointer data)
 {
     (void)cb;
+    PasteCtx *c = data;
+    char *trimmed = text ? g_strstrip(g_strdup(text)) : NULL;
+    if (trimmed && *trimmed && !strchr(trimmed, '\n')) {
+        GFile *f = NULL;
+        if (g_path_is_absolute(trimmed) && g_file_test(trimmed, G_FILE_TEST_EXISTS))
+            f = g_file_new_for_path(trimmed);
+        else if (g_str_has_prefix(trimmed, "file://")) {
+            f = g_file_new_for_uri(trimmed);
+            if (!g_file_query_exists(f, NULL)) {
+                g_object_unref(f);
+                f = NULL;
+            }
+        }
+        if (f) {
+            g_free(trimmed);
+            paste_run(c, g_list_append(NULL, f), FALSE);
+            return;
+        }
+    }
+    if (trimmed && *trimmed)
+        kf_ops_paste_text(c->app, c->dest, text);
+    g_free(trimmed);
+    paste_run(c, NULL, FALSE);
+}
+
+static void on_uris(GtkClipboard *cb, GtkSelectionData *sel, gpointer data)
+{
     PasteCtx *c = data;
     GList *files = NULL;
     char **uris = gtk_selection_data_get_uris(sel);
@@ -190,7 +220,10 @@ static void on_uris(GtkClipboard *cb, GtkSelectionData *sel, gpointer data)
         files = parse_uris(uris);
         g_strfreev(uris);
     }
-    paste_run(c, files, FALSE);
+    if (files)
+        paste_run(c, files, FALSE);
+    else
+        gtk_clipboard_request_text(cb, on_text, c);
 }
 
 static void on_gnome(GtkClipboard *cb, GtkSelectionData *sel, gpointer data)

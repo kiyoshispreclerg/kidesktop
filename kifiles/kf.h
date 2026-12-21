@@ -7,7 +7,7 @@
 #include <gio/gio.h>
 #include "../shared/xis_sound.h"
 
-#define KIFILES_VERSION "0.1.33"
+#define KIFILES_VERSION "0.1.34"
 
 typedef enum { KF_VIEW_ICONS, KF_VIEW_LIST } KfViewMode;
 typedef enum { KF_SORT_NAME, KF_SORT_SIZE, KF_SORT_MTIME, KF_SORT_TYPE, KF_SORT_EXT, KF_SORT_N } KfSortKey;
@@ -215,6 +215,7 @@ void kf_ops_restore(KfApp *app, GList *files);          /* from trash:/// */
 void kf_ops_rename(KfApp *app, GFile *f);
 void kf_ops_new_folder(KfApp *app, GFile *dir);
 void kf_ops_new_file(KfApp *app, GFile *dir);
+void kf_ops_paste_text(KfApp *app, GFile *dir, const char *text);   /* asks a name, creates a text file */
 void kf_ops_undo(KfApp *app);
 gboolean kf_ops_can_undo(KfApp *app);
 void kf_ops_init(KfApp *app);

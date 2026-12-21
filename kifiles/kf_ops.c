@@ -1213,6 +1213,61 @@ static void make_new(KfApp *app, GFile *dir, gboolean folder)
 void kf_ops_new_folder(KfApp *app, GFile *dir) { make_new(app, dir, TRUE); }
 void kf_ops_new_file(KfApp *app, GFile *dir) { make_new(app, dir, FALSE); }
 
+/* Pasted plain text: ask a name and create a text file holding it. */
+void kf_ops_paste_text(KfApp *app, GFile *dir, const char *text)
+{
+    char *initial = g_strdup(_("Pasted Text.txt"));
+    GFile *probe = g_file_get_child(dir, initial);
+    if (g_file_query_exists(probe, NULL)) {
+        g_object_unref(probe);
+        probe = unique_child(dir, initial);
+        if (probe) {
+            g_free(initial);
+            initial = g_file_get_basename(probe);
+        }
+    }
+    if (probe)
+        g_object_unref(probe);
+    GtkWidget *d = name_dialog(app, _("Paste Text"), _("File name:"), initial, TRUE);
+    g_free(initial);
+    char *name = run_name_dialog(d);
+    if (!name)
+        return;
+    GFile *nf = g_file_get_child(dir, name);
+    GError *err = NULL;
+    GFileOutputStream *os = g_file_create(nf, G_FILE_CREATE_NONE, NULL, &err);
+    gboolean ok = os != NULL;
+    if (os) {
+        ok = g_output_stream_write_all(G_OUTPUT_STREAM(os), text, strlen(text), NULL, NULL, &err);
+        if (!g_output_stream_close(G_OUTPUT_STREAM(os), NULL, ok ? &err : NULL))
+            ok = FALSE;
+        g_object_unref(os);
+    }
+    if (!ok && g_error_matches(err, G_IO_ERROR, G_IO_ERROR_PERMISSION_DENIED) && g_file_is_native(nf)) {
+        g_clear_error(&err);
+        char *path = g_file_get_path(nf);
+        char *const argv[] = { "tee", "--", path, NULL };
+        int rc = xis_rootexec(argv, text, strlen(text));
+        g_free(path);
+        if (rc != 0) {
+            root_failed(app, rc, _("Could not create the file"));
+            g_object_unref(nf);
+            g_free(name);
+            return;
+        }
+        ok = TRUE;
+    }
+    if (!ok) {
+        kf_app_message(app, GTK_MESSAGE_ERROR, _("Could not create the file"), err->message);
+        g_clear_error(&err);
+    } else {
+        undo_push(app, U_NEW, g_list_append(NULL, pair_new(nf, NULL)));
+        kf_pane_select_when_added(app->active, name);
+    }
+    g_object_unref(nf);
+    g_free(name);
+}
+
 /* ---- trash: restore and undo -------------------------------------------- */
 
 /* The trash:/// entry whose original path is `orig`; the most recently
