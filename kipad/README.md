@@ -10,6 +10,11 @@ Simple tabbed text editor for KiDesktop (GTK2).
   `Alt+Shift+Down` copy them above/below, as in VS Code
 - Double-click selects the whole identifier, underscores included:
   `um_teste` is one word, not two
+- Selecting text highlights every occurrence of it in the document
+  (around the visible lines, following the scroll); a selection with a
+  line break in it does not count. While searching, the selection's
+  highlight wins over the search text's, and clearing the selection
+  brings the search highlight back
 - `Shift+Tab` undoes a Tab at the cursor, deleting the tab or spaces right
   before it; at the start of a line it takes a level of indentation off,
   and with a selection it outdents every line the selection touches
