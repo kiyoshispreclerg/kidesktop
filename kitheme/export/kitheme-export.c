@@ -601,6 +601,33 @@ static void css_misc(FILE *f, const KtTheme *t, const Css *s, const Nodes *n)
                    "menuitem arrow { color: %s; }\nmenuitem:hover arrow { color: %s; }\n",
                 s->window_bg, s->sel_bg, s->sel_fg, s->r, s->menu_fg, s->sel_fg);
 
+    /* Menus and popovers keep the menu colors in an inactive window
+     * too; the imported :backdrop rules are light, like the rest. */
+    if (!n->v4)
+        fprintf(f, "menu:backdrop, .menu:backdrop, .context-menu:backdrop { background-color: %s; background-image: none;"
+                   " color: %s; border-color: %s; }\n"
+                   "menu menuitem:backdrop, .context-menu menuitem:backdrop { color: %s; }\n"
+                   "menu menuitem:backdrop:hover, .context-menu menuitem:backdrop:hover { background-color: transparent;"
+                   " background-image: none; color: %s; }\n"
+                   "popover, popover.background { background-color: %s; color: %s; border: 1px solid %s;"
+                   " border-radius: %dpx; box-shadow: none; }\n"
+                   "popover:backdrop, popover.background:backdrop { background-color: %s; color: %s; border-color: %s; }\n",
+                s->menu_bg, s->menu_fg, classic ? s->dark : s->border,
+                s->menu_fg,
+                s->menu_fg,
+                s->menu_bg, s->menu_fg, classic ? s->dark : s->border, s->mr,
+                s->menu_bg, s->menu_fg, classic ? s->dark : s->border);
+    else
+        fprintf(f, "popover > contents:backdrop, popover.menu > contents:backdrop { background-color: %s;"
+                   " background-image: none; color: %s; border-color: %s; }\n"
+                   "popover > arrow { background-color: %s; border-color: %s; }\n"
+                   "popover.menu modelbutton:backdrop { color: %s; }\n"
+                   "popover.menu modelbutton:backdrop:hover { background-color: transparent; background-image: none; color: %s; }\n",
+                s->menu_bg, s->menu_fg, classic ? s->dark : s->border,
+                s->menu_bg, classic ? s->dark : s->border,
+                s->menu_fg,
+                s->menu_fg);
+
     /* Tooltips. */
     fprintf(f, "tooltip, tooltip.background { background-color: %s; color: %s; border-radius: %dpx; border: 1px solid %s;"
                " box-shadow: none; text-shadow: none; }\n"
@@ -628,6 +655,12 @@ static void css_misc(FILE *f, const KtTheme *t, const Css *s, const Nodes *n)
             s->r + 1, s->r + 1, s->r + 1, s->r + 1, s->window_bg);
     if (t->style == KT_STYLE_FLAT)
         fprintf(f, "notebook > header.top > tabs > tab:checked { box-shadow: inset 0 2px %s; }\n", s->accent);
+    fprintf(f, "notebook > header:backdrop, notebook > stack:not(:only-child):backdrop { background-color: %s; border-color: %s; }\n"
+               "notebook > header > tabs > tab:backdrop { background-color: %s; color: %s; border-color: %s; box-shadow: none; }\n"
+               "notebook > header > tabs > tab:checked:backdrop { background-color: %s; color: %s; }\n",
+            s->window_bg, s->border,
+            s->tab_bg, s->dim_fg, s->border,
+            s->window_bg, s->dim_fg);
 
     /* Scales. */
     fprintf(f, "scale trough { min-height: 4px; min-width: 4px; border: 1px solid %s; border-radius: 3px;"
@@ -647,13 +680,19 @@ static void css_misc(FILE *f, const KtTheme *t, const Css *s, const Nodes *n)
     if (soft)
         fprintf(f, "treeview.view header button { background-image: linear-gradient(to bottom, %s, %s); }\n", s->btn_top, s->btn_bot);
 
-    /* Header bars follow the window, without Adwaita's own gradient. */
-    fprintf(f, "headerbar, .titlebar:not(headerbar) { background-color: %s; color: %s; border-color: %s;"
+    /* Header bars follow the window, without Adwaita's own gradient.
+     * The .csd forms are the ones Firefox builds its titlebar with. */
+    fprintf(f, "headerbar, .titlebar:not(headerbar), .csd headerbar, .solid-csd headerbar, window.csd > headerbar"
+               " { background-color: %s; color: %s; border-color: %s;"
                " background-image: none; box-shadow: inset 0 1px %s; }\n",
             s->window_bg, s->window_fg, s->border, s->hilite);
     if (soft)
-        fprintf(f, "headerbar, .titlebar:not(headerbar) { background-image: linear-gradient(to bottom, %s, %s); }\n",
+        fprintf(f, "headerbar, .titlebar:not(headerbar), .csd headerbar, .solid-csd headerbar, window.csd > headerbar"
+                   " { background-image: linear-gradient(to bottom, %s, %s); }\n",
                 s->btn_top, s->window_bg);
+    fprintf(f, "headerbar:backdrop, .titlebar:backdrop:not(headerbar), .csd headerbar:backdrop, .solid-csd headerbar:backdrop"
+               " { background-color: %s; background-image: none; color: %s; border-color: %s; box-shadow: none; }\n",
+            s->window_bg, s->dim_fg, s->border);
 }
 
 static int write_css(const char *dir, const KtTheme *t, int v4)
@@ -689,11 +728,51 @@ static int write_css(const char *dir, const KtTheme *t, int v4)
             s.window_bg, s.window_fg, s.base_bg, s.base_fg, s.sel_bg, s.sel_fg, s.dim_fg, s.border,
             s.tip_bg, s.tip_fg, s.accent, s.sel_bg, s.sel_fg, s.window_bg, s.window_fg, s.base_bg, s.base_fg,
             s.menu_bg, s.menu_fg);
-    fprintf(f, "window, .background, dialog { background-color: %s; color: %s; }\n"
-               "label { color: inherit; }\n"
-               ".view, textview text, treeview.view, iconview, list, listview, columnview, .content-view { background-color: %s; color: %s; }\n"
+    /* The imported theme is the light Adwaita/Default one, so every node
+     * it paints needs a rule here -- bars included, and the :backdrop
+     * state of each, whose imported colors are light too. A missing
+     * node is a white patch in a dark scheme: the toolbar behind
+     * Firefox's tabs, the textview behind FileZilla's log. Containers
+     * stay transparent so the surface under them (window, menu, view)
+     * is what shows, never a patch of their own. */
+    fprintf(f, "window, .background, dialog, messagedialog, assistant, filechooser { background-color: %s; color: %s; }\n"
+               "window:backdrop, .background:backdrop, dialog:backdrop, messagedialog:backdrop { background-color: %s; color: %s; }\n"
+               "decoration, decoration:backdrop { background-color: %s; border-color: %s; }\n"
+               "toolbar, .toolbar, .primary-toolbar, .inline-toolbar, searchbar, actionbar, statusbar, menubar, .menubar"
+               " { background-color: %s; color: %s; border-color: %s; background-image: none; }\n"
+               "toolbar:backdrop, .toolbar:backdrop, searchbar:backdrop, actionbar:backdrop, statusbar:backdrop,"
+               " menubar:backdrop, .menubar:backdrop { background-color: %s; color: %s; border-color: %s; background-image: none; }\n"
+               "stack, notebook, paned, scrolledwindow, viewport, frame, overlay, box, grid,"
+               " searchbar > revealer > box, actionbar > revealer > box,"
+               " stack:backdrop, notebook:backdrop, paned:backdrop, scrolledwindow:backdrop, viewport:backdrop"
+               " { background-color: transparent; background-image: none; }\n"
+               "label, label:backdrop { color: inherit; }\n"
+               ".view, textview, textview text, textview > border, treeview, treeview.view, iconview, list, listbox, listview,"
+               " columnview, calendar, .sidebar, placessidebar, .content-view { background-color: %s; color: %s; }\n"
+               ".view:backdrop, textview:backdrop, textview text:backdrop, textview > border:backdrop, treeview:backdrop,"
+               " treeview.view:backdrop, iconview:backdrop, list:backdrop, listbox:backdrop, listview:backdrop,"
+               " columnview:backdrop, calendar:backdrop, .sidebar:backdrop, placessidebar:backdrop { background-color: %s; color: %s; }\n"
+               "entry:backdrop, spinbutton:backdrop { background-color: %s; color: %s; border-color: %s; }\n"
+               ".gtkstyle-fallback { background-color: %s; color: %s; }\n"
+               ".gtkstyle-fallback:hover { background-color: %s; color: %s; }\n"
+               ".gtkstyle-fallback:active { background-color: %s; color: %s; }\n"
+               ".gtkstyle-fallback:disabled, .gtkstyle-fallback:backdrop { background-color: %s; color: %s; }\n"
+               ".gtkstyle-fallback:selected { background-color: %s; color: %s; }\n"
                "*:disabled { color: %s; }\n\n",
-            s.window_bg, s.window_fg, s.base_bg, s.base_fg, s.dim_fg);
+            s.window_bg, s.window_fg,
+            s.window_bg, s.dim_fg,
+            s.window_bg, s.border,
+            s.window_bg, s.window_fg, s.border,
+            s.window_bg, s.dim_fg, s.border,
+            s.base_bg, s.base_fg,
+            s.base_bg, s.dim_fg,
+            s.base_bg, s.dim_fg, s.border_dis,
+            s.window_bg, s.window_fg,
+            s.tab_hover, s.window_fg,
+            s.tab_bg, s.window_fg,
+            s.window_bg, s.dim_fg,
+            s.sel_bg, s.sel_fg,
+            s.dim_fg);
     css_button(f, t, &s, n);
     css_entry(f, t, &s);
     css_checks(f, t, n);
