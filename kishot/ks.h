@@ -6,7 +6,7 @@
 #include <stdint.h>
 #include <xcb/xcb.h>
 
-#define KISHOT_VERSION "0.2.2"
+#define KISHOT_VERSION "0.2.3"
 
 typedef enum {
     KS_AREA_FULL,       /* every monitor */
@@ -222,6 +222,23 @@ KsApp *ks_app_new(KsConfig *cfg);
 /* What a launch (or a second instance) asks for. */
 typedef enum { KS_CMD_SHOT, KS_CMD_RECORD } KsCmdKind;
 void ks_app_command(KsApp *app, KsCmdKind kind, int area /* -1 = last */, gboolean background);
+
+/* A shot taken before the window exists (ks_window.c): on a fresh launch
+ * main() grabs the screen as it was at invocation -- ignoring the
+ * configured delay, and saving it when auto-save or -b asks for it --
+ * with only GDK initialized, and hands the result to the app once the
+ * window is built. For a region,
+ * shot is the frozen full screen the selection is made over, and nothing
+ * is saved until the crop exists. */
+typedef struct {
+    GdkPixbuf *shot;            /* the capture, or the frozen screen; NULL on failure */
+    char *saved_path;           /* already saved there, or NULL */
+    char *save_error;           /* saving it failed with this message, or NULL */
+    gboolean region;            /* shot still needs a region selected from it */
+} KsEarlyShot;
+void ks_early_shot_take(KsConfig *cfg, int area /* -1 = last */, gboolean background, KsEarlyShot *out);
+/* Takes ownership of out->shot. */
+void ks_app_early_shot(KsApp *app, KsEarlyShot *out, gboolean background);
 void ks_prefs_run(GtkWindow *parent, KsConfig *cfg, KsTab page);
 
 #endif /* KS_H */

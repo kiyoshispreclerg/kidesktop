@@ -236,9 +236,13 @@ static gboolean recompute(void)
     n_rects = nout;
     g_mutex_unlock(&lock);
 
-    gboolean differs = now->len != marked->len ||
-        memcmp(now->data, marked->data, now->len * sizeof(Window)) != 0;
-    g_array_free(marked, TRUE);
+    /* marked is still NULL when a refresh runs before ks_censor_init():
+     * the early capture paints with these rectangles before the window
+     * (and its list) exists */
+    gboolean differs = !marked || now->len != marked->len ||
+        (now->len && memcmp(now->data, marked->data, now->len * sizeof(Window)) != 0);
+    if (marked)
+        g_array_free(marked, TRUE);
     marked = now;
     return differs;
 }
@@ -303,12 +307,21 @@ void ks_censor_init(void (*changed)(void *), void *data)
 {
     on_changed = changed;
     on_changed_data = data;
-    marked = g_array_new(FALSE, FALSE, sizeof(Window));
-    gdk_window_add_filter(NULL, mark_filter, NULL);
-    GdkWindow *root = gdk_get_default_root_window();
-    gdk_window_set_events(root, gdk_window_get_events(root) | GDK_SUBSTRUCTURE_MASK);
-    gdk_window_add_filter(root, root_filter, NULL);
-    if (recompute() && on_changed)
+    if (!marked)
+        marked = g_array_new(FALSE, FALSE, sizeof(Window));
+    static gboolean hooked;
+    if (!hooked) {
+        hooked = TRUE;
+        gdk_window_add_filter(NULL, mark_filter, NULL);
+        GdkWindow *root = gdk_get_default_root_window();
+        gdk_window_set_events(root, gdk_window_get_events(root) | GDK_SUBSTRUCTURE_MASK);
+        gdk_window_add_filter(root, root_filter, NULL);
+    }
+    /* always tell the list: an early capture's refresh may have filled
+     * marked before the window existed, so "unchanged" here does not mean
+     * the list already shows it */
+    recompute();
+    if (on_changed)
         on_changed(on_changed_data);
 }
 

@@ -5,9 +5,17 @@ Spectacle. Part of **kidesktop-base**.
 
 Launching it takes a screenshot of the area used last time -- full screen,
 the monitor under the pointer, the active window, or a rectangular region --
-and shows it with Save, Save As, Copy and Open Folder. The options are in
-two tabs, Screenshot and Recording, each with its own area; the Recording
-tab adds the pointer, system sound and/or microphone, and an optional live
+and shows it with Save, Save As, Copy and Open Folder. On a fresh launch
+the shot is taken -- and saved, when auto-save is on -- before GTK is
+initialized and the window built, with only GDK's display connection open,
+so it shows the screen as it was when kishot was invoked, however long the
+window then takes to load from a slow, busy disk. The configured delay is
+ignored for this first shot; it applies to the ones taken from the window.
+A region launch freezes the screen at invocation and the selection is made
+over the frozen frame. A recording, and a command handed to a kishot that
+is already running, keep the old timing. The options
+are in two tabs, Screenshot and Recording, each with its own area; the
+Recording tab adds the pointer, system sound and/or microphone, and an optional live
 preview of what would be recorded (copied on the X server and scaled down with Render,
 so it stays cheap on big screens). The divider between the preview and the
 options can be dragged, and its position is kept. The Area list also has one row per connected monitor (kept by RandR name such as `DP-1`, `area_output=` in the config). Settings opens on the

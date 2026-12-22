@@ -1,7 +1,11 @@
 /* ks_window.c - the kishot window and what its commands do.
  *
  * Like Spectacle: launching takes a shot of the area used last time and
- * shows it here, with Save / Copy / New screenshot. The options are in two
+ * shows it here, with Save / Copy / New screenshot. On a fresh launch the
+ * shot is taken (and saved, when auto-save is on) before this window is
+ * even built, ignoring the configured delay, so it is the screen at
+ * invocation, not after GTK and the window loaded; see
+ * ks_early_shot_take(). The options are in two
  * tabs, Screenshot and Recording, each with its own area; the Recording tab
  * can show a live preview of what would be recorded. While a recording runs
  * the window hides itself (so it is not in the video) and a tray icon stops
@@ -225,23 +229,29 @@ static char *unique_path(const char *dir_cfg, const char *pattern, const char *e
     return path;
 }
 
-static gboolean save_to(KsApp *app, const char *path, const char *fmt, GError **err)
+/* No KsApp: the early capture saves before the window exists. */
+static gboolean save_pixbuf(const KsConfig *cfg, GdkPixbuf *pb, const char *path, const char *fmt,
+                            GError **err)
 {
-    gboolean ok;
     if (!strcmp(fmt, "jpeg")) {
         char q[8];
-        g_snprintf(q, sizeof(q), "%d", app->cfg->jpeg_quality);
+        g_snprintf(q, sizeof(q), "%d", cfg->jpeg_quality);
         /* jpeg has no alpha */
-        GdkPixbuf *rgb = gdk_pixbuf_get_has_alpha(app->shot)
-            ? gdk_pixbuf_composite_color_simple(app->shot, gdk_pixbuf_get_width(app->shot),
-                                                gdk_pixbuf_get_height(app->shot), GDK_INTERP_NEAREST,
+        GdkPixbuf *rgb = gdk_pixbuf_get_has_alpha(pb)
+            ? gdk_pixbuf_composite_color_simple(pb, gdk_pixbuf_get_width(pb),
+                                                gdk_pixbuf_get_height(pb), GDK_INTERP_NEAREST,
                                                 255, 8, 0xffffff, 0xffffff)
-            : g_object_ref(app->shot);
-        ok = gdk_pixbuf_save(rgb, path, fmt, err, "quality", q, NULL);
+            : g_object_ref(pb);
+        gboolean ok = gdk_pixbuf_save(rgb, path, fmt, err, "quality", q, NULL);
         g_object_unref(rgb);
-    } else {
-        ok = gdk_pixbuf_save(app->shot, path, fmt, err, NULL);
+        return ok;
     }
+    return gdk_pixbuf_save(pb, path, fmt, err, NULL);
+}
+
+static gboolean save_to(KsApp *app, const char *path, const char *fmt, GError **err)
+{
+    gboolean ok = save_pixbuf(app->cfg, app->shot, path, fmt, err);
     if (ok) {
         g_free(app->shot_path);
         app->shot_path = g_strdup(path);
@@ -452,7 +462,9 @@ static void on_open_folder(GtkWidget *w, KsApp *app)
 
 typedef struct { KsApp *app; KsArea area; char *output; gboolean record; GdkPixbuf *frozen; } Pending;
 
-static void shot_ready(KsApp *app, GdkPixbuf *pb)
+/* saved_path/save_error: the early capture already saved it (or tried),
+ * before the window existed; both NULL, saving happens here as before. */
+static void shot_ready(KsApp *app, GdkPixbuf *pb, const char *saved_path, const char *save_error)
 {
     app->busy = FALSE;
     if (app->shot)
@@ -460,12 +472,26 @@ static void shot_ready(KsApp *app, GdkPixbuf *pb)
     app->shot = pb;
     edit_watch_stop(app);
     g_free(app->shot_path);
-    app->shot_path = NULL;
+    app->shot_path = g_strdup(saved_path);
+    if (saved_path) {
+        g_free(app->last_dir);
+        app->last_dir = g_path_get_dirname(saved_path);
+    }
     set_status(app, pb ? NULL : _("The screen could not be read"));
     if (pb && app->cfg->auto_copy)
         on_copy(NULL, app);
-    if (pb && (app->cfg->auto_save || app->background))
+    if (pb && (saved_path || save_error)) {
+        char *msg = saved_path ? g_strdup_printf(_("Saved to %s"), saved_path)
+                               : g_strdup_printf(_("Could not save: %s"), save_error);
+        set_status(app, msg);
+        if (app->background)
+            notify(saved_path ? _("Screenshot saved") : _("Screenshot failed"),
+                   saved_path ? saved_path : save_error,
+                   saved_path ? "camera-photo" : "dialog-error");
+        g_free(msg);
+    } else if (pb && (app->cfg->auto_save || app->background)) {
         save_auto(app);
+    }
     if (app->background) {
         /* a recording in progress keeps the process (its end quits it);
          * otherwise the clipboard owner has to outlive the copy a little,
@@ -499,7 +525,7 @@ static void region_done(gboolean ok, const KsRect *r, void *data)
     } else {
         /* crop the frozen frame: it is what the user saw while selecting */
         GdkPixbuf *sub = gdk_pixbuf_new_subpixbuf(p->frozen, rr.x, rr.y, rr.w, rr.h);
-        shot_ready(app, gdk_pixbuf_copy(sub));
+        shot_ready(app, gdk_pixbuf_copy(sub), NULL, NULL);
         g_object_unref(sub);
     }
     g_object_unref(p->frozen);
@@ -518,7 +544,7 @@ static gboolean do_capture(gpointer data)
         if (!frozen) {
             g_free(p->output);
             g_free(p);
-            shot_ready(app, NULL);
+            shot_ready(app, NULL, NULL, NULL);
             return FALSE;
         }
         p->frozen = frozen;
@@ -532,10 +558,80 @@ static gboolean do_capture(gpointer data)
         app->busy = FALSE;
         start_recording(app, &r);
     } else {
-        shot_ready(app, ks_grab_rect(&r, app->cfg->pointer));
+        shot_ready(app, ks_grab_rect(&r, app->cfg->pointer), NULL, NULL);
     }
     g_free(p);
     return FALSE;
+}
+
+/* ---- the shot before the window ------------------------------------------ */
+
+/* Called from main() on a fresh launch with no delay, with only GDK
+ * initialized: nothing here may touch GTK. The config is already loaded --
+ * it has to be, it says which area to grab and where a saved shot goes --
+ * so auto_save is known too, and a shot that is not to be saved is never
+ * written to disk just to be deleted again. */
+void ks_early_shot_take(KsConfig *cfg, int area, gboolean background, KsEarlyShot *out)
+{
+    memset(out, 0, sizeof(*out));
+    if (area >= 0 && area < KS_AREA_N)
+        cfg->area = area;
+    out->region = cfg->area == KS_AREA_REGION;
+    if (out->region) {
+        /* freeze the screen now; the crop -- the actual shot -- is only
+         * known once the user has dragged over the frozen frame, and the
+         * full screen is not written to disk in the meantime */
+        KsRect full;
+        ks_area_rect(KS_AREA_FULL, FALSE, &full);
+        out->shot = ks_grab_rect(&full, cfg->pointer);
+        return;
+    }
+    KsRect r;
+    area_rect(cfg->area, cfg->output, cfg->decorations, 0, &r);
+    out->shot = ks_grab_rect(&r, cfg->pointer);
+    if (out->shot && (cfg->auto_save || background)) {
+        char *path = unique_path(cfg->shot_dir, cfg->name_pattern, format_ext(cfg->shot_format));
+        GError *err = NULL;
+        if (save_pixbuf(cfg, out->shot, path, cfg->shot_format, &err)) {
+            out->saved_path = path;
+        } else {
+            out->save_error = g_strdup(err->message);
+            g_error_free(err);
+            g_free(path);
+        }
+    }
+}
+
+static gboolean clear_busy(gpointer data)
+{
+    ((KsApp *)data)->busy = FALSE;
+    return FALSE;
+}
+
+void ks_app_early_shot(KsApp *app, KsEarlyShot *out, gboolean background)
+{
+    gtk_notebook_set_current_page(GTK_NOTEBOOK(app->notebook), KS_TAB_SHOT);
+    app->background = background;    /* the window has never been shown */
+    if (out->region && out->shot) {
+        app->busy = TRUE;
+        live_sync(app);
+        Pending *p = g_new0(Pending, 1);
+        p->app = app;
+        p->area = KS_AREA_REGION;
+        p->frozen = out->shot;
+        out->shot = NULL;
+        ks_region_select(p->frozen, region_done, p);
+        return;
+    }
+    shot_ready(app, out->shot, out->saved_path, out->save_error);
+    out->shot = NULL;
+    /* A command forwarded while the early shot was being taken is still
+     * sitting in the socket, unread: stay busy until the main loop has
+     * had it, so it is ignored exactly as one arriving during a normal
+     * capture is, instead of taking a second shot. The socket watch runs
+     * before this idle. */
+    app->busy = TRUE;
+    g_idle_add(clear_busy, app);
 }
 
 void ks_app_command(KsApp *app, KsCmdKind kind, int area, gboolean background)

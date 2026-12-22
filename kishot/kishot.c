@@ -154,14 +154,43 @@ int main(int argc, char **argv)
     if (forward(sock, line))
         return 0;
 
-    gtk_init(&argc, &argv);
-    setlocale(LC_NUMERIC, "C");     /* gtk_init() resets LC_ALL */
-    listen_on(sock);
-
+    /* The config is a small file and says which area to grab, so it is
+     * read before anything is initialized. */
     KsConfig cfg;
     ks_config_load(&cfg);
+
+    /* A fresh screenshot is taken -- and saved, when auto-save or -b asks
+     * for it -- before GTK is initialized and the window built, with only
+     * GDK's display connection open: the shot is the screen as it was when
+     * kishot was invoked, however long GTK and the window then take to
+     * load from a slow, busy disk. The configured delay is ignored for
+     * this first shot -- it is for the ones taken from the window, where
+     * "wait, then grab" is the point. A recording has no single moment to
+     * freeze, so it keeps the old order, as does a command handed to a
+     * kishot that is already running: its window is on screen, and only
+     * it can leave itself out of the shot. */
+    gboolean early = !record;
+    KsEarlyShot shot = { 0 };
+    listen_on(sock);
+    if (early) {
+        gdk_init(&argc, &argv);
+        ks_early_shot_take(&cfg, area, bg, &shot);
+        /* an area option becomes the last used one, as in ks_app_command();
+         * written only now, so the disk write cannot delay the shot */
+        if (area >= 0 && area < KS_AREA_N)
+            ks_config_save(&cfg);
+    }
+
+    gtk_init(&argc, &argv);
+    setlocale(LC_NUMERIC, "C");     /* gtk_init() resets LC_ALL */
+
     the_app = ks_app_new(&cfg);
-    run_line(line);
+    if (early)
+        ks_app_early_shot(the_app, &shot, bg);
+    else
+        run_line(line);
+    g_free(shot.saved_path);
+    g_free(shot.save_error);
     g_free(line);
     gtk_main();
     /* never leave a recording without its trailer */
