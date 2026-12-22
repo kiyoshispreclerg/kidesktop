@@ -26,6 +26,7 @@ struct KsApp {
     GtkWidget *area_combo, *delay_spin, *pointer_check, *deco_check;
     GtkWidget *rec_area_combo, *rec_deco_check, *rec_pointer_check;
     GtkWidget *sys_check, *mic_check, *rec_preview_check, *rec_hide_check;
+    GtkWidget *rec_preview_fps_row, *rec_preview_fps_combo;
     GtkWidget *rec_button, *save_button, *saveas_button, *copy_button, *edit_button;
     GtkWidget *status;
     GtkListStore *censor_store;
@@ -42,11 +43,17 @@ struct KsApp {
     gboolean busy;              /* a shot is being taken */
     guint rec_timer;
     guint live_timer;           /* live recording preview */
+    int live_ms;                /* its current interval */
+    int preview_hz;             /* lowest refresh of the screens recorded, 0 = unknown */
+    int preview_monitor;        /* monitor preview_hz was read for (current-monitor area) */
 };
 
 static void fill_area_combo(KsApp *app, gboolean record);
 static void on_area_changed(GtkComboBox *c, KsApp *app);
 static void on_rec_area_changed(GtkComboBox *c, KsApp *app);
+static void on_preview_fps_changed(GtkComboBox *c, KsApp *app);
+static void refresh_preview_fps(KsApp *app);
+static void live_sync(KsApp *app);
 
 static void set_status(KsApp *app, const char *text)
 {
@@ -96,8 +103,33 @@ static void live_frame(KsApp *app)
 
 static gboolean live_tick(gpointer data)
 {
-    live_frame(data);
+    KsApp *app = data;
+    /* the current-monitor area follows the pointer: crossing to a screen
+     * with another refresh rate relabels the rate combo and retimes us */
+    if (app->cfg->rec_area == KS_AREA_MONITOR) {
+        int px, py;
+        gdk_display_get_pointer(gdk_display_get_default(), NULL, &px, &py, NULL);
+        if (gdk_screen_get_monitor_at_point(gdk_screen_get_default(), px, py) != app->preview_monitor) {
+            int old_ms = app->live_ms;
+            refresh_preview_fps(app);
+            live_sync(app);     /* restarts the timer, with a frame, if the interval moved */
+            if (app->live_ms != old_ms)
+                return TRUE;
+        }
+    }
+    live_frame(app);
     return TRUE;
+}
+
+/* The preview runs at a fraction of the lowest refresh rate of the
+ * screens being recorded (half by default): a 60 Hz screen previews at
+ * 30 fps, and a 144 + 60 Hz pair also offers fractions of 60, the rate
+ * the slower screen can actually feed. Unknown refresh, assume 60. */
+static int preview_interval_ms(KsApp *app)
+{
+    int hz = app->preview_hz > 0 ? app->preview_hz : 60;
+    int div = CLAMP(app->cfg->rec_preview_divisor, 1, 4);
+    return MAX(1, (1000 * div + hz / 2) / hz);
 }
 
 /* The live preview runs only while it can be seen and nothing is captured. */
@@ -105,13 +137,71 @@ static void live_sync(KsApp *app)
 {
     gboolean want = app->tab == KS_TAB_RECORD && app->cfg->rec_preview && !app->busy &&
                     !ks_rec_active() && gtk_widget_get_mapped(app->win);
+    int ms = preview_interval_ms(app);
+    if (want && app->live_timer && app->live_ms != ms) {
+        g_source_remove(app->live_timer);
+        app->live_timer = 0;
+    }
     if (want && !app->live_timer) {
-        app->live_timer = g_timeout_add(66, live_tick, app);
+        app->live_ms = ms;
+        app->live_timer = g_timeout_add(ms, live_tick, app);
         live_frame(app);
     } else if (!want && app->live_timer) {
         g_source_remove(app->live_timer);
         app->live_timer = 0;
     }
+}
+
+/* The rate combo under "Show a live preview": full, half, a third or a
+ * quarter of preview_hz, each labelled with the frame rate it gives. */
+static void fill_preview_fps(KsApp *app)
+{
+    GtkComboBox *c = GTK_COMBO_BOX(app->rec_preview_fps_combo);
+    const char *names[4] = { _("Full rate"), _("Half rate"), _("A third"), _("A quarter") };
+    g_signal_handlers_block_matched(c, G_SIGNAL_MATCH_FUNC, 0, 0, NULL,
+                                    (gpointer)on_preview_fps_changed, NULL);
+    gtk_list_store_clear(GTK_LIST_STORE(gtk_combo_box_get_model(c)));
+    for (int div = 1; div <= 4; div++) {
+        char *label;
+        if (app->preview_hz > 0) {
+            char *fps = app->preview_hz % div == 0
+                ? g_strdup_printf("%d", app->preview_hz / div)
+                : g_strdup_printf("%.1f", (double)app->preview_hz / div);
+            label = g_strdup_printf(_("%s (%s fps)"), names[div - 1], fps);
+            g_free(fps);
+        } else {
+            label = g_strdup(names[div - 1]);
+        }
+        gtk_combo_box_append_text(c, label);
+        g_free(label);
+    }
+    gtk_combo_box_set_active(c, CLAMP(app->cfg->rec_preview_divisor, 1, 4) - 1);
+    g_signal_handlers_unblock_matched(c, G_SIGNAL_MATCH_FUNC, 0, 0, NULL,
+                                      (gpointer)on_preview_fps_changed, NULL);
+}
+
+/* Re-read which screens the recording area covers and what their lowest
+ * refresh is, relabel the combo, and show it only with the preview on.
+ * The caller runs live_sync()/update_preview() after, which restarts the
+ * timer if the interval moved. */
+static void refresh_preview_fps(KsApp *app)
+{
+    if (!app->rec_preview_fps_combo)
+        return;
+    GdkWindow *gw = gtk_widget_get_window(app->win);
+    KsRect r;
+    area_rect(app->cfg->rec_area, app->cfg->rec_output, app->cfg->decorations,
+              gw ? GDK_WINDOW_XID(gw) : 0, &r);
+    app->preview_hz = ks_lowest_refresh_rate_for_rect(&r);
+    if (app->cfg->rec_area == KS_AREA_MONITOR) {
+        int px, py;
+        gdk_display_get_pointer(gdk_display_get_default(), NULL, &px, &py, NULL);
+        app->preview_monitor = gdk_screen_get_monitor_at_point(gdk_screen_get_default(), px, py);
+    } else {
+        app->preview_monitor = -1;
+    }
+    fill_preview_fps(app);
+    gtk_widget_set_visible(app->rec_preview_fps_row, app->cfg->rec_preview);
 }
 
 static void update_hint(KsApp *app)
@@ -648,6 +738,8 @@ void ks_app_command(KsApp *app, KsCmdKind kind, int area, gboolean background)
     if (area >= 0 && area < KS_AREA_N) {
         *(record ? &app->cfg->rec_area : &app->cfg->area) = area;
         fill_area_combo(app, record);
+        if (record)
+            refresh_preview_fps(app);
         ks_config_save(app->cfg);
     }
     /* a second `kishot -b` while the window is open still shows it */
@@ -866,6 +958,7 @@ static void on_monitors_changed(GdkScreen *scr, KsApp *app)
     (void)scr;
     fill_area_combo(app, FALSE);
     fill_area_combo(app, TRUE);
+    refresh_preview_fps(app);
     update_preview(app);
 }
 
@@ -880,6 +973,7 @@ static void on_rec_area_changed(GtkComboBox *c, KsApp *app)
 {
     combo_to_area(app, gtk_combo_box_get_active(c), &app->cfg->rec_area, &app->cfg->rec_output);
     update_sensitivity(app);
+    refresh_preview_fps(app);
     update_preview(app);
     ks_config_save(app->cfg);
 }
@@ -901,7 +995,18 @@ static void on_rec_physical(GtkToggleButton *b, KsApp *app)
 static void on_rec_preview(GtkToggleButton *b, KsApp *app)
 {
     app->cfg->rec_preview = gtk_toggle_button_get_active(b);
+    refresh_preview_fps(app);
     update_preview(app);
+}
+
+static void on_preview_fps_changed(GtkComboBox *c, KsApp *app)
+{
+    int idx = gtk_combo_box_get_active(c);
+    if (idx < 0)
+        return;
+    app->cfg->rec_preview_divisor = idx + 1;
+    ks_config_save(app->cfg);
+    live_sync(app);
 }
 
 static void on_switch_page(GtkNotebook *nb, gpointer page, guint num, KsApp *app)
@@ -909,6 +1014,8 @@ static void on_switch_page(GtkNotebook *nb, gpointer page, guint num, KsApp *app
     (void)nb;
     (void)page;
     app->tab = num == 1 ? KS_TAB_RECORD : KS_TAB_SHOT;
+    if (app->tab == KS_TAB_RECORD)
+        refresh_preview_fps(app);
     update_preview(app);
     update_sensitivity(app);
 }
@@ -1053,6 +1160,7 @@ KsApp *ks_app_new(KsConfig *cfg)
 {
     KsApp *app = g_new0(KsApp, 1);
     app->cfg = cfg;
+    app->preview_monitor = -1;
     app->win = gtk_window_new(GTK_WINDOW_TOPLEVEL);
     gtk_window_set_title(GTK_WINDOW(app->win), "kishot");
     gtk_window_set_icon_name(GTK_WINDOW(app->win), "applets-screenshooter");
@@ -1149,6 +1257,26 @@ KsApp *ks_app_new(KsConfig *cfg)
     g_signal_connect(app->rec_hide_check, "toggled", G_CALLBACK(on_toggle), &cfg->hide_on_record);
     app->rec_preview_check = check(page, _("Show a _live preview"), cfg->rec_preview);
     g_signal_connect(app->rec_preview_check, "toggled", G_CALLBACK(on_rec_preview), app);
+    /* the preview's frame rate, only while the preview is on */
+    GtkWidget *fps_row = gtk_hbox_new(FALSE, 6);
+    GtkWidget *fps_label = gtk_label_new_with_mnemonic(_("Preview _frame rate:"));
+    gtk_misc_set_alignment(GTK_MISC(fps_label), 0, 0.5);
+    gtk_box_pack_start(GTK_BOX(fps_row), fps_label, FALSE, FALSE, 0);
+    app->rec_preview_fps_combo = gtk_combo_box_new_text();
+    gtk_label_set_mnemonic_widget(GTK_LABEL(fps_label), app->rec_preview_fps_combo);
+    gtk_widget_set_tooltip_text(app->rec_preview_fps_combo,
+                                _("Frame rate of the live preview, as a fraction of the lowest "
+                                  "refresh rate of the screens being recorded"));
+    gtk_box_pack_start(GTK_BOX(fps_row), app->rec_preview_fps_combo, TRUE, TRUE, 0);
+    app->rec_preview_fps_row = gtk_alignment_new(0, 0.5, 1, 1);
+    gtk_alignment_set_padding(GTK_ALIGNMENT(app->rec_preview_fps_row), 0, 0, 18, 0);
+    gtk_container_add(GTK_CONTAINER(app->rec_preview_fps_row), fps_row);
+    gtk_box_pack_start(GTK_BOX(page), app->rec_preview_fps_row, FALSE, FALSE, 0);
+    g_signal_connect(app->rec_preview_fps_combo, "changed", G_CALLBACK(on_preview_fps_changed), app);
+    refresh_preview_fps(app);
+    gtk_widget_show_all(app->rec_preview_fps_row);
+    gtk_widget_set_no_show_all(app->rec_preview_fps_row, TRUE);
+    gtk_widget_set_visible(app->rec_preview_fps_row, cfg->rec_preview);
     app->rec_button = button(_("Record"), "media-record", G_CALLBACK(on_record), app);
     gtk_box_pack_end(GTK_BOX(page), app->rec_button, FALSE, FALSE, 0);
     g_signal_connect(app->notebook, "switch-page", G_CALLBACK(on_switch_page), app);

@@ -520,6 +520,31 @@ msgstr ""
 msgid "Show a _live preview"
 msgstr "Mostrar p_révia ao vivo"
 
+msgid "Preview _frame rate:"
+msgstr "Taxa de _quadros da prévia:"
+
+msgid "Full rate"
+msgstr "Cheia"
+
+msgid "Half rate"
+msgstr "Metade"
+
+msgid "A third"
+msgstr "Um terço"
+
+msgid "A quarter"
+msgstr "Um quarto"
+
+msgid "%s (%s fps)"
+msgstr "%s (%s fps)"
+
+msgid ""
+"Frame rate of the live preview, as a fraction of the lowest refresh rate "
+"of the screens being recorded"
+msgstr ""
+"Taxa de quadros da prévia ao vivo, como fração da menor taxa de "
+"atualização das telas sendo gravadas"
+
 #: ks_window.c:1060
 msgid "Hidden windows"
 msgstr "Janelas ocultas"

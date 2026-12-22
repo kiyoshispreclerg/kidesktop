@@ -39,6 +39,7 @@ static void defaults(KsConfig *c)
     c->audio_system = TRUE;
     c->audio_mic = FALSE;
     c->rec_preview = TRUE;
+    c->rec_preview_divisor = 2;     /* half the screens' lowest refresh rate */
     c->hide_on_record = FALSE;
     c->rec_physical = FALSE;
     c->win_w = 760;
@@ -116,6 +117,10 @@ void ks_config_load(KsConfig *c)
         else if (!strcmp(k, "audio_system")) c->audio_system = truth(v);
         else if (!strcmp(k, "audio_mic")) c->audio_mic = truth(v);
         else if (!strcmp(k, "record_preview")) c->rec_preview = truth(v);
+        else if (!strcmp(k, "record_preview_fps_divisor")) {
+            int d = atoi(v);
+            c->rec_preview_divisor = d >= 1 && d <= 4 ? d : 2;
+        }
         else if (!strcmp(k, "hide_on_record")) c->hide_on_record = truth(v);
         else if (!strcmp(k, "record_physical_size")) c->rec_physical = truth(v);
         else if (!strcmp(k, "copy_method")) c->copy_mode = lookup(kCopyKeys, 3, v, KS_COPY_AUTO);
@@ -174,6 +179,8 @@ void ks_config_save(const KsConfig *c)
     fprintf(f, "audio_system=%d\n", c->audio_system);
     fprintf(f, "audio_mic=%d\n", c->audio_mic);
     fprintf(f, "record_preview=%d\n", c->rec_preview);
+    fprintf(f, "# preview frame rate: the screens' lowest refresh rate divided by this (1..4)\n");
+    fprintf(f, "record_preview_fps_divisor=%d\n", c->rec_preview_divisor);
     fprintf(f, "hide_on_record=%d\n", c->hide_on_record);
     fprintf(f, "# a scaled screen at its real resolution instead of the logical size (X-SCALE)\n");
     fprintf(f, "record_physical_size=%d\n", c->rec_physical);

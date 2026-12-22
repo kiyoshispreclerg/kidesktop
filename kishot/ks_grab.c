@@ -396,6 +396,23 @@ static int overlap_area(const KsRect *a, int x, int y, int w, int h)
     return x1 > x0 && y1 > y0 ? (x1 - x0) * (y1 - y0) : 0;
 }
 
+/* The refresh rate (Hz, rounded) of a CRTC's current mode, 0 if unknown. */
+static int crtc_rate(XRRScreenResources *res, XRRCrtcInfo *ci)
+{
+    for (int m = 0; m < res->nmode; m++) {
+        const XRRModeInfo *mi = &res->modes[m];
+        if (mi->id != ci->mode || !mi->hTotal || !mi->vTotal)
+            continue;
+        double vt = mi->vTotal;
+        if (mi->modeFlags & RR_DoubleScan)
+            vt *= 2;
+        if (mi->modeFlags & RR_Interlace)
+            vt /= 2;
+        return (int)(mi->dotClock / (mi->hTotal * vt) + 0.5);
+    }
+    return 0;
+}
+
 /* The refresh rate (Hz, rounded) of the screen a recording of `r` follows: the
  * one holding the most of it, or, for an area spanning several screens, the
  * one under the pointer. 0 when RandR does not say. */
@@ -430,16 +447,9 @@ int ks_refresh_rate_for_rect(const KsRect *r)
         XRRCrtcInfo *ci = XRRGetCrtcInfo(dpy, res, res->crtcs[i]);
         if (ci && ci->mode != None) {
             int a = overlap_area(&probe, ci->x, ci->y, ci->width, ci->height);
-            for (int m = 0; a > best_area && m < res->nmode; m++) {
-                const XRRModeInfo *mi = &res->modes[m];
-                if (mi->id != ci->mode || !mi->hTotal || !mi->vTotal)
-                    continue;
-                double vt = mi->vTotal;
-                if (mi->modeFlags & RR_DoubleScan)
-                    vt *= 2;
-                if (mi->modeFlags & RR_Interlace)
-                    vt /= 2;
-                best = (int)(mi->dotClock / (mi->hTotal * vt) + 0.5);
+            int rate = a > best_area ? crtc_rate(res, ci) : 0;
+            if (rate) {
+                best = rate;
                 best_area = a;
             }
         }
@@ -448,4 +458,29 @@ int ks_refresh_rate_for_rect(const KsRect *r)
     }
     XRRFreeScreenResources(res);
     return best;
+}
+
+/* The lowest refresh rate (Hz, rounded) of the screens `r` overlaps: what
+ * the live preview's frame rate is a fraction of, so a recording spanning
+ * a 144 Hz and a 60 Hz screen offers fractions of 60. 0 when RandR does
+ * not say. */
+int ks_lowest_refresh_rate_for_rect(const KsRect *r)
+{
+    Display *dpy = GDK_DISPLAY_XDISPLAY(gdk_display_get_default());
+    XRRScreenResources *res = XRRGetScreenResourcesCurrent(dpy, DefaultRootWindow(dpy));
+    if (!res)
+        return 0;
+    int lowest = 0;
+    for (int i = 0; i < res->ncrtc; i++) {
+        XRRCrtcInfo *ci = XRRGetCrtcInfo(dpy, res, res->crtcs[i]);
+        if (ci && ci->mode != None && overlap_area(r, ci->x, ci->y, ci->width, ci->height)) {
+            int rate = crtc_rate(res, ci);
+            if (rate && (!lowest || rate < lowest))
+                lowest = rate;
+        }
+        if (ci)
+            XRRFreeCrtcInfo(ci);
+    }
+    XRRFreeScreenResources(res);
+    return lowest;
 }

@@ -6,7 +6,7 @@
 #include <stdint.h>
 #include <xcb/xcb.h>
 
-#define KISHOT_VERSION "0.2.3"
+#define KISHOT_VERSION "0.2.4"
 
 typedef enum {
     KS_AREA_FULL,       /* every monitor */
@@ -48,6 +48,7 @@ typedef struct {
     gboolean audio_system;
     gboolean audio_mic;
     gboolean rec_preview;       /* live preview in the Recording tab */
+    int rec_preview_divisor;    /* preview rate: the screens' lowest refresh / this (1..4) */
     gboolean hide_on_record;    /* hide the window while recording (it is in the video otherwise) */
     gboolean rec_physical;      /* record scaled screens at their scanout size (X-SCALE) */
     KsCopyMode copy_mode;
@@ -82,6 +83,8 @@ GdkPixbuf *ks_grab_scaled(const KsRect *r, int dw, int dh, gboolean pointer);
 gboolean ks_rect_clip_to_screen(KsRect *r);
 /* refresh rate in Hz of the screen a recording of r follows, 0 if unknown */
 int ks_refresh_rate_for_rect(const KsRect *r);
+/* lowest refresh rate in Hz of the screens r overlaps, 0 if unknown */
+int ks_lowest_refresh_rate_for_rect(const KsRect *r);
 int ks_monitor_count(void);
 /* connector name of monitor i ("DP-1"), or "Monitor N"; g_free() it */
 char *ks_monitor_name(int i);
