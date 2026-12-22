@@ -466,6 +466,7 @@ static gboolean details_refresh(gpointer data)
     set_value(d, "threads", g_strdup_printf(_("%d threads, nice %d, state %c"), p->threads, p->nice, p->state));
     set_value(d, "rss", tsk_fmt_bytes(p->rss));
     set_value(d, "shared", tsk_fmt_bytes(p->shared));
+    set_value(d, "rssshare", tsk_fmt_bytes(MAX(0, p->rss - p->shared)));
     set_value(d, "vsize", tsk_fmt_bytes(p->vsize));
 
     /* the main list reads smaps/io only for visible columns: read them here */
@@ -603,6 +604,7 @@ void tsk_details(TskApp *app, pid_t pid)
     value_label(d, "pss", _("Proportional:"));
     value_label(d, "rss", _("Resident:"));
     value_label(d, "shared", _("Shared:"));
+    value_label(d, "rssshare", _("RSS-Share:"));
     value_label(d, "swap", _("Swap:"));
     value_label(d, "vsize", _("Virtual:"));
     value_label(d, "x11", _("X11 pixmaps:"));

@@ -722,17 +722,30 @@ msgstr "Residente"
 msgid "Resident memory (RSS): pages in RAM, including shared ones"
 msgstr "Memória residente (RSS): páginas na RAM, incluindo as compartilhadas"
 
-#: tsk_list.c:51
 msgid ""
-"Resident pages that may be shared with other processes: files, libraries, "
-"shared memory"
+"Resident pages backed by a file or shared memory (statm share): libraries, "
+"mapped files; not necessarily mapped by another process"
 msgstr ""
-"Páginas residentes que podem ser compartilhadas com outros processos: "
-"arquivos, bibliotecas, memória compartilhada"
+"Páginas residentes respaldadas por arquivo ou memória compartilhada (share "
+"do statm): bibliotecas, arquivos mapeados; não necessariamente mapeadas "
+"por outro processo"
 
 #: tsk_list.c:51
 msgid "Shared"
 msgstr "Compartilhada"
+
+msgid "RSS-Share"
+msgstr "RSS-Share"
+
+msgid ""
+"Resident minus shared (statm): the anonymous resident memory -- heap, "
+"stack and the like"
+msgstr ""
+"Residente menos compartilhada (statm): a memória residente anônima -- "
+"heap, pilha e afins"
+
+msgid "RSS-Share:"
+msgstr "RSS-Share:"
 
 #: tsk_list.c:54
 msgid "Exclusive"

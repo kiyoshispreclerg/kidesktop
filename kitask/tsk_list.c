@@ -48,7 +48,13 @@ static const ColumnInfo columns[] = {
     {{"start", N_("Started"), N_("When the process started"), TSK_FMT_DATE, 0}, 0, 110},
     {{"rss", N_("Resident"), N_("Resident memory (RSS): pages in RAM, including shared ones"), TSK_FMT_BYTES, 0},
      0, 90},
-    {{"shared", N_("Shared"), N_("Resident pages that may be shared with other processes: files, libraries, shared memory"),
+    {{"shared", N_("Shared"),
+      N_("Resident pages backed by a file or shared memory (statm share): libraries, mapped files; "
+         "not necessarily mapped by another process"),
+      TSK_FMT_BYTES, 0},
+     0, 90},
+    {{"rssshare", N_("RSS-Share"),
+      N_("Resident minus shared (statm): the anonymous resident memory -- heap, stack and the like"),
       TSK_FMT_BYTES, 0},
      0, 90},
     {{"uss", N_("Exclusive"),
@@ -365,6 +371,7 @@ static void set_row(TskApp *app, Row *row, TskProc *p, const gboolean *shown, gb
         else if (!strcmp(k, "start")) SET_DBL(c, (double)app->procs.boot_time + (double)p->start / app->procs.hz);
         else if (!strcmp(k, "rss")) SET_DBL(c, p->rss);
         else if (!strcmp(k, "shared")) SET_DBL(c, p->shared);
+        else if (!strcmp(k, "rssshare")) SET_DBL(c, MAX(0, p->rss - p->shared));
         else if (!strcmp(k, "uss")) SET_DBL(c, p->uss);
         else if (!strcmp(k, "pss")) SET_DBL(c, p->pss);
         else if (!strcmp(k, "swap")) SET_DBL(c, p->swap);

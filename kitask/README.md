@@ -33,7 +33,8 @@ status line (process count, CPU, RAM).
 | CPU | share of all cores (100% = every core busy) |
 | CPU (core) | relative to one core (a busy 4-thread program shows 400%) |
 | CPU Time, Started | |
-| Resident, Shared, Virtual | `statm` |
+| Resident, Shared, Virtual | `statm` (Shared is its share field: resident pages backed by a file or shared memory, not necessarily mapped by another process) |
+| RSS-Share | Resident − Shared (`statm`): the anonymous resident memory, like qps's MEM |
 | Exclusive | private pages (`smaps_rollup` Private_Clean + Private_Dirty): about what ending the process gives back |
 | Proportional, Swap | `smaps_rollup` |
 | X11 Memory | pixmap bytes the process's X connections hold in the server (XRes, like xrestop) |
