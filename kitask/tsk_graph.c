@@ -61,8 +61,13 @@ gboolean tsk_graph_source_valid(const char *source)
 char *tsk_graph_source_label(const char *source)
 {
     TskGpu *gpu = source_gpu(source);
-    if (!strcmp(source, "cpu"))
+    if (!strcmp(source, "cpu")) {
+        /* the aggregate /proc/stat line: the average over the online cores */
+        int ncpu = (int)sysconf(_SC_NPROCESSORS_ONLN);
+        if (ncpu > 1)
+            return g_strdup_printf(_("CPU: average of %d cores"), ncpu);
         return g_strdup(_("CPU"));
+    }
     if (!strncmp(source, "cpu.", 4))
         return g_strdup_printf(_("CPU %d"), atoi(source + 4) + 1);
     if (!strcmp(source, "ram.apps"))

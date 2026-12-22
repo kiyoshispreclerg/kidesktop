@@ -500,6 +500,10 @@ msgstr "Este processo terminou."
 msgid "CPU"
 msgstr "CPU"
 
+#, c-format
+msgid "CPU: average of %d cores"
+msgstr "CPU: média dos %d núcleos"
+
 #: tsk_graph.c:67
 #, c-format
 msgid "CPU %d"
