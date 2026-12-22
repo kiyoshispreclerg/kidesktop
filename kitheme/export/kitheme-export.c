@@ -595,6 +595,13 @@ static void css_misc(FILE *f, const KtTheme *t, const Css *s, const Nodes *n)
             n->menuitem, s->sel_bg, s->sel_fg, s->r);
     if (soft)
         fprintf(f, "%s:hover { background-image: linear-gradient(to bottom, %s, %s); }\n", n->menuitem, s->sel_top, s->sel_bot);
+    /* The item under the mouse takes focus, and the imported theme
+     * outlines it in its own blue-grey. The outline is the theme's
+     * accent, the highlight color text selection uses. */
+    fprintf(f, "* { outline-color: %s; }\n"
+               "%s:focus, %s:hover:focus, menuitem:focus, menubar > menuitem:focus, modelbutton:focus, .menuitem:focus"
+               " { outline-color: %s; border-color: %s; }\n",
+            s->accent, n->menuitem, n->menuitem, s->accent, s->accent);
     if (!n->v4)
         fprintf(f, "menubar { background-color: %s; box-shadow: none; }\n"
                    "menubar > menuitem:hover { background-color: %s; color: %s; box-shadow: none; border-radius: %dpx; }\n"

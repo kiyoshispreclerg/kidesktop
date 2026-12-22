@@ -797,8 +797,11 @@ static void ki_draw_focus(GtkStyle *style, GdkWindow *window, GtkStateType state
         return;
     if (is(detail, "button") || is(detail, "entry"))
         return;
+    KtTheme t = g_theme;
+    if (is(detail, "menuitem"))
+        t.window_fg = t.selection_fg; /* the dotted focus sits on the selection fill */
     cairo_t *cr = begin(window, area);
-    kt_draw_focus(&g_theme, cr, x, y, width, height);
+    kt_draw_focus(&t, cr, x, y, width, height);
     cairo_destroy(cr);
 }
 
