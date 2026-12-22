@@ -577,13 +577,22 @@ static void css_scrollbar(FILE *f, const KtTheme *t, const Css *s, int v4)
 static void css_misc(FILE *f, const KtTheme *t, const Css *s, const Nodes *n)
 {
     int soft = t->style == KT_STYLE_SOFT, classic = t->style == KT_STYLE_CLASSIC;
-    /* Selection. */
-    fprintf(f, ".view:selected, treeview.view:selected, iconview:selected, row:selected, flowboxchild:selected,"
-               " textview text selection, entry selection, label selection, *:selected {\n"
+    /* Selection. The .view text and :focus forms are the ones Adwaita
+     * paints its own blue on (textview.view text is what wxTextCtrl and
+     * FileZilla's log draw), so they need the stronger selectors. */
+    fprintf(f, ".view:selected, .view:selected:focus, treeview.view:selected, treeview.view:selected:focus,"
+               " iconview:selected, iconview:selected:focus, row:selected, row:selected:focus,"
+               " flowboxchild:selected, flowboxchild:selected:focus, textview text selection, .view text selection,"
+               " textview.view text selection, textview.view text selection:focus,"
+               " textview.view text selection:backdrop, textview.view text selection:disabled,"
+               " .view text:selected, textview.view text:selected, textview.view text:selected:focus,"
+               " entry selection, entry selection:focus, entry selection:backdrop, entry selection:disabled,"
+               " label selection, *:selected, *:selected:focus {\n"
                "  background-color: %s; color: %s;\n}\n",
             s->sel_bg, s->sel_fg);
     if (soft)
-        fprintf(f, "textview text selection, entry selection, label selection { background-image: none; }\n");
+        fprintf(f, "textview text selection, .view text selection, textview.view text selection,"
+                   " entry selection, label selection { background-image: none; }\n");
 
     /* Menus. */
     fprintf(f, "%s { background-color: %s; color: %s; border: 1px solid %s; border-radius: %dpx; box-shadow: none; }\n",
@@ -682,8 +691,15 @@ static void css_misc(FILE *f, const KtTheme *t, const Css *s, const Nodes *n)
 
     /* Column headers. */
     fprintf(f, "treeview.view header button, columnview > header > button { background-color: %s; color: %s;"
-               " border-radius: 0; border-width: 0 1px 1px 0; border-style: solid; border-color: %s; box-shadow: none; }\n",
-            s->window_bg, s->window_fg, s->border);
+               " border-radius: 0; border-width: 0 1px 1px 0; border-style: solid; border-color: %s; box-shadow: none; }\n"
+               "treeview.view header button:hover, treeview.view header button:active,"
+               " columnview > header > button:hover, columnview > header > button:active"
+               " { background-color: %s; color: %s; }\n"
+               "treeview.view header button:backdrop, columnview > header > button:backdrop"
+               " { background-color: %s; background-image: none; color: %s; border-color: %s; }\n",
+            s->window_bg, s->window_fg, s->border,
+            s->window_bg, s->window_fg,
+            s->window_bg, s->dim_fg, s->border);
     if (soft)
         fprintf(f, "treeview.view header button { background-image: linear-gradient(to bottom, %s, %s); }\n", s->btn_top, s->btn_bot);
 
@@ -754,24 +770,30 @@ static int write_css(const char *dir, const KtTheme *t, int v4)
                " stack:backdrop, notebook:backdrop, paned:backdrop, scrolledwindow:backdrop, viewport:backdrop"
                " { background-color: transparent; background-image: none; }\n"
                "label, label:backdrop { color: inherit; }\n"
-               ".view, textview, textview text, textview > border, treeview, treeview.view, iconview, list, listbox, listview,"
-               " columnview, calendar, .sidebar, placessidebar, .content-view { background-color: %s; color: %s; }\n"
-               ".view:backdrop, textview:backdrop, textview text:backdrop, textview > border:backdrop, treeview:backdrop,"
-               " treeview.view:backdrop, iconview:backdrop, list:backdrop, listbox:backdrop, listview:backdrop,"
-               " columnview:backdrop, calendar:backdrop, .sidebar:backdrop, placessidebar:backdrop { background-color: %s; color: %s; }\n"
+               ".view, textview, textview text, .view text, textview.view text, textview > border, treeview, treeview.view,"
+               " iconview, list, listbox, listview, columnview, calendar, .sidebar, placessidebar, .content-view"
+               " { background-color: %s; color: %s; }\n"
+               ".view:backdrop, textview:backdrop, textview text:backdrop, .view text:backdrop, textview.view text:backdrop,"
+               " textview > border:backdrop, treeview:backdrop, treeview.view:backdrop, iconview:backdrop, list:backdrop,"
+               " listbox:backdrop, listview:backdrop, columnview:backdrop, calendar:backdrop, .sidebar:backdrop,"
+               " placessidebar:backdrop { background-color: %s; color: %s; }\n"
+               ".view:disabled, textview:disabled, .view text:disabled, textview.view text:disabled, treeview.view:disabled,"
+               " iconview:disabled, list:disabled, listbox:disabled, listview:disabled, columnview:disabled,"
+               " calendar:disabled { background-color: %s; color: %s; }\n"
                "entry:backdrop, spinbutton:backdrop { background-color: %s; color: %s; border-color: %s; }\n"
                ".gtkstyle-fallback { background-color: %s; color: %s; }\n"
                ".gtkstyle-fallback:hover { background-color: %s; color: %s; }\n"
                ".gtkstyle-fallback:active { background-color: %s; color: %s; }\n"
                ".gtkstyle-fallback:disabled, .gtkstyle-fallback:backdrop { background-color: %s; color: %s; }\n"
                ".gtkstyle-fallback:selected { background-color: %s; color: %s; }\n"
-               "*:disabled { color: %s; }\n\n",
+               "*:disabled, label:disabled { color: %s; }\n\n",
             s.window_bg, s.window_fg,
             s.window_bg, s.dim_fg,
             s.window_bg, s.border,
             s.window_bg, s.window_fg, s.border,
             s.window_bg, s.dim_fg, s.border,
             s.base_bg, s.base_fg,
+            s.base_bg, s.dim_fg,
             s.base_bg, s.dim_fg,
             s.base_bg, s.dim_fg, s.border_dis,
             s.window_bg, s.window_fg,

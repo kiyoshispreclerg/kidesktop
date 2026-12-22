@@ -241,8 +241,8 @@ static KtColor kt(const GdkColor *g)
 }
 
 /* Only where the rc file (or gtk_widget_modify_*) did not set it. GTK's
- * own built-in rc gives tooltips explicit colors, so for those the theme
- * always wins (`rc` NULL). */
+ * own built-in rc gives tooltips, menu items and progress bars explicit
+ * colors, so for those the theme always wins (`rc` NULL). */
 static void put(GtkStyle *s, GtkRcStyle *rc, GtkRcFlags which, GtkStateType state, KtColor c)
 {
     if (rc && (rc->color_flags[state] & which))
@@ -288,13 +288,23 @@ static void apply_colors(GtkStyle *s, GtkRcStyle *rc, Role role)
     put5(s, rc, GTK_RC_TEXT, t->base_fg, t->base_fg, self, self, kt_mix(t->base_fg, t->base_bg, 0.55));
 
     if (role == ROLE_MENU || role == ROLE_MENUBAR) {
-        /* A highlighted menu item is PRELIGHT. */
-        put(s, rc, GTK_RC_BG, GTK_STATE_PRELIGHT, sel);
-        put(s, rc, GTK_RC_FG, GTK_STATE_PRELIGHT, self);
+        /* A highlighted menu item is PRELIGHT. Forced, like the tooltip
+         * colors above: GTK's built-in rc (gtk-default-menu-item-style)
+         * sets bg/fg/base/text[PRELIGHT] to its own blue-grey #4b6983,
+         * and put() respecting that rc flag meant the selection color
+         * never reached a menu item. */
+        put(s, NULL, GTK_RC_BG, GTK_STATE_PRELIGHT, sel);
+        put(s, NULL, GTK_RC_FG, GTK_STATE_PRELIGHT, self);
+        put(s, NULL, GTK_RC_BASE, GTK_STATE_PRELIGHT, sel);
+        put(s, NULL, GTK_RC_TEXT, GTK_STATE_PRELIGHT, self);
     } else if (role == ROLE_PROGRESS) {
         /* GtkProgressBar draws the part of its text over the bar in
-         * PRELIGHT, and the bar itself in SELECTED. */
-        put(s, rc, GTK_RC_FG, GTK_STATE_PRELIGHT, self);
+         * PRELIGHT, and the bar itself in SELECTED. The PRELIGHT and
+         * NORMAL bg are forced for the same reason as the menu item:
+         * gtk-default-progress-bar-style sets them in the built-in rc. */
+        put(s, NULL, GTK_RC_BG, GTK_STATE_NORMAL, bg);
+        put(s, NULL, GTK_RC_BG, GTK_STATE_PRELIGHT, kt_shade(bg, 1.04));
+        put(s, NULL, GTK_RC_FG, GTK_STATE_PRELIGHT, self);
         put(s, rc, GTK_RC_BG, GTK_STATE_SELECTED, t->progress);
     }
 }

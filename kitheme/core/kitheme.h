@@ -101,7 +101,7 @@ enum {
 
 typedef enum { KT_UP, KT_DOWN, KT_LEFT, KT_RIGHT } KtDir;
 
-#define KITHEME_VERSION "0.1.4"
+#define KITHEME_VERSION "0.1.5"
 
 /* ---- theme loading (kt_config.c) ---- */
 
