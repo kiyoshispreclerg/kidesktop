@@ -43,7 +43,9 @@ display: a second `kishot ...` hands its command to the running one (over an
 abstract Unix socket) and exits -- that is how `kishot --record` stops a
 recording. While recording, the window hides itself and a tray icon (click
 to stop) shows the elapsed time. With `-b` no window is ever shown; the
-result is announced with `notify-send` when it is installed.
+result is announced with `notify-send` when it is installed. Esc closes
+the window, unless a recording is running or the screenshot on screen has
+not been saved yet.
 
 The default hotkeys are in xiskeys (see [xiskeys/README.md](../xiskeys/README.md)):
 Print, Shift+Print (region), Meta+Shift+Print (window), Meta+Alt+R (record)

@@ -6,7 +6,7 @@
 #include <stdint.h>
 #include <xcb/xcb.h>
 
-#define KISHOT_VERSION "0.2.4"
+#define KISHOT_VERSION "0.2.5"
 
 typedef enum {
     KS_AREA_FULL,       /* every monitor */

@@ -15,6 +15,7 @@
 #include "../shared/xis_i18n.h"
 #include "../shared/xis_winstate.h"
 #include <gdk/gdkx.h>
+#include <gdk/gdkkeysyms.h>
 #include <string.h>
 #include <time.h>
 
@@ -1118,6 +1119,23 @@ static gboolean on_delete(GtkWidget *w, GdkEvent *ev, KsApp *app)
     return TRUE;
 }
 
+/* Esc closes the window like the close button, except while a recording
+ * is running or the shot on screen has not been saved yet: those are
+ * the two things closing would lose. (Esc in the region selector and
+ * in dialogs is theirs; it never reaches here.) */
+static gboolean on_key_press(GtkWidget *w, GdkEventKey *ev, KsApp *app)
+{
+    if (ev->keyval != GDK_Escape)
+        return FALSE;
+    if (ks_rec_active())
+        return TRUE;
+    if (app->shot && !app->shot_path) {
+        set_status(app, _("Screenshot not saved"));
+        return TRUE;
+    }
+    return on_delete(w, NULL, app);
+}
+
 static GtkWidget *button(const char *label, const char *icon, GCallback cb, KsApp *app)
 {
     GtkWidget *b = gtk_button_new_with_mnemonic(label);
@@ -1169,6 +1187,7 @@ KsApp *ks_app_new(KsConfig *cfg)
     xis_winstate_restore(GTK_WINDOW(app->win), "kishot", XIS_WINSTATE_ALL);
     xis_winstate_track(GTK_WINDOW(app->win), "kishot", XIS_WINSTATE_ALL);
     g_signal_connect(app->win, "delete-event", G_CALLBACK(on_delete), app);
+    g_signal_connect(app->win, "key-press-event", G_CALLBACK(on_key_press), app);
     g_signal_connect(gdk_screen_get_default(), "monitors-changed", G_CALLBACK(on_monitors_changed), app);
 
     /* after the default handlers, so gtk_widget_get_mapped() is up to date */

@@ -369,6 +369,9 @@ msgstr "A captura falhou"
 msgid "Screenshot saved"
 msgstr "Captura salva"
 
+msgid "Screenshot not saved"
+msgstr "Captura não salva"
+
 #: ks_window.c:320
 msgid "Reloaded after editing"
 msgstr "Recarregada após a edição"
