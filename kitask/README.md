@@ -51,7 +51,9 @@ show a dash for the rest.
 
 ## Graphs
 
-Thin vertical bars, newest at the right. Add, remove, reorder them in
+Thin vertical bars, newest at the right. `F11` (or *View > Show Graphs*,
+`Ctrl+G`) shows and hides them; the choice is remembered across launches,
+shown by default. Add, remove, reorder them in
 *Settings > Graphs* (or right-click a graph), each with its own minimum,
 maximum (or automatic) and color:
 

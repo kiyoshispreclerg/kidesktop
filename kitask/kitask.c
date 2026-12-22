@@ -390,10 +390,21 @@ static void on_scope(GtkComboBox *c, TskApp *app)
     tsk_app_save_soon(app);
 }
 
-/* Esc clears the filter, then closes the window; Ctrl+F: through the window's key handler, which runs before the list's
- * own Ctrl+F (its interactive search popup) and needs no accelerator closure */
+/* Esc clears the filter, then closes the window; F11 shows/hides the
+ * graphs (Ctrl+G in the View menu does the same, and either way the
+ * choice is kept in the config, show_graphs, and restored on the next
+ * launch); Ctrl+F: through the window's key handler, which runs before
+ * the list's own Ctrl+F (its interactive search popup) and needs no
+ * accelerator closure */
 static gboolean on_window_key(GtkWidget *w, GdkEventKey *ev, TskApp *app)
 {
+    if (ev->keyval == GDK_F11 &&
+        !(ev->state & (GDK_CONTROL_MASK | GDK_MOD1_MASK | GDK_MOD4_MASK | GDK_SHIFT_MASK))) {
+        /* through the menu item, so the check mark, the config and the
+         * graphs themselves all move together (on_show_graphs) */
+        gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(app->show_graphs_item), !app->cfg.show_graphs);
+        return TRUE;
+    }
     if (ev->keyval == GDK_Escape && !(ev->state & (GDK_CONTROL_MASK | GDK_MOD1_MASK | GDK_SHIFT_MASK))) {
         if (gtk_entry_get_text_length(GTK_ENTRY(app->filter)) > 0) {
             gtk_entry_set_text(GTK_ENTRY(app->filter), "");
