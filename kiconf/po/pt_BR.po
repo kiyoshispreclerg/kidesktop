@@ -4867,3 +4867,27 @@ msgstr "Esc cancela. Uma tecla sozinha também vale: aperte-a e depois Enter."
 #~ msgstr ""
 #~ "Vale a partir do próximo login. Ctrl+Alt+Tab foca o painel para usá-lo "
 #~ "pelo teclado (focus_key= no xispanel.conf)."
+
+msgid "Gerenciar o layout de teclado (sobrescreve o do sistema)"
+msgstr "Gerenciar o layout de teclado (sobrescreve o do sistema)"
+
+msgid "Desmarcado: vale o layout com que o servidor X iniciou. Marcado: o kiconfd reaplica este layout no inicio de cada sessao."
+msgstr "Desmarcado: vale o layout com que o servidor X iniciou. Marcado: o kiconfd reaplica este layout no início de cada sessão."
+
+msgid "Modelo:"
+msgstr "Modelo:"
+
+msgid "Layout:"
+msgstr "Layout:"
+
+msgid "Variante:"
+msgstr "Variante:"
+
+msgid "Opcoes XKB separadas por virgula, ex.: grp:alt_shift_toggle,ctrl:nocaps"
+msgstr "Opções XKB separadas por vírgula, ex.: grp:alt_shift_toggle,ctrl:nocaps"
+
+msgid "Opcoes:"
+msgstr "Opções:"
+
+msgid "Layout de teclado"
+msgstr "Layout de teclado"

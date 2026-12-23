@@ -173,7 +173,7 @@
 #include <unistd.h>
 #include "../shared/xis_safefile.h"
 
-#define KICONFD_VERSION "0.2.31"
+#define KICONFD_VERSION "0.2.32"
 #define LINE_MAX_LEN 512
 #define COLOR_LEN 16
 #define NAME_LEN 128
@@ -1610,6 +1610,13 @@ typedef struct {
     int kick_hotkeys_on_release;
     int middle_click_emulation;
     int tap_to_click;
+    /* Keyboard layout (XKB). Empty layout = not managed: whatever the
+     * server started with (system config) stands, which is the
+     * behaviour from before this existed. */
+    char xkb_model[64];
+    char xkb_layout[128];
+    char xkb_variant[128];
+    char xkb_options[256];
 } InputSessionConfig;
 
 static char g_inputpath[PATH_MAX];
@@ -1641,6 +1648,7 @@ static int load_input_config(InputSessionConfig *c)
     c->kick_hotkeys_on_release = 0;
     c->middle_click_emulation = 0;
     c->tap_to_click = 0;
+    c->xkb_model[0] = c->xkb_layout[0] = c->xkb_variant[0] = c->xkb_options[0] = '\0';
 
     FILE *f = xis_fopen_read(g_inputpath, xis_check_usable);
     if (!f) {
@@ -1669,6 +1677,14 @@ static int load_input_config(InputSessionConfig *c)
             c->middle_click_emulation = atoi(val) != 0;
         } else if (!strcmp(key, "tap_to_click")) {
             c->tap_to_click = atoi(val) != 0;
+        } else if (!strcmp(key, "xkb_model")) {
+            snprintf(c->xkb_model, sizeof(c->xkb_model), "%.63s", val);
+        } else if (!strcmp(key, "xkb_layout")) {
+            snprintf(c->xkb_layout, sizeof(c->xkb_layout), "%.127s", val);
+        } else if (!strcmp(key, "xkb_variant")) {
+            snprintf(c->xkb_variant, sizeof(c->xkb_variant), "%.127s", val);
+        } else if (!strcmp(key, "xkb_options")) {
+            snprintf(c->xkb_options, sizeof(c->xkb_options), "%.255s", val);
         }
     }
     fclose(f);
@@ -1862,6 +1878,59 @@ static int tap_forced(const char *name)
     return 0;
 }
 
+/* XKB names/options are [A-Za-z0-9_,:+-] ("br,us", "grp:alt_shift_toggle").
+ * Anything else in the config file is a typo or worse; refuse the whole
+ * layout rather than hand setxkbmap something unexpected. */
+static int xkb_value_ok(const char *v)
+{
+    for (; *v; v++) {
+        if (!isalnum((unsigned char)*v) && !strchr("_,:+-", *v))
+            return 0;
+    }
+    return 1;
+}
+
+/* Replays the saved keyboard layout via setxkbmap -- the tool that
+ * compiles the keymap from the xkb rules; doing it through XKBlib
+ * would mean reimplementing that. Empty layout = unmanaged, the
+ * server's own (system) layout stands. -option "" first clears
+ * whatever options the server started with, so the saved set is the
+ * whole set, not an addition to it. */
+static void apply_xkb_layout(const InputSessionConfig *c)
+{
+    if (!c->xkb_layout[0])
+        return;
+    if (!xkb_value_ok(c->xkb_model) || !xkb_value_ok(c->xkb_layout) ||
+        !xkb_value_ok(c->xkb_variant) || !xkb_value_ok(c->xkb_options)) {
+        fprintf(stderr, "kiconfd: input: refusing invalid xkb_* value in '%s'\n", g_inputpath);
+        return;
+    }
+    char options[sizeof(c->xkb_options)];
+    snprintf(options, sizeof(options), "%s", c->xkb_options);
+    char *argv[32];
+    int ac = 0;
+    argv[ac++] = "setxkbmap";
+    if (c->xkb_model[0]) {
+        argv[ac++] = "-model";
+        argv[ac++] = (char *)c->xkb_model;
+    }
+    argv[ac++] = "-layout";
+    argv[ac++] = (char *)c->xkb_layout;
+    argv[ac++] = "-variant";
+    argv[ac++] = (char *)c->xkb_variant;
+    argv[ac++] = "-option";
+    argv[ac++] = "";
+    char *save = NULL;
+    for (char *tok = strtok_r(options, ",", &save); tok && ac < 30;
+         tok = strtok_r(NULL, ",", &save)) {
+        argv[ac++] = "-option";
+        argv[ac++] = tok;
+    }
+    argv[ac] = NULL;
+    int rc = run_fire(argv);
+    fprintf(stderr, "kiconfd: input: setxkbmap -layout %s -> %d\n", c->xkb_layout, rc);
+}
+
 static void apply_input_settings(void)
 {
     InputSessionConfig c;
@@ -1873,6 +1942,8 @@ static void apply_input_settings(void)
                     "kick_hotkeys_on_release=%d middle_click_emulation=%d tap_to_click=%d)\n",
              g_inputpath, c.numlock_on_start, c.toggle_mods_on_press, c.kick_hotkeys_on_release,
              c.middle_click_emulation, c.tap_to_click);
+
+    apply_xkb_layout(&c);
 
     unsigned int nlmask = numlock_mask();
     if (!nlmask) {

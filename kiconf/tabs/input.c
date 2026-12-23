@@ -29,6 +29,8 @@ static GtkWidget *g_bell_percent_spin, *g_bell_pitch_spin, *g_bell_dur_spin;
 static GtkWidget *g_disable_primsel_chk;
 static int g_disable_primsel_baseline;
 static GtkWidget *g_toggle_mods_chk, *g_kick_hotkeys_chk, *g_numlock_start_chk;
+static GtkWidget *g_xkb_manage_chk, *g_xkb_model_combo, *g_xkb_layout_combo;
+static GtkWidget *g_xkb_variant_combo, *g_xkb_options_entry;
 
 typedef struct {
     double accel_speed;
@@ -68,6 +70,11 @@ typedef struct {
     int kick_hotkeys_on_release;
     int middle_click_emulation;
     int tap_to_click;
+    /* Keyboard layout (XKB); empty layout = unmanaged (system's). */
+    char xkb_model[64];
+    char xkb_layout[128];
+    char xkb_variant[128];
+    char xkb_options[256];
 } InputSessionConfig;
 
 static void input_config_defaults(InputSessionConfig *c)
@@ -77,6 +84,7 @@ static void input_config_defaults(InputSessionConfig *c)
     c->kick_hotkeys_on_release = 0;
     c->middle_click_emulation = 0;
     c->tap_to_click = 0;
+    c->xkb_model[0] = c->xkb_layout[0] = c->xkb_variant[0] = c->xkb_options[0] = '\0';
 }
 
 static void input_config_load(InputSessionConfig *c)
@@ -111,6 +119,14 @@ static void input_config_load(InputSessionConfig *c)
             c->middle_click_emulation = atoi(val) != 0;
         } else if (!strcmp(key, "tap_to_click")) {
             c->tap_to_click = atoi(val) != 0;
+        } else if (!strcmp(key, "xkb_model")) {
+            snprintf(c->xkb_model, sizeof(c->xkb_model), "%.63s", val);
+        } else if (!strcmp(key, "xkb_layout")) {
+            snprintf(c->xkb_layout, sizeof(c->xkb_layout), "%.127s", val);
+        } else if (!strcmp(key, "xkb_variant")) {
+            snprintf(c->xkb_variant, sizeof(c->xkb_variant), "%.127s", val);
+        } else if (!strcmp(key, "xkb_options")) {
+            snprintf(c->xkb_options, sizeof(c->xkb_options), "%.255s", val);
         }
     }
     fclose(f);
@@ -134,6 +150,10 @@ static void input_config_save(const InputSessionConfig *c)
     fprintf(f, "kick_hotkeys_on_release = %d\n", c->kick_hotkeys_on_release ? 1 : 0);
     fprintf(f, "middle_click_emulation = %d\n", c->middle_click_emulation ? 1 : 0);
     fprintf(f, "tap_to_click = %d\n", c->tap_to_click ? 1 : 0);
+    fprintf(f, "xkb_model = %s\n", c->xkb_model);
+    fprintf(f, "xkb_layout = %s\n", c->xkb_layout);
+    fprintf(f, "xkb_variant = %s\n", c->xkb_variant);
+    fprintf(f, "xkb_options = %s\n", c->xkb_options);
     if (xis_write_commit(f, tmp, path, xis_check_lines) != 0) {
         g_warning("kiconf: could not save '%s': %s", path, strerror(errno));
     }
@@ -458,6 +478,154 @@ static void set_prop_all_pointers(const char *prop, int value)
     }
 }
 
+/* ---- Keyboard layout (XKB) ---------------------------------------- */
+
+/* Fills a combo-entry from one section of evdev.lst ("model", "layout"
+ * or "variant") as "code - description". Variant lines are
+ * "code layout: description" and only those for `layout_filter` (the
+ * first layout of a comma list) are kept. The combo stays editable, so
+ * comma lists ("br,us") and codes the .lst doesn't know still work. */
+static void xkb_lst_fill(GtkWidget *combo, const char *section, const char *layout_filter)
+{
+    GtkTreeModel *model = gtk_combo_box_get_model(GTK_COMBO_BOX(combo));
+    if (model)
+        gtk_list_store_clear(GTK_LIST_STORE(model));
+    FILE *f = fopen("/usr/share/X11/xkb/rules/evdev.lst", "r");
+    if (!f)
+        return;
+    char line[512], want[32];
+    snprintf(want, sizeof(want), "! %s", section);
+    int in_section = 0;
+    while (fgets(line, sizeof(line), f)) {
+        char *l = trim(line);
+        if (l[0] == '!') {
+            in_section = strcmp(l, want) == 0;
+            continue;
+        }
+        if (!in_section || !*l)
+            continue;
+        char code[64], rest[448];
+        if (sscanf(l, "%63s %447[^\n]", code, rest) != 2)
+            continue;
+        if (!strcmp(section, "variant")) {
+            char lay[64];
+            if (sscanf(rest, "%63[^:]:", lay) != 1)
+                continue;
+            if (layout_filter && strcmp(lay, layout_filter) != 0)
+                continue;
+            char *desc = strchr(rest, ':');
+            snprintf(rest, sizeof(rest), "%s", desc ? trim(desc + 1) : "");
+        }
+        char item[512];
+        snprintf(item, sizeof(item), "%s - %.440s", code, rest);
+        gtk_combo_box_append_text(GTK_COMBO_BOX(combo), item);
+    }
+    fclose(f);
+}
+
+/* The code part of a combo-entry's text ("br - Portuguese..." -> "br";
+ * a hand-typed "br,us" passes through whole). */
+static void xkb_combo_code(GtkWidget *combo, char *out, size_t outsz)
+{
+    const char *text = gtk_entry_get_text(GTK_ENTRY(gtk_bin_get_child(GTK_BIN(combo))));
+    snprintf(out, outsz, "%s", text ? text : "");
+    char *sp = strchr(out, ' ');
+    if (sp)
+        *sp = '\0';
+}
+
+static void xkb_combo_set(GtkWidget *combo, const char *code)
+{
+    gtk_entry_set_text(GTK_ENTRY(gtk_bin_get_child(GTK_BIN(combo))), code);
+}
+
+static int xkb_value_ok(const char *v)
+{
+    for (; *v; v++) {
+        if (!isalnum((unsigned char)*v) && !strchr("_,:+-", *v))
+            return 0;
+    }
+    return 1;
+}
+
+/* Same setxkbmap call kiconfd replays at session start. */
+static void xkb_apply_live(const InputSessionConfig *c)
+{
+    char options[sizeof(c->xkb_options)];
+    snprintf(options, sizeof(options), "%s", c->xkb_options);
+    char *argv[32];
+    int ac = 0;
+    argv[ac++] = "setxkbmap";
+    if (c->xkb_model[0]) {
+        argv[ac++] = "-model";
+        argv[ac++] = (char *)c->xkb_model;
+    }
+    argv[ac++] = "-layout";
+    argv[ac++] = (char *)c->xkb_layout;
+    argv[ac++] = "-variant";
+    argv[ac++] = (char *)c->xkb_variant;
+    argv[ac++] = "-option";
+    argv[ac++] = "";
+    char *save = NULL;
+    for (char *tok = strtok_r(options, ",", &save); tok && ac < 30;
+         tok = strtok_r(NULL, ",", &save)) {
+        argv[ac++] = "-option";
+        argv[ac++] = tok;
+    }
+    argv[ac] = NULL;
+    run_fire(argv);
+}
+
+static void on_xkb_manage_toggled(GtkWidget *widget, gpointer data)
+{
+    (void)data;
+    int on = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(widget));
+    gtk_widget_set_sensitive(g_xkb_model_combo, on);
+    gtk_widget_set_sensitive(g_xkb_layout_combo, on);
+    gtk_widget_set_sensitive(g_xkb_variant_combo, on);
+    gtk_widget_set_sensitive(g_xkb_options_entry, on);
+}
+
+static void on_xkb_layout_changed(GtkWidget *widget, gpointer data)
+{
+    (void)widget; /* the entry; data is its combo */
+    char layout[128], first[64], variant[128];
+    xkb_combo_code(GTK_WIDGET(data), layout, sizeof(layout));
+    snprintf(first, sizeof(first), "%.63s", layout);
+    char *comma = strchr(first, ',');
+    if (comma)
+        *comma = '\0';
+    xkb_combo_code(g_xkb_variant_combo, variant, sizeof(variant));
+    xkb_lst_fill(g_xkb_variant_combo, "variant", first);
+    xkb_combo_set(g_xkb_variant_combo, variant);
+}
+
+/* What the server is using right now, to prefill the fields when
+ * nothing is saved yet. */
+static void xkb_current(InputSessionConfig *c)
+{
+    char *argv[] = {"setxkbmap", "-query", NULL};
+    char out[2048];
+    if (!run_capture(argv, out, sizeof(out)))
+        return;
+    char *save = NULL;
+    for (char *line = strtok_r(out, "\n", &save); line; line = strtok_r(NULL, "\n", &save)) {
+        char *colon = strchr(line, ':');
+        if (!colon)
+            continue;
+        *colon = '\0';
+        char *key = trim(line), *val = trim(colon + 1);
+        if (!strcmp(key, "model"))
+            snprintf(c->xkb_model, sizeof(c->xkb_model), "%.63s", val);
+        else if (!strcmp(key, "layout"))
+            snprintf(c->xkb_layout, sizeof(c->xkb_layout), "%.127s", val);
+        else if (!strcmp(key, "variant"))
+            snprintf(c->xkb_variant, sizeof(c->xkb_variant), "%.127s", val);
+        else if (!strcmp(key, "options"))
+            snprintf(c->xkb_options, sizeof(c->xkb_options), "%.255s", val);
+    }
+}
+
 static void apply_entrada_cb(GtkWidget *widget, gpointer data)
 {
     (void)widget;
@@ -536,6 +704,24 @@ static void apply_entrada_cb(GtkWidget *widget, gpointer data)
      * it has no tapping, so only then keep what was saved before. */
     if (gtk_widget_get_sensitive(g_pointer_tap_chk)) {
         ic.tap_to_click = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(g_pointer_tap_chk));
+    }
+    if (gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(g_xkb_manage_chk))) {
+        xkb_combo_code(g_xkb_model_combo, ic.xkb_model, sizeof(ic.xkb_model));
+        xkb_combo_code(g_xkb_layout_combo, ic.xkb_layout, sizeof(ic.xkb_layout));
+        xkb_combo_code(g_xkb_variant_combo, ic.xkb_variant, sizeof(ic.xkb_variant));
+        snprintf(ic.xkb_options, sizeof(ic.xkb_options), "%.255s",
+                 gtk_entry_get_text(GTK_ENTRY(g_xkb_options_entry)));
+        if (!ic.xkb_layout[0] || !xkb_value_ok(ic.xkb_model) || !xkb_value_ok(ic.xkb_layout) ||
+            !xkb_value_ok(ic.xkb_variant) || !xkb_value_ok(ic.xkb_options)) {
+            g_warning("kiconf: invalid keyboard layout, not saving it");
+            ic.xkb_model[0] = ic.xkb_layout[0] = ic.xkb_variant[0] = ic.xkb_options[0] = '\0';
+        } else {
+            xkb_apply_live(&ic);
+        }
+    } else {
+        /* Back to unmanaged: the system layout returns next session;
+         * the live one is left as-is rather than guessed at. */
+        ic.xkb_model[0] = ic.xkb_layout[0] = ic.xkb_variant[0] = ic.xkb_options[0] = '\0';
     }
     input_config_save(&ic);
 
@@ -636,6 +822,49 @@ GtkWidget *build_input_tab(void)
     gtk_widget_set_tooltip_text(g_disable_primsel_chk, "DisablePrimarySelection");
     gtk_box_pack_start(GTK_BOX(primsel_box), g_disable_primsel_chk, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(outer), frame_with(_("Selecao primaria"), primsel_box), FALSE, FALSE, 0);
+
+    GtkWidget *xkb_box = gtk_vbox_new(FALSE, 2);
+    int xkb_managed = ic.xkb_layout[0] != '\0';
+    if (!xkb_managed)
+        xkb_current(&ic); /* prefill with the server's current layout */
+    g_xkb_manage_chk = gtk_check_button_new_with_label(
+        _("Gerenciar o layout de teclado (sobrescreve o do sistema)"));
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(g_xkb_manage_chk), xkb_managed);
+    gtk_widget_set_tooltip_text(g_xkb_manage_chk,
+        _("Desmarcado: vale o layout com que o servidor X iniciou. "
+          "Marcado: o kiconfd reaplica este layout no inicio de cada sessao."));
+    gtk_box_pack_start(GTK_BOX(xkb_box), g_xkb_manage_chk, FALSE, FALSE, 0);
+    GtkWidget *xkb_table = gtk_table_new(4, 2, FALSE);
+    g_xkb_model_combo = gtk_combo_box_entry_new_text();
+    xkb_lst_fill(g_xkb_model_combo, "model", NULL);
+    xkb_combo_set(g_xkb_model_combo, ic.xkb_model);
+    labeled_row(xkb_table, 0, _("Modelo:"), g_xkb_model_combo);
+    g_xkb_layout_combo = gtk_combo_box_entry_new_text();
+    xkb_lst_fill(g_xkb_layout_combo, "layout", NULL);
+    xkb_combo_set(g_xkb_layout_combo, ic.xkb_layout);
+    labeled_row(xkb_table, 1, _("Layout:"), g_xkb_layout_combo);
+    g_xkb_variant_combo = gtk_combo_box_entry_new_text();
+    {
+        char first[64];
+        snprintf(first, sizeof(first), "%.63s", ic.xkb_layout);
+        char *comma = strchr(first, ',');
+        if (comma)
+            *comma = '\0';
+        xkb_lst_fill(g_xkb_variant_combo, "variant", first);
+    }
+    xkb_combo_set(g_xkb_variant_combo, ic.xkb_variant);
+    labeled_row(xkb_table, 2, _("Variante:"), g_xkb_variant_combo);
+    g_xkb_options_entry = gtk_entry_new();
+    gtk_entry_set_text(GTK_ENTRY(g_xkb_options_entry), ic.xkb_options);
+    gtk_widget_set_tooltip_text(g_xkb_options_entry,
+        _("Opcoes XKB separadas por virgula, ex.: grp:alt_shift_toggle,ctrl:nocaps"));
+    labeled_row(xkb_table, 3, _("Opcoes:"), g_xkb_options_entry);
+    gtk_box_pack_start(GTK_BOX(xkb_box), xkb_table, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(outer), frame_with(_("Layout de teclado"), xkb_box), FALSE, FALSE, 0);
+    g_signal_connect(g_xkb_manage_chk, "toggled", G_CALLBACK(on_xkb_manage_toggled), NULL);
+    g_signal_connect(gtk_bin_get_child(GTK_BIN(g_xkb_layout_combo)), "changed",
+                     G_CALLBACK(on_xkb_layout_changed), g_xkb_layout_combo);
+    on_xkb_manage_toggled(g_xkb_manage_chk, NULL);
 
     GtkWidget *session_box = gtk_vbox_new(FALSE, 2);
     g_numlock_start_chk = gtk_check_button_new_with_label(_("Ativar NumLock ao iniciar a sessao"));

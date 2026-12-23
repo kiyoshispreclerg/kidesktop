@@ -4847,3 +4847,27 @@ msgstr "Esc cancels. A single key works too: press it, then Enter."
 #~ msgstr ""
 #~ "Takes effect at the next login. Ctrl+Alt+Tab focuses the panel for "
 #~ "keyboard use (focus_key= in xispanel.conf)."
+
+msgid "Gerenciar o layout de teclado (sobrescreve o do sistema)"
+msgstr "Manage the keyboard layout (overrides the system's)"
+
+msgid "Desmarcado: vale o layout com que o servidor X iniciou. Marcado: o kiconfd reaplica este layout no inicio de cada sessao."
+msgstr "Unchecked: the layout the X server started with stands. Checked: kiconfd reapplies this layout at the start of each session."
+
+msgid "Modelo:"
+msgstr "Model:"
+
+msgid "Layout:"
+msgstr "Layout:"
+
+msgid "Variante:"
+msgstr "Variant:"
+
+msgid "Opcoes XKB separadas por virgula, ex.: grp:alt_shift_toggle,ctrl:nocaps"
+msgstr "Comma-separated XKB options, e.g. grp:alt_shift_toggle,ctrl:nocaps"
+
+msgid "Opcoes:"
+msgstr "Options:"
+
+msgid "Layout de teclado"
+msgstr "Keyboard layout"
