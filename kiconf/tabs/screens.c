@@ -1663,7 +1663,10 @@ static void on_screens_res_changed(GtkWidget *widget, gpointer data)
     output_visual_size(o, &old_w, &old_h);
     if (mode_idx >= 0 && mode_idx < o->n_modes) {
         const char *mode = o->modes[mode_idx].name;
-        snprintf(o->current_mode, sizeof(o->current_mode), "%s", mode);
+        /* memmove, not snprintf: source and destination are both inside
+         * *o, which snprintf's restrict forbids (-Werror=restrict). Both
+         * fields are char[16], so the whole array copies. */
+        memmove(o->current_mode, mode, sizeof(o->current_mode));
         sscanf(mode, "%dx%d", &o->width, &o->height);
         screens_reflow(g_screens_selected, old_w, old_h);
     }
