@@ -2447,6 +2447,32 @@ static void panel_update_edge_catcher(Panel *p)
     XShapeCombineRectangles(g_dpy, p->edge_win, ShapeInput, 0, 0, &bar, 1, ShapeSubtract, Unsorted);
 }
 
+static void panel_layout(Panel *p);
+static void panel_repaint(Panel *p);
+
+/* Server grab around a geometry change + repaint, so a compositor
+ * never gets a frame with the window already moved/resized but its
+ * pixels not yet redrawn (the visible blink when follow_wm_gap=
+ * floats/flattens the bar: the move reached the server -- flushed by
+ * the edge catcher's XQueryTree round-trip -- a frame or more before
+ * the dirty repaint at the end of the main-loop pass). Depth-counted:
+ * panel_layout() inside a grabbed refloat can autosize, which grabs
+ * again. Held only for one layout+paint, a few ms. */
+static int g_server_grab_depth = 0;
+static void panel_grab_server(void)
+{
+    if (g_server_grab_depth++ == 0) {
+        XGrabServer(g_dpy);
+    }
+}
+static void panel_ungrab_server(void)
+{
+    if (--g_server_grab_depth == 0) {
+        XUngrabServer(g_dpy);
+        XFlush(g_dpy);
+    }
+}
+
 /* min_pct= (autosize): an edge panel's length along its edge, re-placed
  * by align= exactly like panel_resolve_geometry() places a fixed one. The
  * strut stays the full pct= extent it was set at -- rewriting it on every
@@ -2467,6 +2493,7 @@ static void panel_autosize_set_len(Panel *p, int len)
     if (!p->win) {
         return;
     }
+    panel_grab_server();
     if (p->mode == MODE_AUTOHIDE && p->ah_state != AH_SHOWN) {
         /* mid-slide: panel_autohide_tick() moves it to the new x/y */
         XResizeWindow(g_dpy, p->win, (unsigned)p->w, (unsigned)p->h);
@@ -2484,6 +2511,7 @@ static void panel_autosize_set_len(Panel *p, int len)
     }
     panel_update_edge_catcher(p);
     panel_resize_buffers(p);
+    panel_ungrab_server();
 }
 
 /* follow_wm_gap= just changed what panel_edge_margin() says: re-place the
@@ -2497,6 +2525,7 @@ static void panel_refloat(Panel *p)
     if (!p->win) {
         return;
     }
+    panel_grab_server();
     if (p->mode == MODE_AUTOHIDE && p->ah_state != AH_SHOWN) {
         /* mid-slide: panel_autohide_tick() moves it to the new x/y */
         XResizeWindow(g_dpy, p->win, (unsigned)p->w, (unsigned)p->h);
@@ -2515,7 +2544,15 @@ static void panel_refloat(Panel *p)
     panel_update_edge_catcher(p);
     panel_apply_strut(p);
     panel_resize_buffers(p);
+    /* Repaint now, still under the grab, instead of leaving it to the
+     * dirty pass at the end of the main loop: move+resize+new pixels
+     * reach the compositor as one indivisible step. */
+    if (p->mapped) {
+        panel_layout(p);
+        panel_repaint(p);
+    }
     p->dirty = 1;
+    panel_ungrab_server();
 }
 
 /* _KIWM_WINDOW_GAP changed (kiwm started, quit, or a window was maximized
