@@ -686,6 +686,20 @@ static void handle_button_press(xcb_button_press_event_t *ev)
      * would open the window under a drag or a menu. */
     client_peek_cancel(c);
 
+    int rel_x = ev->root_x - c->x;
+    int rel_y = ev->root_y - c->y;
+    bool on_titlebar = client_deco_visible(c) && rel_y >= 0 && rel_y < TITLEBAR_H;
+
+    /* Scroll wheel over the titlebar (detail 4 = up, 5 = down) shades/
+     * unshades -- X has no separate "scroll" event, wheel motion is just
+     * ButtonPress with these detail values. It only rolls the window it
+     * landed on: the focus stays where it was, so this is handled before
+     * the focusing below. */
+    if (on_titlebar && (ev->detail == 4 || ev->detail == 5)) {
+        toggle_shade(c, ev->detail == 4 ? 1 : 0);
+        return;
+    }
+
     /* A plain click on an unfocused window's content, with
      * focus_raise_on_release=: replayed below without raising, and
      * decided on release (clickraise.c). */
@@ -694,24 +708,15 @@ static void handle_button_press(xcb_button_press_event_t *ev)
     if (ev->event == c->window && ev->detail == XCB_BUTTON_INDEX_1 &&
         !(ev->state & wm.mod_key) && clickraise_wants(c))
         clickraise_defer(c);
-    else if (!mod_drag && !press_on_close_button(c, ev))
+    else if (!mod_drag && !press_on_close_button(c, ev) &&
+             ev->detail >= XCB_BUTTON_INDEX_1 && ev->detail <= XCB_BUTTON_INDEX_3)
         /* A ModKey move/resize leaves the focus and the stacking as they
          * are: the window is handled where it is, not brought forward.
          * Neither does a press on the close button (handle_button_release()
-         * focuses after all if the click is taken back). */
+         * focuses after all if the click is taken back), nor the wheel
+         * (buttons 4-7) or the extra buttons: scrolling over a window
+         * is not clicking it. */
         focus_client(c);
-
-    int rel_x = ev->root_x - c->x;
-    int rel_y = ev->root_y - c->y;
-    bool on_titlebar = client_deco_visible(c) && rel_y >= 0 && rel_y < TITLEBAR_H;
-
-    /* Scroll wheel over the titlebar (detail 4 = up, 5 = down) shades/
-     * unshades -- X has no separate "scroll" event, wheel motion is just
-     * ButtonPress with these detail values. */
-    if (on_titlebar && (ev->detail == 4 || ev->detail == 5)) {
-        toggle_shade(c, ev->detail == 4 ? 1 : 0);
-        return;
-    }
 
     /* A titlebar *button* takes left, right and middle clicks -- the
      * maximize button does something different with each (see
