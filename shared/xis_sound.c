@@ -44,10 +44,47 @@ static const struct { const char *event, *kde; } kde_names[] = {
     { "trash-empty",             "Sys-Trash-Emptied" },
 };
 
+/* event -> file, strings owned. Heap-allocated at the theme's actual
+ * size: fixed MAX_MAPPED x PATH_MAX tables here cost ~800 KB of BSS in
+ * every program that links this file, most of it never used. */
 struct xs_map {
-    struct { char event[48]; char path[PATH_MAX]; } e[MAX_MAPPED];
-    int n;
+    struct { char *event, *path; } *e;
+    int n, cap;
 };
+
+static void xs_map_clear(struct xs_map *m)
+{
+    for (int i = 0; i < m->n; i++) {
+        free(m->e[i].event);
+        free(m->e[i].path);
+    }
+    free(m->e);
+    m->e = NULL;
+    m->n = m->cap = 0;
+}
+
+static void xs_map_add(struct xs_map *m, const char *event, const char *path)
+{
+    if (m->n >= MAX_MAPPED)
+        return;
+    if (m->n == m->cap) {
+        int cap = m->cap ? m->cap * 2 : 8;
+        void *e = realloc(m->e, (size_t)cap * sizeof(*m->e));
+        if (!e)
+            return;
+        m->e = e;
+        m->cap = cap;
+    }
+    char *ev = strdup(event), *pa = strdup(path);
+    if (!ev || !pa) {
+        free(ev);
+        free(pa);
+        return;
+    }
+    m->e[m->n].event = ev;
+    m->e[m->n].path = pa;
+    m->n++;
+}
 
 static struct {
     bool loaded, enabled;
@@ -59,8 +96,7 @@ static struct {
     struct xs_map map;
     /* sound.<event>= lines of the settings file: a per-event file chosen
      * over the theme's, or "none" for silence. */
-    struct { char event[48]; char path[PATH_MAX]; } over[MAX_MAPPED];
-    int nover;
+    struct xs_map over;
     struct { char event[48]; long long ms; } last[MAX_MAPPED];
 } S;
 
@@ -143,15 +179,15 @@ static void load_kidesktop_theme(const char *theme, struct xs_map *m)
                 continue;
             *eq = '\0';
             char *key = trim(s), *val = trim(eq + 1);
-            if (!*key || !*val || strlen(key) >= sizeof(m->e[0].event))
+            if (!*key || !*val || strlen(key) >= 48)
                 continue;
-            int n = m->n++;
-            snprintf(m->e[n].event, sizeof(m->e[n].event), "%s", key);
-            if (val[0] == '/')
-                snprintf(m->e[n].path, sizeof(m->e[n].path), "%s", val);
-            else
-                snprintf(m->e[n].path, sizeof(m->e[n].path), "%.*s/%s",
-                         PATH_MAX / 2, dir, val);
+            if (val[0] == '/') {
+                xs_map_add(m, key, val);
+            } else {
+                char full[PATHBUF];
+                snprintf(full, sizeof(full), "%.*s/%s", PATH_MAX / 2, dir, val);
+                xs_map_add(m, key, full);
+            }
         }
         fclose(f);
         return;
@@ -160,8 +196,8 @@ static void load_kidesktop_theme(const char *theme, struct xs_map *m)
 
 static void load_config(void)
 {
-    S.map.n = 0;
-    S.nover = 0;
+    xs_map_clear(&S.map);
+    xs_map_clear(&S.over);
     S.theme[0] = '\0';
     S.enabled = false;
     S.volume = 80;
@@ -183,11 +219,8 @@ static void load_config(void)
             *eq = '\0';
             char *key = trim(s), *val = trim(eq + 1);
             if (strncmp(key, "sound.", 6) == 0) {
-                if (S.nover < MAX_MAPPED && key[6] && strlen(key + 6) < sizeof(S.over[0].event)) {
-                    snprintf(S.over[S.nover].event, sizeof(S.over[0].event), "%s", key + 6);
-                    snprintf(S.over[S.nover].path, sizeof(S.over[0].path), "%s", val);
-                    S.nover++;
-                }
+                if (key[6] && strlen(key + 6) < 48)
+                    xs_map_add(&S.over, key + 6, val);
             } else if (strcmp(key, "theme") == 0)
                 snprintf(S.theme, sizeof(S.theme), "%s", val);
             else if (strcmp(key, "enabled") == 0)
@@ -303,11 +336,11 @@ static bool resolve_theme(const struct xs_map *map, const char *theme, const cha
 
 static bool resolve(const char *event, char *out, size_t sz)
 {
-    for (int i = 0; i < S.nover; i++) {
-        if (strcmp(S.over[i].event, event) == 0) {
-            if (strcmp(S.over[i].path, "none") == 0)
+    for (int i = 0; i < S.over.n; i++) {
+        if (strcmp(S.over.e[i].event, event) == 0) {
+            if (strcmp(S.over.e[i].path, "none") == 0)
                 return false;
-            snprintf(out, sz, "%s", S.over[i].path);
+            snprintf(out, sz, "%s", S.over.e[i].path);
             return access(out, R_OK) == 0;
         }
     }
@@ -503,11 +536,12 @@ bool xis_sound_theme_file(const char *theme, const char *event, char *out, size_
 {
     if (!theme || !*theme || !event || !*event)
         return false;
-    static struct xs_map map;
-    map.n = 0;
+    struct xs_map map = {0};
     if (!strchr(theme, '/'))
         load_kidesktop_theme(theme, &map);
-    return resolve_theme(&map, theme, event, out, sz);
+    bool ok = resolve_theme(&map, theme, event, out, sz);
+    xs_map_clear(&map);
+    return ok;
 }
 
 void xis_sound_play_file(const char *path, int volume_pct)
