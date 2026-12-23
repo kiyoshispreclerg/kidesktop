@@ -258,6 +258,108 @@ static char *next_quoted(char **cursor)
     return start + 1;
 }
 
+/* Kernel driver bound to PCI device `slot` ("amdgpu", "i915", "nvidia",
+ * "nouveau", ...), from the sysfs driver symlink. Empty when unbound. */
+static void pci_kernel_driver(const char *slot, char *out, size_t outsz)
+{
+    out[0] = '\0';
+    char path[PATH_MAX], target[PATH_MAX];
+    snprintf(path, sizeof(path), "/sys/bus/pci/devices/%s/driver", slot);
+    ssize_t n = readlink(path, target, sizeof(target) - 1);
+    if (n <= 0)
+        return;
+    target[n] = '\0';
+    const char *base = strrchr(target, '/');
+    snprintf(out, outsz, "%s", base ? base + 1 : target);
+}
+
+/* DDX drivers the X server loaded, from its log's LoadModule lines.
+ * There is no X protocol query for this; the log is what every tool
+ * (inxi, hardinfo) reads. Searched where servers actually write it:
+ * rootless servers use ~/.local/state/xorg/ (newer) or
+ * ~/.local/share/xorg/ (older), root ones /var/log/. All three are
+ * tried, newest first; a stale log from the other location loses to
+ * the current server's. */
+static int xorg_ddx_modules(char names[][32], int max)
+{
+    int disp = 0;
+    const char *d = getenv("DISPLAY");
+    const char *colon = d ? strrchr(d, ':') : NULL;
+    if (colon)
+        disp = atoi(colon + 1);
+    const char *home = getenv("HOME");
+    const char *state = getenv("XDG_STATE_HOME");
+    const char *data = getenv("XDG_DATA_HOME");
+    char paths[5][PATH_MAX];
+    int npaths = 0;
+    if (state && *state)
+        snprintf(paths[npaths++], PATH_MAX, "%s/xorg/Xorg.%d.log", state, disp);
+    if (home && *home)
+        snprintf(paths[npaths++], PATH_MAX, "%s/.local/state/xorg/Xorg.%d.log", home, disp);
+    if (data && *data)
+        snprintf(paths[npaths++], PATH_MAX, "%s/xorg/Xorg.%d.log", data, disp);
+    if (home && *home)
+        snprintf(paths[npaths++], PATH_MAX, "%s/.local/share/xorg/Xorg.%d.log", home, disp);
+    snprintf(paths[npaths++], PATH_MAX, "/var/log/Xorg.%d.log", disp);
+
+    static const char *ddx[] = {"amdgpu", "ati", "fbdev", "intel", "modesetting",
+                                "nouveau", "nvidia", "radeon", "vesa", "vmware"};
+    int n = 0;
+    for (int i = 0; i < npaths && n == 0; i++) {
+        FILE *f = fopen(paths[i], "r");
+        if (!f)
+            continue;
+        char line[1024];
+        while (fgets(line, sizeof(line), f)) {
+            char *lm = strstr(line, "LoadModule: \"");
+            if (!lm)
+                continue;
+            lm += strlen("LoadModule: \"");
+            char *end = strchr(lm, '"');
+            if (!end)
+                continue;
+            *end = '\0';
+            for (size_t k = 0; k < sizeof(ddx) / sizeof(ddx[0]); k++) {
+                if (strcmp(lm, ddx[k]) == 0 && n < max) {
+                    int seen = 0;
+                    for (int j = 0; j < n; j++)
+                        seen |= strcmp(names[j], lm) == 0;
+                    if (!seen)
+                        snprintf(names[n++], 32, "%s", lm);
+                }
+            }
+        }
+        fclose(f);
+    }
+    return n;
+}
+
+/* The loaded DDX that serves kernel driver `kdrv`, or "" when the log
+ * doesn't say. Vendor DDX wins over the generic modesetting one. */
+static const char *ddx_for_kernel(const char *kdrv, char names[][32], int n)
+{
+    static const struct { const char *kernel, *ddx; } map[] = {
+        {"amdgpu", "amdgpu"}, {"radeon", "radeon"}, {"i915", "intel"},
+        {"nouveau", "nouveau"}, {"nvidia", "nvidia"}, {"vmwgfx", "vmware"},
+    };
+    const char *vendor = NULL;
+    for (size_t i = 0; i < sizeof(map) / sizeof(map[0]); i++)
+        if (strcmp(kdrv, map[i].kernel) == 0)
+            vendor = map[i].ddx;
+    int modesetting = 0;
+    for (int i = 0; i < n; i++) {
+        if (vendor && strcmp(names[i], vendor) == 0)
+            return names[i];
+        if (strcmp(names[i], "modesetting") == 0)
+            modesetting = 1;
+    }
+    if (modesetting)
+        return "modesetting";
+    /* Single-GPU machine and a single DDX in the log: it is this one,
+     * whatever the mapping above thinks (fbdev/vesa fallbacks). */
+    return n == 1 ? names[0] : "";
+}
+
 /* One line per graphics adapter: PCI class 03xx entries from
  * `lspci -mm -D` that are bound to a DRM card (all of them when sysfs
  * shows no DRM cards at all, e.g. a bare VM), as "vendor model", with
@@ -272,6 +374,8 @@ static void get_gpu(char *out, size_t outsz)
         return;
     }
     int filter_drm = any_drm_card_on_pci();
+    char ddx_names[8][32];
+    int n_ddx = xorg_ddx_modules(ddx_names, 8);
     char *save = NULL;
     for (char *line = strtok_r(raw, "\n", &save); line; line = strtok_r(NULL, "\n", &save)) {
         char *sp = strchr(line, ' ');
@@ -294,10 +398,18 @@ static void get_gpu(char *out, size_t outsz)
         if (filter_drm && !pci_has_drm_card(slot)) {
             continue;
         }
-        char model[320];
-        snprintf(model, sizeof(model), "%s %s", vendor, device);
+        char kdrv[64];
+        pci_kernel_driver(slot, kdrv, sizeof(kdrv));
+        const char *ddx = kdrv[0] ? ddx_for_kernel(kdrv, ddx_names, n_ddx) : "";
+        char model[384];
+        if (kdrv[0] && ddx[0])
+            snprintf(model, sizeof(model), "%s %s (kernel: %s, X: %s)", vendor, device, kdrv, ddx);
+        else if (kdrv[0])
+            snprintf(model, sizeof(model), "%s %s (kernel: %s)", vendor, device, kdrv);
+        else
+            snprintf(model, sizeof(model), "%s %s", vendor, device);
         /* Whole-line match, so one model name never hides inside another. */
-        char padded_out[1100], padded_model[330];
+        char padded_out[1100], padded_model[400];
         snprintf(padded_out, sizeof(padded_out), "\n%s\n", out);
         snprintf(padded_model, sizeof(padded_model), "\n%s\n", model);
         if (strstr(padded_out, padded_model)) {
@@ -345,7 +457,7 @@ GtkWidget *build_sobre_tab(void)
     gtk_container_set_border_width(GTK_CONTAINER(box), 12);
 
     char user[NAME_LEN], host[NAME_LEN], distro[256], kernel[256];
-    char xserver[256], ram[64], cpu[320], gpu[512];
+    char xserver[256], ram[64], cpu[320], gpu[1024];
     get_user(user, sizeof(user));
     get_hostname(host, sizeof(host));
     get_distro(distro, sizeof(distro));
