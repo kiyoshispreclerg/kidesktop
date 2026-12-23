@@ -2,18 +2,27 @@
 #define _GNU_SOURCE
 #include "xis_sound.h"
 
+#include <errno.h>
 #include <fcntl.h>
+#include <signal.h>
 #include <limits.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
 #define MAX_MAPPED 64
+/* At most this many theme sounds at once, across every KiDesktop
+ * program: a burst of events (a window-manager action storm, a file
+ * operation finishing over a bell) must not pile up player streams
+ * and crowd out other programs' audio. The oldest is stopped to make
+ * room for the newest. */
+#define MAX_STREAMS 3
 #define DEBOUNCE_MS 100
 #define RECHECK_MS 2000
 #define PATHBUF (PATH_MAX * 3 + 256)
@@ -328,6 +337,91 @@ static bool debounced(const char *event)
     return false;
 }
 
+/* ---- stream cap -----------------------------------------------------------
+ *
+ * Every KiDesktop program links this file and forks its own player, so
+ * the cap cannot live in one process's memory: the players' pids are
+ * kept in a small registry file in $XDG_RUNTIME_DIR, updated under an
+ * flock. Entries whose process is gone are pruned on each play; a pid
+ * is only ever signalled after checking /proc/<pid>/cmdline still
+ * names the player, so a recycled pid is never killed by mistake. */
+
+static void registry_path(char *out, size_t sz)
+{
+    const char *rt = getenv("XDG_RUNTIME_DIR");
+    snprintf(out, sz, "%s/kidesktop-sound-streams", rt && *rt ? rt : "/tmp");
+}
+
+static bool pid_is_player(pid_t pid)
+{
+    char path[64], buf[256];
+    snprintf(path, sizeof(path), "/proc/%d/cmdline", (int)pid);
+    int fd = open(path, O_RDONLY);
+    if (fd < 0)
+        return false;
+    ssize_t n = read(fd, buf, sizeof(buf) - 1);
+    close(fd);
+    if (n <= 0)
+        return false;
+    buf[n] = '\0';
+    /* argv[0] normally; scan every token so a wrapper script named
+     * paplay (interpreter first) still counts as ours. */
+    for (char *tok = buf; tok < buf + n; tok += strlen(tok) + 1) {
+        const char *base = strrchr(tok, '/');
+        base = base ? base + 1 : tok;
+        if (strcmp(base, "paplay") == 0 || strcmp(base, "pw-play") == 0)
+            return true;
+    }
+    return false;
+}
+
+/* Registers `pid` as the newest stream, stopping the oldest ones so at
+ * most MAX_STREAMS remain. Best effort: any registry failure just lets
+ * the sound play uncapped, as before. */
+static void registry_add(pid_t pid)
+{
+    char path[PATHBUF];
+    registry_path(path, sizeof(path));
+    int fd = open(path, O_RDWR | O_CREAT, 0600);
+    if (fd < 0)
+        return;
+    if (flock(fd, LOCK_EX) != 0) {
+        close(fd);
+        return;
+    }
+    char buf[1024];
+    ssize_t n = read(fd, buf, sizeof(buf) - 1);
+    if (n < 0)
+        n = 0;
+    buf[n] = '\0';
+
+    pid_t alive[64];
+    int nalive = 0;
+    char *save = NULL;
+    for (char *tok = strtok_r(buf, " \n", &save); tok && nalive < 64; tok = strtok_r(NULL, " \n", &save)) {
+        pid_t p = (pid_t)atoi(tok);
+        if (p > 0 && p != pid && pid_is_player(p))
+            alive[nalive++] = p;
+    }
+    while (nalive >= MAX_STREAMS) {
+        kill(alive[0], SIGTERM);
+        memmove(alive, alive + 1, (size_t)(nalive - 1) * sizeof(pid_t));
+        nalive--;
+    }
+    alive[nalive++] = pid;
+
+    if (ftruncate(fd, 0) == 0 && lseek(fd, 0, SEEK_SET) == 0) {
+        char out[1024];
+        size_t o = 0;
+        for (int i = 0; i < nalive; i++)
+            o += (size_t)snprintf(out + o, sizeof(out) - o, "%d\n", (int)alive[i]);
+        ssize_t w = write(fd, out, o);
+        (void)w;
+    }
+    flock(fd, LOCK_UN);
+    close(fd);
+}
+
 static void spawn_player(const char *file, int volume)
 {
     char vol[32];
@@ -336,14 +430,35 @@ static void spawn_player(const char *file, int volume)
     else
         snprintf(vol, sizeof(vol), "--volume=%d", volume * 65536 / 100);
 
+    /* The intermediate child reports the player's pid over a pipe
+     * before exiting, so the caller can register it for the stream cap
+     * while the player itself stays double-forked and reparented --
+     * still no zombie and no SIGCHLD for the caller to handle. */
+    int pipefd[2];
+    if (pipe(pipefd) != 0)
+        pipefd[0] = pipefd[1] = -1;
     pid_t pid = fork();
-    if (pid < 0)
+    if (pid < 0) {
+        if (pipefd[0] >= 0) {
+            close(pipefd[0]);
+            close(pipefd[1]);
+        }
         return;
+    }
     if (pid == 0) {
-        /* Double fork: the grandchild is reparented to init, so the
-         * caller never has a zombie to reap or a SIGCHLD to handle. */
-        if (fork() != 0)
+        if (pipefd[0] >= 0)
+            close(pipefd[0]);
+        pid_t player = fork();
+        if (player != 0) {
+            if (pipefd[1] >= 0) {
+                ssize_t w = write(pipefd[1], &player, sizeof(player));
+                (void)w;
+                close(pipefd[1]);
+            }
             _exit(0);
+        }
+        if (pipefd[1] >= 0)
+            close(pipefd[1]);
         setsid();
         int nul = open("/dev/null", O_RDWR);
         if (nul >= 0) {
@@ -356,7 +471,18 @@ static void spawn_player(const char *file, int volume)
         execlp(S.player, S.player, vol, file, (char *)NULL);
         _exit(127);
     }
+    if (pipefd[1] >= 0)
+        close(pipefd[1]);
+    pid_t player = -1;
+    if (pipefd[0] >= 0) {
+        ssize_t n = read(pipefd[0], &player, sizeof(player));
+        if (n != (ssize_t)sizeof(player))
+            player = -1;
+        close(pipefd[0]);
+    }
     waitpid(pid, NULL, 0);
+    if (player > 0)
+        registry_add(player);
 }
 
 void xis_sound_play(const char *event)

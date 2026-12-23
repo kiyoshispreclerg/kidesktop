@@ -48,7 +48,10 @@
  * Fire-and-forget: the file goes to pw-play (or paplay) in a double-forked
  * child, no shell, so the caller's loop never waits on audio. No player,
  * no file, or sounds off: a silent no-op. The same event repeating within
- * 100 ms plays once. */
+ * 100 ms plays once. At most 3 theme sounds play at once across every
+ * KiDesktop program (a pid registry in $XDG_RUNTIME_DIR, since each
+ * program forks its own player): starting a fourth stops the oldest, so
+ * a burst of events cannot pile up streams over other programs' audio. */
 #ifndef XIS_SOUND_H
 #define XIS_SOUND_H
 
