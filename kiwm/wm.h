@@ -39,13 +39,14 @@
 #define MAX_WINDOW_GAP 64
 
 /* How far (pixels, either axis) the pointer must travel from where a
- * move-drag started before a maximized or half-tiled window actually
+ * drag started before a maximized or half-tiled window actually
  * leaves that state and starts following the cursor -- see events.c's
  * handle_motion() and KiWM::drag_detile_pending. Clicking a maximized
  * window's titlebar (or mod-dragging it) shouldn't restore it on contact:
- * the click is usually aimed at a button, or at nothing. The titlebar's
- * own height is the threshold simply because it's the one "how big is a
- * deliberate drag" number kiwm already has. */
+ * the click is usually aimed at a button, or at nothing. A resize of a
+ * maximized window waits for the same travel before it starts. The
+ * titlebar's own height is the threshold simply because it's the one
+ * "how big is a deliberate drag" number kiwm already has. */
 #define DRAG_DETILE_THRESHOLD TITLEBAR_H
 
 /* Upper bound used only to size fixed stack arrays (e.g. _NET_WORKAREA);
@@ -1531,14 +1532,16 @@ typedef struct {
     bool drag_preserve_max_horz;
     bool drag_preserve_max_vert;
 
-    /* A DRAG_MOVE started on a maximized/half-tiled window, and that state
+    /* A drag started on a maximized/half-tiled window, and that state
      * hasn't been given up yet: the window stays where it is until the
      * pointer has travelled DRAG_DETILE_THRESHOLD from the press point,
      * at which point handle_motion() detiles it under the cursor and
      * re-anchors the drag there. Clicking a maximized window's titlebar
      * (to press a button, or just to focus it) or mod-dragging it by a few
      * pixels used to restore it immediately, which made every such click a
-     * gamble. */
+     * gamble. A resize of a maximized window is pending the same way,
+     * including a free-axis one that keeps the maximized axis (which then
+     * has nothing to detile, only the re-anchor). */
     bool drag_detile_pending;
 
     /* This DRAG_MOVE is a fullscreen window being carried to another

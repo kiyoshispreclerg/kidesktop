@@ -442,7 +442,16 @@ static void begin_drag_at(Client *c, DragMode mode, int root_x, int root_y,
     wm.drag_preserve_snap = preserve_snap || wm.drag_fullscreen_move ||
                             wm.drag_preserve_max_horz || wm.drag_preserve_max_vert;
     wm.drag_detile_pending = false;
-    if (!wm.drag_preserve_snap) {
+    if (mode == DRAG_RESIZE && (c->max_horz || c->max_vert)) {
+        /* A resize of a maximized window waits for the same travel a
+         * move does (DRAG_DETILE_THRESHOLD) before it starts: nudging
+         * the grip, or mod-dragging a few pixels, must not detile or
+         * resize anything. That includes a free-axis resize that keeps
+         * the maximized axis -- it is still a resize of a maximized
+         * window. handle_motion() detiles (or not, when preserving an
+         * axis) and re-anchors once the pointer has gone far enough. */
+        wm.drag_detile_pending = true;
+    } else if (!wm.drag_preserve_snap) {
         if (mode == DRAG_MOVE && (c->max_horz || c->max_vert || c->snap_side != SNAP_NONE))
             wm.drag_detile_pending = true;
         else
@@ -476,7 +485,13 @@ static void begin_drag_at(Client *c, DragMode mode, int root_x, int root_y,
             cursor = wm.resize_bottom ? wm.cursor_resize_se : wm.cursor_resize_ne;
         else
             cursor = wm.resize_bottom ? wm.cursor_resize_sw : wm.cursor_resize_nw;
-        if (wm.link_resize_neighbors)
+        /* A detiling resize still waiting on DRAG_DETILE_THRESHOLD has
+         * no final geometry to detect neighbors against yet -- that
+         * happens in handle_motion() once it detiles. A free-axis
+         * resize keeps its geometry, so detecting now is fine. */
+        if (wm.link_resize_neighbors &&
+            !(wm.drag_detile_pending && !wm.drag_preserve_max_horz &&
+              !wm.drag_preserve_max_vert))
             detect_resize_neighbors(c);
         else {
             wm.resize_neighbors_x_count = 0;
@@ -1439,19 +1454,24 @@ static void handle_motion(xcb_motion_notify_event_t *ev)
         return;
     }
 
-    /* A move-drag on a maximized/tiled window hasn't detiled it yet: the
+    /* A drag on a maximized/tiled window hasn't detiled it yet: the
      * window stays exactly where it is until the pointer has travelled far
      * enough to mean it (see KiWM::drag_detile_pending), so clicking a
      * maximized titlebar -- or nudging it a couple of pixels while
      * mod-dragging -- doesn't restore the window out from under the click.
-     * Once it does, the window is detiled under the cursor and the drag
-     * re-anchors there, as if it had started at this point. */
+     * A resize of a maximized window waits for the same travel before it
+     * starts. Once it does, the window is detiled under the cursor --
+     * unless this is a free-axis resize keeping the maximized axis, which
+     * has nothing to detile -- and the drag re-anchors there, as if it
+     * had started at this point, so the threshold travel itself doesn't
+     * count towards the move or the new size. */
     if (wm.drag_detile_pending) {
         if ((dx < 0 ? -dx : dx) < DRAG_DETILE_THRESHOLD &&
             (dy < 0 ? -dy : dy) < DRAG_DETILE_THRESHOLD)
             return;
 
-        detile_for_drag(c, ev->root_x, ev->root_y);
+        if (!wm.drag_preserve_max_horz && !wm.drag_preserve_max_vert)
+            detile_for_drag(c, ev->root_x, ev->root_y);
         wm.drag_detile_pending = false;
         wm.drag_start_root_x = ev->root_x;
         wm.drag_start_root_y = ev->root_y;
@@ -1459,6 +1479,9 @@ static void handle_motion(xcb_motion_notify_event_t *ev)
         wm.drag_start_y = c->y;
         wm.drag_start_w = c->width;
         wm.drag_start_h = c->height;
+        if (wm.drag_mode == DRAG_RESIZE && wm.link_resize_neighbors &&
+            !wm.drag_preserve_max_horz && !wm.drag_preserve_max_vert)
+            detect_resize_neighbors(c);
         xcb_flush(wm.conn);
         return;
     }

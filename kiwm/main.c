@@ -41,7 +41,7 @@
 
 #define _POSIX_C_SOURCE 200809L
 
-#define KIWM_VERSION "0.7.4"
+#define KIWM_VERSION "0.7.5"
 
 #include "../shared/xis_i18n.h"
 

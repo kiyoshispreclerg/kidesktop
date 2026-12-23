@@ -92,8 +92,9 @@ covering the 0.5.x line; 0.6.x is meant to be the first release candidate. What 
   every click on a maximized titlebar a gamble -- the click is usually aimed at a button, or at
   nothing. Now the window stays put until the pointer has actually travelled a titlebar's height
   from where it was pressed, and only then detiles, under the cursor, with the drag re-anchored
-  there as if it had started at that point. A *resize* still detiles immediately: it's unambiguous
-  about wanting a different size. The one exception is a resize that only changes the free axis of a
+  there as if it had started at that point. A *resize* of a maximized window waits for the same
+  travel before it starts, so nudging a grip doesn't detile or resize anything either. The one
+  exception to detiling is a resize that only changes the free axis of a
   single-axis-maximized window -- dragging the side grip of a vertically-maximized window, or
   modifier-resizing it from the middle band of its height -- which keeps the maximized axis and its
   size exactly as they were (and vice versa); a corner resize still detiles both axes.
