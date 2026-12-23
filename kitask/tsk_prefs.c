@@ -14,6 +14,7 @@ typedef struct {
     /* graphs page */
     GtkListStore *gstore;
     GtkWidget *gview, *g_editor, *g_min, *g_max, *g_auto, *g_color, *g_unit_min, *g_unit_max, *add_menu;
+    TskGraph *select_graph;     /* graph to select when the window opens, if any */
     gboolean loading;
     /* columns page */
     GtkListStore *cstore;
@@ -391,7 +392,11 @@ static GtkWidget *graphs_page(Prefs *p)
     g_signal_connect(p->g_color, "color-set", G_CALLBACK(on_graph_edit), p);
     g_signal_connect(gtk_tree_view_get_selection(GTK_TREE_VIEW(p->gview)), "changed",
                      G_CALLBACK(on_graph_selected), p);
-    fill_graphs(p, p->app->cfg.graphs->len ? p->app->cfg.graphs->pdata[0] : NULL);
+    TskGraph *select = p->select_graph;
+    guint found;
+    if (!select || !g_ptr_array_find(p->app->cfg.graphs, select, &found))
+        select = p->app->cfg.graphs->len ? p->app->cfg.graphs->pdata[0] : NULL;
+    fill_graphs(p, select);
     on_graph_selected(NULL, p);
     return box;
 }
@@ -534,15 +539,39 @@ static void on_destroy(GtkWidget *w, Prefs *p)
     prefs = NULL;
 }
 
-void tsk_prefs_show(TskApp *app, int page)
+/* Select `g` in the graphs list and scroll it into view; the editor
+ * below follows through the selection's "changed" signal. */
+static void select_graph(Prefs *p, TskGraph *g)
+{
+    if (!g)
+        return;
+    fill_graphs(p, g);
+    GtkTreeIter it;
+    if (!gtk_tree_model_get_iter_first(GTK_TREE_MODEL(p->gstore), &it))
+        return;
+    do {
+        TskGraph *row = NULL;
+        gtk_tree_model_get(GTK_TREE_MODEL(p->gstore), &it, G_COL_GRAPH, &row, -1);
+        if (row == g) {
+            GtkTreePath *path = gtk_tree_model_get_path(GTK_TREE_MODEL(p->gstore), &it);
+            gtk_tree_view_scroll_to_cell(GTK_TREE_VIEW(p->gview), path, NULL, FALSE, 0, 0);
+            gtk_tree_path_free(path);
+            return;
+        }
+    } while (gtk_tree_model_iter_next(GTK_TREE_MODEL(p->gstore), &it));
+}
+
+static void prefs_show(TskApp *app, int page, TskGraph *select)
 {
     if (prefs) {
         gtk_notebook_set_current_page(GTK_NOTEBOOK(prefs->nb), page);
+        select_graph(prefs, select);
         gtk_window_present(GTK_WINDOW(prefs->win));
         return;
     }
     Prefs *p = prefs = g_new0(Prefs, 1);
     p->app = app;
+    p->select_graph = select;
     p->win = gtk_dialog_new_with_buttons(_("kitask Settings"), GTK_WINDOW(app->win), GTK_DIALOG_DESTROY_WITH_PARENT,
                                          GTK_STOCK_CLOSE, GTK_RESPONSE_CLOSE, NULL);
     gtk_window_set_default_size(GTK_WINDOW(p->win), 520, 480);
@@ -556,4 +585,16 @@ void tsk_prefs_show(TskApp *app, int page)
     g_signal_connect(p->win, "destroy", G_CALLBACK(on_destroy), p);
     gtk_widget_show_all(p->win);
     gtk_notebook_set_current_page(GTK_NOTEBOOK(p->nb), page);
+    if (select)
+        select_graph(p, select);    /* already selected; this scrolls it into view */
+}
+
+void tsk_prefs_show(TskApp *app, int page)
+{
+    prefs_show(app, page, NULL);
+}
+
+void tsk_prefs_show_graph(TskApp *app, TskGraph *g)
+{
+    prefs_show(app, 1, g);
 }

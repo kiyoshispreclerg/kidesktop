@@ -5,7 +5,7 @@
 #include <gtk/gtk.h>
 #include <sys/types.h>
 
-#define KITASK_VERSION "0.1.8"
+#define KITASK_VERSION "0.1.9"
 
 /* ---- what a refresh has to read (tsk_proc.c) -------------------------------
  * The cheap /proc files are always read; each flag below costs extra work per
@@ -224,6 +224,8 @@ void tsk_details(TskApp *app, pid_t pid);
 /* ---- settings dialog (tsk_prefs.c) -------------------------------------------- */
 
 void tsk_prefs_show(TskApp *app, int page);
+/* Settings on the Graphs page, with `g` selected in the list (NULL: as-is) */
+void tsk_prefs_show_graph(TskApp *app, TskGraph *g);
 
 /* ---- usage pie chart (tsk_pie.c) ---------------------------------------------- */
 

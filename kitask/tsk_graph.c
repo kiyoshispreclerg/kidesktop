@@ -348,8 +348,8 @@ static void update_tooltip(TskGraph *g)
 
 static void on_configure(GtkMenuItem *mi, TskApp *app)
 {
-    (void)mi;
-    tsk_prefs_show(app, 1);
+    /* the graph that was right-clicked, selected in the settings list */
+    tsk_prefs_show_graph(app, g_object_get_data(G_OBJECT(mi), "graph"));
 }
 
 static void on_remove(GtkMenuItem *mi, TskApp *app)
@@ -371,10 +371,15 @@ static void on_hide(GtkMenuItem *mi, TskApp *app)
 static gboolean on_button(GtkWidget *w, GdkEventButton *ev, TskGraph *g)
 {
     (void)w;
+    if (g && ev->type == GDK_2BUTTON_PRESS && ev->button == 1) {
+        tsk_prefs_show_graph(g_app, g);
+        return TRUE;
+    }
     if (ev->type != GDK_BUTTON_PRESS || ev->button != 3)
         return FALSE;
     GtkWidget *menu = gtk_menu_new();
     GtkWidget *mi = gtk_menu_item_new_with_mnemonic(_("_Configure Graphs..."));
+    g_object_set_data(G_OBJECT(mi), "graph", g);
     g_signal_connect(mi, "activate", G_CALLBACK(on_configure), g_app);
     gtk_menu_shell_append(GTK_MENU_SHELL(menu), mi);
     if (g) {

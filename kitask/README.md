@@ -71,6 +71,9 @@ maximum (or automatic) and color:
 - network receive/send (all interfaces but loopback), disk read/write (whole
   physical disks)
 
+Double-clicking a graph, or *Configure Graphs* in its right-click menu,
+opens *Settings > Graphs* with that graph selected.
+
 ## Usage pie chart
 
 Double-click the CPU or RAM figure in the status line (or *View > CPU/RAM
