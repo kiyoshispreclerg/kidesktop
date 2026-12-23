@@ -5,10 +5,22 @@
  * divide > plus/minus precedence -- offers one result showing the
  * value. Clicking (or Enter) copies it to the clipboard rather than
  * launching anything.
+ *
+ * Numbers follow the user's locale: its decimal separator is the
+ * decimal point and its thousands separator is ignored inside a number
+ * (pt_BR: "1.234,56" is 1234.56; en_US: "1,234.56" is). The separators
+ * come from the system locale data via newlocale()/nl_langinfo_l() --
+ * a private locale object, never the process LC_NUMERIC, which the
+ * rest of KiDesktop deliberately pins to "C" for config files (and
+ * gtk_init() resets from the environment, which is how both '.' and
+ * ',' used to fail here). The result is shown (and copied) with the
+ * locale's decimal separator and no thousands grouping.
  */
 #include "../xisserve.h"
 
 #include <ctype.h>
+#include <langinfo.h>
+#include <locale.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -26,6 +38,84 @@ static void calc_skip_ws(CalcCursor *c)
 }
 
 static double calc_expr(CalcCursor *c);
+
+/* The user's numeric locale, opened once -- see the file header for why
+ * this is a private locale object instead of the process LC_NUMERIC.
+ * Falls back to the C conventions ('.' decimal, no thousands separator)
+ * when the locale is not generated on this machine. */
+static char calc_dec_sep[8] = ".";
+static char calc_thou_sep[8] = "";
+
+static void calc_locale_init(void)
+{
+    static int done;
+    if (done) return;
+    done = 1;
+    locale_t loc = newlocale(LC_NUMERIC_MASK, "", (locale_t)0);
+    if (!loc) return;
+    const char *dec = nl_langinfo_l(RADIXCHAR, loc);
+    const char *thou = nl_langinfo_l(THOUSEP, loc);
+    if (dec && dec[0]) snprintf(calc_dec_sep, sizeof(calc_dec_sep), "%s", dec);
+    if (thou && thou[0] && strcmp(thou, calc_dec_sep) != 0) {
+        snprintf(calc_thou_sep, sizeof(calc_thou_sep), "%s", thou);
+    }
+    freelocale(loc);
+}
+
+/* 1 if `p` starts with separator `sep` (never empty here), with its
+ * byte length in *len. Separators are strings, not chars: some locales
+ * group thousands with a (narrow) no-break space. */
+static int calc_sep_at(const char *p, const char *sep, size_t *len)
+{
+    *len = strlen(sep);
+    return *len > 0 && strncmp(p, sep, *len) == 0;
+}
+
+/* One number at the cursor: digits with optional thousands separators
+ * between them, then optionally the decimal separator and fraction
+ * digits. Either side of the decimal separator may be empty, not both.
+ * Grouping is not validated ("1.2.3" in pt_BR reads as 123) -- this is
+ * a search-box calculator, not a bank form. */
+static double calc_number(CalcCursor *c)
+{
+    double v = 0;
+    int int_digits = 0;
+    for (;;) {
+        if (isdigit((unsigned char)*c->p)) {
+            v = v * 10 + (*c->p - '0');
+            int_digits++;
+            c->p++;
+            continue;
+        }
+        size_t len;
+        if (int_digits > 0 && calc_sep_at(c->p, calc_thou_sep, &len) &&
+            isdigit((unsigned char)c->p[len])) {
+            c->p += len; /* thousands separator between digits: skip */
+            continue;
+        }
+        break;
+    }
+    int frac_digits = 0;
+    size_t len;
+    if (calc_sep_at(c->p, calc_dec_sep, &len)) {
+        const char *frac = c->p + len;
+        if (int_digits > 0 || isdigit((unsigned char)*frac)) {
+            c->p = frac;
+            double scale = 0.1;
+            while (isdigit((unsigned char)*c->p)) {
+                v += (*c->p - '0') * scale;
+                scale /= 10;
+                frac_digits++;
+                c->p++;
+            }
+        }
+    }
+    if (int_digits == 0 && frac_digits == 0) {
+        c->ok = FALSE;
+        return 0;
+    }
+    return v;
+}
 
 static double calc_primary(CalcCursor *c)
 {
@@ -52,11 +142,7 @@ static double calc_primary(CalcCursor *c)
         if (v < 0) { c->ok = FALSE; return 0; }
         return sqrt(v);
     }
-    char *end = NULL;
-    double v = strtod(c->p, &end);
-    if (end == c->p) { c->ok = FALSE; return 0; }
-    c->p = end;
-    return v;
+    return calc_number(c);
 }
 
 /* Right-associative, above * / in precedence -- 2^3^2 == 2^(3^2). */
@@ -113,7 +199,7 @@ static gboolean looks_like_math(const char *query)
     gboolean has_digit = FALSE;
     for (const char *p = query; *p; p++) {
         if (isdigit((unsigned char)*p)) { has_digit = TRUE; continue; }
-        if (strchr(".+-*/^() \t", *p)) continue;
+        if (strchr(".,+-*/^() \t", *p)) continue;
         if (strchr("sqrtSQRT", *p)) continue;
         return FALSE;
     }
@@ -137,6 +223,7 @@ static void calc_copy_activate(ResultEntry *self)
 void plugin_calculator_search(const char *query, GPtrArray *results)
 {
     if (!looks_like_math(query)) return;
+    calc_locale_init();
 
     CalcCursor c = { query, TRUE };
     double result = calc_expr(&c);
@@ -147,7 +234,18 @@ void plugin_calculator_search(const char *query, GPtrArray *results)
     if (result == (long long)result && fabs(result) < 1e15) {
         snprintf(formatted, sizeof(formatted), "%lld", (long long)result);
     } else {
-        snprintf(formatted, sizeof(formatted), "%.10g", result);
+        /* %.10g prints whichever decimal separator the process
+         * LC_NUMERIC currently has -- normalize it to the user's. */
+        char raw[64];
+        snprintf(raw, sizeof(raw), "%.10g", result);
+        char *sep = strpbrk(raw, ".,");
+        if (sep && strcmp(calc_dec_sep, ".") != 0 && *sep == '.') {
+            snprintf(formatted, sizeof(formatted), "%.*s%s%s", (int)(sep - raw), raw, calc_dec_sep, sep + 1);
+        } else if (sep && strcmp(calc_dec_sep, ".") == 0 && *sep == ',') {
+            snprintf(formatted, sizeof(formatted), "%.*s.%s", (int)(sep - raw), raw, sep + 1);
+        } else {
+            snprintf(formatted, sizeof(formatted), "%s", raw);
+        }
     }
 
     ResultEntry *e = g_new0(ResultEntry, 1);
