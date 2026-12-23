@@ -154,6 +154,9 @@ static uint64_t g_last_refresh_ms = 0;
 static uint64_t g_last_thumb_paint_ms = 0;
 static int g_shown = 0;
 static int g_closable = 0;
+/* Button under the pointer, for hover feedback: -1 none, 0 close,
+ * 1..3 mpris prev/play/next, 4 audio, 10+i grouped item i's close. */
+static int g_hover_btn = -1;
 static void *g_ctx = NULL;
 /* Set when the show delay elapsed with the pointer off g_widget's sub-item
  * (tooltip_tick()'s live re-check failed), cleared by the next motion
@@ -283,6 +286,7 @@ void tooltip_close(void)
     g_closable = 0;
     g_ctx = NULL;
     g_delay_parked = 0;
+    g_hover_btn = -1;
     g_has_mpris = 0;
     g_mpris_busname[0] = 0;
     g_mpris_playing = 0;
@@ -301,6 +305,7 @@ void tooltip_close(void)
  * DBus traffic happens here. */
 static void query_mpris(PanelWidget *w, int local_x)
 {
+    g_hover_btn = -1;
     g_has_mpris = 0;
     g_mpris_busname[0] = 0;
     g_mpris_playing = 0;
@@ -470,6 +475,24 @@ static int measure_lines(cairo_t *cr, double font_size, char lines[TOOLTIP_MAX_L
 /* Draws every laid-out cell from show_popup_group_layout() -- thumbnail
  * or plain title, plus a per-item close icon -- and the trailing "+N
  * mais" note if the grid had to cap how many members fit on screen. */
+/* Hover wash behind a tooltip button -- same fg translucent rect the
+ * tasklist buttons use (widget_paint_hover_cell), honouring the
+ * panel's configured hover color when it has one. */
+static void draw_btn_hover(cairo_t *cr, double x, double y, double w, double h)
+{
+    Panel *p = g_panel;
+    if (p->has_h_color) {
+        cairo_set_source_rgba(cr, p->h_r, p->h_g, p->h_b, p->h_a);
+    } else {
+        cairo_set_source_rgba(cr, p->fg_r, p->fg_g, p->fg_b, 0.12);
+    }
+    cairo_save(cr);
+    cairo_translate(cr, x, y);
+    panel_trace_rounded_rect(cr, (int)w, (int)h, 4);
+    cairo_fill(cr);
+    cairo_restore(cr);
+}
+
 static void paint_popup_group(cairo_t *cr)
 {
     Panel *p = g_panel;
@@ -500,6 +523,9 @@ static void paint_popup_group(cairo_t *cr)
 
         double cx = g_popup->group_close_x[i], cy = g_popup->group_close_y[i];
         double s = TOOLTIP_CLOSE_ICON;
+        if (g_hover_btn == 10 + i) {
+            draw_btn_hover(cr, cx - 2, cy - 2, s + 4, s + 4);
+        }
         cairo_set_source_rgba(cr, p->fg_r, p->fg_g, p->fg_b, 0.85);
         cairo_set_line_width(cr, 1.4);
         cairo_move_to(cr, cx + 3, cy + 3);
@@ -766,6 +792,9 @@ static void draw_popup(cairo_t *cr)
     if (g_closable) {
         double cx = g_popup->close_x, cy = g_popup->close_y;
         double s = TOOLTIP_CLOSE_ICON;
+        if (g_hover_btn == 0) {
+            draw_btn_hover(cr, cx - 2, cy - 2, s + 4, s + 4);
+        }
         cairo_set_source_rgba(cr, p->fg_r, p->fg_g, p->fg_b, 0.85);
         cairo_set_line_width(cr, 1.4);
         cairo_move_to(cr, cx + 3, cy + 3);
@@ -779,6 +808,11 @@ static void draw_popup(cairo_t *cr)
     if (g_has_mpris) {
         double s = g_popup->mpris_btn_size;
         double by = g_popup->mpris_btn_y;
+        for (int i = 0; i < 3; i++) {
+            if (g_hover_btn == 1 + i) {
+                draw_btn_hover(cr, g_popup->mpris_btn_x[i], by, s, s);
+            }
+        }
         cairo_set_source_rgba(cr, p->fg_r, p->fg_g, p->fg_b, 0.85);
 
         /* previous: two left-pointing triangles */
@@ -829,6 +863,9 @@ static void draw_popup(cairo_t *cr)
         double s = g_popup->mpris_btn_size;
         double bx = g_popup->audio_btn_x, by = g_popup->mpris_btn_y;
         double cy = by + s / 2.0;
+        if (g_hover_btn == 4) {
+            draw_btn_hover(cr, bx, by, s, s);
+        }
         cairo_set_source_rgba(cr, p->fg_r, p->fg_g, p->fg_b, 0.85);
         cairo_move_to(cr, bx + s * 0.12, by + s * 0.38);
         cairo_line_to(cr, bx + s * 0.30, by + s * 0.38);
@@ -925,12 +962,11 @@ static void show_popup_single_layout(TooltipPopup *pop)
         }
         pop->mpris_btn_y = body_h;
         body_h += MPRIS_ROW_H;
-        int row_x0 = (pop->width - row_w) / 2;
-        for (int i = 0; i < 3; i++) {
-            pop->mpris_btn_x[i] = row_x0 + i * (MPRIS_BTN_SIZE + MPRIS_BTN_GAP);
-        }
-        pop->audio_btn_x = row_x0 + (n_btn - 1) * (MPRIS_BTN_SIZE + MPRIS_BTN_GAP);
         pop->mpris_btn_size = MPRIS_BTN_SIZE;
+        /* Button x positions are set below, once the thumbnail has had
+         * its say on the final width -- centering the row on the
+         * pre-thumbnail width left it pulled toward the title's side
+         * whenever the preview was wider than the title. */
     }
 
     if (g_has_thumb) {
@@ -945,6 +981,13 @@ static void show_popup_single_layout(TooltipPopup *pop)
     pop->height = pop->content_y0 + body_h;
     if (g_has_mpris || g_has_audio) {
         pop->mpris_btn_y += pop->content_y0;
+        int n_btn = (g_has_mpris ? 3 : 0) + (g_has_audio ? 1 : 0);
+        int row_w = n_btn * MPRIS_BTN_SIZE + (n_btn - 1) * MPRIS_BTN_GAP;
+        int row_x0 = (pop->width - row_w) / 2;
+        for (int i = 0; i < 3; i++) {
+            pop->mpris_btn_x[i] = row_x0 + i * (MPRIS_BTN_SIZE + MPRIS_BTN_GAP);
+        }
+        pop->audio_btn_x = row_x0 + (n_btn - 1) * (MPRIS_BTN_SIZE + MPRIS_BTN_GAP);
     }
 
     if (pop->width < 1) {
@@ -953,7 +996,11 @@ static void show_popup_single_layout(TooltipPopup *pop)
     if (pop->height < 1) {
         pop->height = 1;
     }
-    pop->close_x = pop->width - TOOLTIP_CLOSE_ICON - 6;
+    /* Right edge aligned with the preview (mirroring the title's left
+     * alignment with it), or with the content padding when there is
+     * no preview. */
+    pop->close_x = g_has_thumb ? (pop->width - g_thumb_w) / 2 + g_thumb_w - TOOLTIP_CLOSE_ICON
+                               : pop->width - pad_x() - TOOLTIP_CLOSE_ICON;
     pop->close_y = pop->content_y0 + close_y_in_body;
     pop->close_w = TOOLTIP_CLOSE_ICON;
     pop->close_h = TOOLTIP_CLOSE_ICON;
@@ -1683,6 +1730,44 @@ static Window thumb_at(int x, int y)
     return None;
 }
 
+/* Which tooltip button (g_hover_btn encoding) is at popup-local
+ * (x, y), -1 for none. Same rects handle_popup_click() acts on, with
+ * the close icons' hover wash extending 2px past the glyph. */
+static int btn_at(int x, int y)
+{
+    if (!g_popup) {
+        return -1;
+    }
+    if (g_has_group) {
+        for (int i = 0; i < g_popup->group_shown_n; i++) {
+            int cx = g_popup->group_close_x[i], cy = g_popup->group_close_y[i];
+            if (x >= cx - 2 && x < cx + TOOLTIP_CLOSE_ICON + 2 &&
+                y >= cy - 2 && y < cy + TOOLTIP_CLOSE_ICON + 2) {
+                return 10 + i;
+            }
+        }
+        return -1;
+    }
+    if (g_closable && x >= g_popup->close_x - 2 && x < g_popup->close_x + TOOLTIP_CLOSE_ICON + 2 &&
+        y >= g_popup->close_y - 2 && y < g_popup->close_y + TOOLTIP_CLOSE_ICON + 2) {
+        return 0;
+    }
+    int s = g_popup->mpris_btn_size, by = g_popup->mpris_btn_y;
+    if (g_has_mpris) {
+        for (int i = 0; i < 3; i++) {
+            int bx = g_popup->mpris_btn_x[i];
+            if (x >= bx && x < bx + s && y >= by && y < by + s) {
+                return 1 + i;
+            }
+        }
+    }
+    if (g_has_audio && x >= g_popup->audio_btn_x && x < g_popup->audio_btn_x + s &&
+        y >= by && y < by + s) {
+        return 4;
+    }
+    return -1;
+}
+
 int tooltip_handle_event(const XEvent *ev)
 {
     if (!g_popup) {
@@ -1721,10 +1806,19 @@ int tooltip_handle_event(const XEvent *ev)
         g_suppress_popup_enter = 0;
         g_close_deadline_ms = 0;
         peek_set(thumb_at(ev->xmotion.x, ev->xmotion.y));
+        int hover = btn_at(ev->xmotion.x, ev->xmotion.y);
+        if (hover != g_hover_btn) {
+            g_hover_btn = hover;
+            paint_popup();
+        }
         return 1;
     }
     if (ev->type == LeaveNotify && ev->xcrossing.window == g_popup->win) {
         peek_set(None);
+        if (g_hover_btn != -1) {
+            g_hover_btn = -1;
+            paint_popup();
+        }
         g_suppress_popup_enter = 0;
         g_close_deadline_ms = now_ms() + close_delay_ms();
         return 1;
