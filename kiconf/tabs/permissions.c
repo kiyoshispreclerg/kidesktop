@@ -852,9 +852,20 @@ GtkWidget *build_permissions_tab(void)
     GtkWidget *outer = gtk_vbox_new(FALSE, 4);
     gtk_container_set_border_width(GTK_CONTAINER(outer), 8);
 
+    /* Upper half: namespace type management (the namespace-types.conf
+     * editor) lives here; the xisguard controls that used to sit here
+     * moved into the first page of the notebook below. */
+    GtkWidget *ns_placeholder = gtk_label_new(_("Gerenciamento de tipos de namespace (em breve)."));
+    gtk_box_pack_start(GTK_BOX(outer), frame_with(_("Tipos de namespace"), ns_placeholder),
+                       FALSE, FALSE, 0);
+
+    /* First notebook page: what used to be the upper half -- execution
+     * mode, warnings and their Aplicar button. */
+    GtkWidget *status_page = gtk_vbox_new(FALSE, 4);
+    gtk_container_set_border_width(GTK_CONTAINER(status_page), 4);
     if (!g_xg_baseline.online) {
         g_xg_status_label = warning_row(_("xisguard inacessivel (daemon parado, ou socket de controle ainda nao existe)."));
-        gtk_box_pack_start(GTK_BOX(outer), g_xg_status_label, FALSE, FALSE, 0);
+        gtk_box_pack_start(GTK_BOX(status_page), g_xg_status_label, FALSE, FALSE, 0);
     }
 
     GtkWidget *status_table = gtk_table_new(6, 2, FALSE);
@@ -906,16 +917,18 @@ GtkWidget *build_permissions_tab(void)
     GtkWidget *modes_row = gtk_hbox_new(FALSE, 6);
     gtk_box_pack_start(GTK_BOX(modes_row), frame_with(_("Modo de execucao"), status_table), FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(modes_row), frame_with(_("Avisos"), notify_table), TRUE, TRUE, 0);
-    gtk_box_pack_start(GTK_BOX(outer), modes_row, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(status_page), modes_row, FALSE, FALSE, 0);
 
     GtkWidget *status_apply_btn = gtk_button_new_with_label(_("Aplicar"));
     g_signal_connect(status_apply_btn, "clicked", G_CALLBACK(apply_xg_status_cb), modes_row);
     gtk_widget_set_sensitive(status_apply_btn, g_xg_baseline.online);
     GtkWidget *status_btnbox = gtk_hbox_new(FALSE, 0);
     gtk_box_pack_end(GTK_BOX(status_btnbox), status_apply_btn, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(outer), status_btnbox, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(status_page), status_btnbox, FALSE, FALSE, 0);
 
     GtkWidget *rules_notebook = gtk_notebook_new();
+    gtk_notebook_append_page(GTK_NOTEBOOK(rules_notebook), status_page,
+                             gtk_label_new(_("Modo de execucao")));
 
     /* ---- "Regras de usuario" page: perms.conf, via LIST_RULES/ADD_RULE/
      * REMOVE_RULE -- everything the tab already did before the system
