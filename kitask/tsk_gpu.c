@@ -30,6 +30,12 @@ typedef struct { unsigned gpu, memory; } NvUtil;
 typedef int (*NvUtilRates)(void *, NvUtil *);
 typedef struct { unsigned long long total, free, used; } NvMem;
 typedef int (*NvMemInfo)(void *, NvMem *);
+/* The v2 struct separates the memory the driver/firmware reserves for
+ * itself; the v1 "used" folds that reservation in (hundreds of MiB on
+ * GSP GPUs), so an idle card looks busy. nvidia-smi reports the v2 used. */
+typedef struct { unsigned version; unsigned long long total, reserved, free, used; } NvMem2;
+typedef int (*NvMemInfo2)(void *, NvMem2 *);
+#define NVML_MEMORY_V2 (sizeof(NvMem2) | (2u << 24))
 typedef struct { unsigned pid; unsigned long long ts; unsigned sm, mem, enc, dec; } NvProcUtil;
 typedef int (*NvProcUtilFn)(void *, NvProcUtil *, unsigned *, unsigned long long);
 typedef struct { unsigned pid; unsigned long long used; unsigned gi, ci; } NvProcInfo2;
@@ -49,6 +55,7 @@ static struct {
     NvPciInfo pci;
     NvUtilRates util;
     NvMemInfo mem;
+    NvMemInfo2 mem2;
     NvProcUtilFn proc_util;
     NvProcs gfx_procs, compute_procs;
     gboolean procs_v1;      /* only the old 16-byte process info is there */
@@ -75,6 +82,7 @@ static gboolean nvml_load(void)
         nv.pci = (NvPciInfo)dlsym(nv.lib, "nvmlDeviceGetPciInfo_v2");
     nv.util = (NvUtilRates)dlsym(nv.lib, "nvmlDeviceGetUtilizationRates");
     nv.mem = (NvMemInfo)dlsym(nv.lib, "nvmlDeviceGetMemoryInfo");
+    nv.mem2 = (NvMemInfo2)dlsym(nv.lib, "nvmlDeviceGetMemoryInfo_v2");
     nv.proc_util = (NvProcUtilFn)dlsym(nv.lib, "nvmlDeviceGetProcessUtilization");
     nv.gfx_procs = (NvProcs)dlsym(nv.lib, "nvmlDeviceGetGraphicsRunningProcesses_v3");
     nv.compute_procs = (NvProcs)dlsym(nv.lib, "nvmlDeviceGetComputeRunningProcesses_v3");
@@ -297,10 +305,14 @@ void tsk_gpu_sample(void)
                 continue;
             }
             NvUtil u;
-            NvMem m;
             if (nv.util && nv.util(h, &u) == NVML_SUCCESS)
                 g->busy = u.gpu;
-            if (nv.mem && nv.mem(h, &m) == NVML_SUCCESS) {
+            NvMem2 m2 = {NVML_MEMORY_V2, 0, 0, 0, 0};
+            NvMem m;
+            if (nv.mem2 && nv.mem2(h, &m2) == NVML_SUCCESS) {
+                g->vram_used = (double)m2.used;   /* without the reserved part */
+                g->vram_total = (double)m2.total;
+            } else if (nv.mem && nv.mem(h, &m) == NVML_SUCCESS) {
                 g->vram_used = (double)m.used;
                 g->vram_total = (double)m.total;
             }
