@@ -13,6 +13,7 @@
  */
 #include "../xisserve.h"
 
+#include <ctype.h>
 #include <limits.h>
 #include <signal.h>
 #include <stdio.h>
@@ -185,6 +186,104 @@ static const char *action_text(const char *action)
         if (strcmp(map[i].name, action) == 0)
             return _(map[i].text);
     return action;
+}
+
+/* ---- installed-app lookup --------------------------------------------------- */
+
+/* The launcher's own .desktop scan (name + Icon= per installed app),
+ * refreshed when the page is shown and reused across its 2s polls --
+ * xisserve_scan_apps() itself is backed by the on-disk apps cache, but
+ * even that is too much to redo twice a second. */
+static GPtrArray *g_apps;
+
+static void apps_refresh(void)
+{
+    if (g_apps) {
+        for (guint i = 0; i < g_apps->len; i++)
+            result_entry_free(g_ptr_array_index(g_apps, i));
+        g_ptr_array_free(g_apps, TRUE);
+    }
+    g_apps = xisserve_scan_apps();
+}
+
+static gboolean str_ieq(const char *a, const char *b)
+{
+    while (*a && *b) {
+        if (tolower((unsigned char)*a) != tolower((unsigned char)*b))
+            return FALSE;
+        a++;
+        b++;
+    }
+    return *a == *b;
+}
+
+/* The program an Exec= line actually runs, as a basename: the first
+ * token that is not a leading `env`, one of env's options, or a
+ * VAR=value assignment. Quotes around the program are stripped. */
+static void exec_program(const char *exec, char *out, size_t outsz)
+{
+    out[0] = '\0';
+    const char *p = exec;
+    gboolean seen_env = FALSE;
+    for (;;) {
+        while (*p == ' ' || *p == '\t')
+            p++;
+        char tok[PATH_MAX];
+        size_t o = 0;
+        if (*p == '"' || *p == '\'') {
+            char q = *p++;
+            while (*p && *p != q && o + 1 < sizeof(tok))
+                tok[o++] = *p++;
+            if (*p == q)
+                p++;
+        } else {
+            while (*p && *p != ' ' && *p != '\t' && o + 1 < sizeof(tok))
+                tok[o++] = *p++;
+        }
+        tok[o] = '\0';
+        if (!tok[0])
+            return;
+        const char *base = strrchr(tok, '/');
+        base = base ? base + 1 : tok;
+        if (!seen_env && strcmp(base, "env") == 0) {
+            seen_env = TRUE;
+            continue;
+        }
+        if (seen_env && (tok[0] == '-' || (strchr(tok, '=') && !strchr(tok, '/'))))
+            continue;
+        g_strlcpy(out, base, outsz);
+        return;
+    }
+}
+
+/* The installed app whose .desktop entry runs `exe_path`, or NULL.
+ * Matches the executable's basename against each entry's Exec program
+ * and its .desktop id stem ("firefox" for firefox.desktop), case-
+ * insensitively -- the same loose matching the tasklist applies to a
+ * WM_CLASS, adapted to the only identity xisguard reports: the path. */
+static ResultEntry *app_for_exe(const char *exe_path)
+{
+    if (!g_apps)
+        return NULL;
+    const char *base = strrchr(exe_path, '/');
+    base = base ? base + 1 : exe_path;
+    if (!base[0])
+        return NULL;
+    for (guint i = 0; i < g_apps->len; i++) {
+        ResultEntry *e = g_ptr_array_index(g_apps, i);
+        char prog[PATH_MAX];
+        exec_program(e->exec, prog, sizeof(prog));
+        if (prog[0] && str_ieq(prog, base))
+            return e;
+        char stem[160];
+        g_strlcpy(stem, e->id, sizeof(stem));
+        char *dot = strrchr(stem, '.');
+        if (dot && strcmp(dot, ".desktop") == 0)
+            *dot = '\0';
+        if (stem[0] && str_ieq(stem, base))
+            return e;
+    }
+    return NULL;
 }
 
 /* ---- widgets ------------------------------------------------------------------ */
@@ -428,10 +527,29 @@ static void add_group(const ActiveRow *rows, int n, gboolean ignored, long now, 
         char *bar = strchr(path, '|');
         if (bar)
             *bar = '\0';
-        char *name_esc = g_markup_escape_text(base ? base + 1 : rows[i].exe, -1);
+        /* Pretty name + icon from the installed .desktop entry when one
+         * matches; the executable path stays as the small line either
+         * way, since that is the identity the guard's rules act on. */
+        ResultEntry *app = app_for_exe(path);
+        const char *shown = app && app->name[0] ? app->name : (base ? base + 1 : rows[i].exe);
+        char *name_esc = g_markup_escape_text(shown, -1);
         char *path_esc = g_markup_escape_text(path, -1);
         char *markup = g_strdup_printf("<b>%s</b>\n<small>%s</small>", name_esc, path_esc);
-        add_label(markup, ignored ? 0.55 : 1.0, FALSE);
+        GtkWidget *head = gtk_hbox_new(FALSE, 6);
+        GdkPixbuf *icon = app && app->icon_spec[0] ? xisserve_resolve_icon(app->icon_spec, XISSERVE_ICON_PX) : NULL;
+        if (icon) {
+            GtkWidget *img = gtk_image_new_from_pixbuf(icon);
+            g_object_unref(icon);
+            gtk_misc_set_alignment(GTK_MISC(img), 0.5f, 0.0f);
+            gtk_box_pack_start(GTK_BOX(head), img, FALSE, FALSE, 0);
+        }
+        GtkWidget *l = gtk_label_new(NULL);
+        gtk_label_set_markup(GTK_LABEL(l), markup);
+        gtk_misc_set_alignment(GTK_MISC(l), 0.0f, 0.5f);
+        gtk_label_set_ellipsize(GTK_LABEL(l), PANGO_ELLIPSIZE_END);
+        style_fg(l, ignored ? 0.55 : 1.0);
+        gtk_box_pack_start(GTK_BOX(head), l, TRUE, TRUE, 0);
+        gtk_box_pack_start(GTK_BOX(g_box), head, FALSE, FALSE, 0);
         g_free(markup);
         g_free(name_esc);
         g_free(path_esc);
@@ -550,6 +668,7 @@ GtkWidget *page_xisguard_build(void)
 
 void page_xisguard_on_show(void)
 {
+    apps_refresh();
     rebuild();
     if (!g_poll_id)
         g_poll_id = g_timeout_add(XG_POLL_MS, on_poll, NULL);
