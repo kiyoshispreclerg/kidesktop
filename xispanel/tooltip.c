@@ -60,7 +60,9 @@
  * size in this file reads instead of these directly. */
 #define DEFAULT_THUMB_W 200
 #define DEFAULT_THUMB_H 130
-#define THUMB_MARGIN 6 /* gap between the thumbnail and whatever's drawn below it */
+#define THUMB_MARGIN 2 /* extra gap between thumbnail and content below it, on
+                        * top of the content's own pad_y() -- 6 made the title
+                        * float too far under the preview */
 
 /* Grouped-item (tasklist group=yes) tooltip layout -- a completely separate
  * rendering mode from the single-item text/thumb/mpris one above, see the
@@ -783,10 +785,20 @@ static void draw_popup(cairo_t *cr)
     double line_h = fsz * 1.4;
     int content_y0 = g_popup->content_y0;
 
+    /* Ellipsize before the close icon when there is one -- with a
+     * preview the icon is at the preview's right edge, which a long
+     * title would otherwise run under. */
+    int line_max_w = TOOLTIP_MAX_LINE_W;
+    if (g_closable) {
+        int avail = g_popup->close_x - 6 - pad_x();
+        if (avail > 0 && avail < line_max_w) {
+            line_max_w = avail;
+        }
+    }
     cairo_set_source_rgba(cr, p->fg_r, p->fg_g, p->fg_b, p->fg_a);
     for (int i = 0; i < n; i++) {
         double ty = content_y0 + pad_y() + i * line_h;
-        pango_show_text_boxed(cr, pad_x(), ty, line_h, TOOLTIP_MAX_LINE_W, fsz, lines[i], NULL, p);
+        pango_show_text_boxed(cr, pad_x(), ty, line_h, line_max_w, fsz, lines[i], NULL, p);
     }
 
     if (g_closable) {
@@ -944,6 +956,12 @@ static void show_popup_single_layout(TooltipPopup *pop)
     cairo_surface_destroy(probe_surf);
 
     int close_reserve = g_closable ? (TOOLTIP_CLOSE_ICON + 6) : 0;
+    if (g_has_thumb && g_closable && text_w > g_thumb_w - close_reserve) {
+        /* The close icon sits at the preview's right edge, so a long
+         * title ellipsizes within the preview's width instead of
+         * widening the popup and running under the icon. */
+        text_w = g_thumb_w - close_reserve;
+    }
     pop->width = text_w + pad_x() * 2 + close_reserve;
     /* `body_h`/`pop->height` below are relative to content_y0, i.e. they
      * don't yet know about the thumbnail reserved above them -- that's
