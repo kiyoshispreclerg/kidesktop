@@ -50,6 +50,8 @@
 #ifndef XIS_SPAWN_H
 #define XIS_SPAWN_H
 
+#include <stdint.h>
+
 /* Runs `cmd` (a shell command string) as an independent user
  * application: double-forked, setsid()'d, never waited on, and -- on a
  * systemd session -- inside its own transient scope so it outlives the
@@ -70,5 +72,52 @@ void xis_spawn_detached(const char *cmd);
  * xiskeys' bindings (XISKEYS_ACTION) need: they can't setenv() around
  * the call, because the fork happens in here. `env` may be NULL. */
 void xis_spawn_detached_env(const char *cmd, const char *const *env);
+
+/* Where a container launch should land. NONE and ROOT are the plain
+ * launch above (root is the session's own namespace; there is no
+ * token to mint for it). ANON launches with an unregistered cookie,
+ * which is how a client ends up in the built-in anon namespace.
+ * EXISTING joins the named namespace with a temporary token. NEW
+ * creates a transient namespace with `capabilities` (XIS_NS_CAP_*
+ * bits from xis_namespace.h; `name` is the container type's label,
+ * used only as the generated namespace name's prefix) that vanishes
+ * when the program exits. */
+typedef enum {
+    XIS_SPAWN_NS_NONE = 0,
+    XIS_SPAWN_NS_ROOT,
+    XIS_SPAWN_NS_ANON,
+    XIS_SPAWN_NS_EXISTING,
+    XIS_SPAWN_NS_NEW,
+} XisSpawnNsKind;
+
+typedef struct {
+    XisSpawnNsKind kind;
+    const char *name;      /* EXISTING: namespace; NEW: type label */
+    uint32_t capabilities; /* NEW only */
+} XisSpawnNs;
+
+/* xis_spawn_detached_env() into a container: the namespace, its
+ * auth token and the private Xauthority file are set up first, the
+ * command is launched through the exact same detached path with
+ * $XAUTHORITY pointed at that file, and a short-lived monitor child
+ * waits for the program to connect before removing the token -- so
+ * only the running program is inside, and a transient namespace
+ * disappears with it. If the program never connects, the monitor
+ * tears token, cookie file and (for NEW) the namespace down again.
+ * The caller never blocks on any of that beyond the setup round
+ * trips.
+ *
+ * Returns 0 when the launch is under way, or an error (an X error
+ * code from the server, or -1 locally) when the container could not
+ * be set up and nothing was launched -- the caller decides whether
+ * to tell the user or fall back to a plain launch. NONE/ROOT always
+ * return 0.
+ *
+ * Only programs that link shared/xis_namespace.c and compile this
+ * file with -DXIS_SPAWN_WITH_NAMESPACE get the implementation;
+ * the other xis_spawn users (kiwm, xiskeys, ...) never launch into
+ * containers and gain no Xlib dependency from this declaration. */
+int xis_spawn_detached_ns(const char *cmd, const char *const *env,
+                          const XisSpawnNs *ns);
 
 #endif /* XIS_SPAWN_H */

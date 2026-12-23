@@ -595,6 +595,14 @@ static int launch_token(XisNs *ns, XisNsLaunch *out)
     return 0;
 }
 
+int xis_ns_anon_cookie_file(char *path_out, size_t pathsz)
+{
+    unsigned char cookie[16];
+    if (random_bytes(cookie, sizeof(cookie)) != 0)
+        return -1;
+    return write_cookie_file(cookie, path_out, pathsz);
+}
+
 int xis_ns_launch_existing(XisNs *ns, const char *name, XisNsLaunch *out)
 {
     memset(out, 0, sizeof(*out));

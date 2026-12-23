@@ -169,6 +169,16 @@ int xis_ns_launch_new(XisNs *ns, const char *prefix, uint32_t capabilities,
  * namespace itself is left alone by cleanup. */
 int xis_ns_launch_existing(XisNs *ns, const char *name, XisNsLaunch *out);
 
+/* A cookie file for launching into the built-in anon namespace.
+ * Anon is where the server puts a client whose credential belongs
+ * to no namespace, and being immutable it takes no token -- so the
+ * launch credential is a fresh cookie that is registered nowhere.
+ * Whether the server lets such a client in at all depends on its
+ * authentication setup; where it does, the program lands in anon
+ * with no capabilities. The caller unlinks the file once the
+ * program has connected (or given up). Returns 0 or -1 locally. */
+int xis_ns_anon_cookie_file(char *path_out, size_t pathsz);
+
 /* Waits until at least `min_clients` clients are assigned to the
  * namespace, polling -- the protocol has no events. This is the
  * moment the token may be removed: before it, the launched program
