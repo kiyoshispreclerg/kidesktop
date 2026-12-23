@@ -1512,16 +1512,63 @@ static gboolean screens_canvas_release(GtkWidget *widget, GdkEventButton *event,
     return TRUE;
 }
 
+/* "1920x1080 (16x9)": the mode name plus its aspect ratio. Exact when
+ * the reduced fraction is small; otherwise the nearest common ratio
+ * within 1% (1366x768 is 683x384 exactly, but everyone calls it 16x9),
+ * and no suffix at all when nothing is close. A GtkComboBox text row
+ * is one plain string, so the ratio cannot be dimmed separately
+ * without a custom model/renderer -- not worth it for a suffix. */
+static void mode_label(const char *name, char *out, size_t outsz)
+{
+    int w, h;
+    if (sscanf(name, "%dx%d", &w, &h) != 2 || w <= 0 || h <= 0) {
+        snprintf(out, outsz, "%s", name);
+        return;
+    }
+    int a = w, b = h;
+    while (b) {
+        int t = a % b;
+        a = b;
+        b = t;
+    }
+    int rw = w / a, rh = h / a;
+    if (rw > 32 || rh > 32) {
+        static const int common[][2] = {
+            {32, 9}, {43, 18}, {64, 27}, {21, 9}, {16, 10}, {16, 9}, {3, 2}, {4, 3}, {5, 4}, {1, 1},
+            {4, 5}, {3, 4}, {2, 3}, {9, 16}, {10, 16}, {9, 21}, {9, 32},
+        };
+        double ratio = (double)w / h, best = 0.01;
+        rw = rh = 0;
+        for (size_t i = 0; i < sizeof(common) / sizeof(common[0]); i++) {
+            double c = (double)common[i][0] / common[i][1];
+            double err = fabs(ratio - c) / c;
+            if (err < best) {
+                best = err;
+                rw = common[i][0];
+                rh = common[i][1];
+            }
+        }
+        if (!rw) {
+            snprintf(out, outsz, "%s", name);
+            return;
+        }
+    }
+    snprintf(out, outsz, "%s (%dx%d)", name, rw, rh);
+}
+
 static void populate_rate_combo(void)
 {
     if (g_screens_selected < 0) {
         return;
     }
     ScreenOutput *o = &g_outputs[g_screens_selected];
-    gchar *modename = gtk_combo_box_get_active_text(GTK_COMBO_BOX(g_screens_res_combo));
-    if (!modename) {
+    /* By index, not active text: the row label carries an aspect-ratio
+     * suffix ("1920x1080 (16x9)") that is not part of the mode name. */
+    int mode_idx = gtk_combo_box_get_active(GTK_COMBO_BOX(g_screens_res_combo));
+    if (mode_idx < 0 || mode_idx >= o->n_modes) {
         return;
     }
+    const char *modename = o->modes[mode_idx].name;
     /* rebuild rate combo (GTK2 has no "remove all" for the text-combo
      * convenience API, so destroy and recreate its model instead) */
     GtkTreeModel *model = gtk_combo_box_get_model(GTK_COMBO_BOX(g_screens_rate_combo));
@@ -1539,7 +1586,6 @@ static void populate_rate_combo(void)
         }
     }
     gtk_combo_box_set_active(GTK_COMBO_BOX(g_screens_rate_combo), active >= 0 ? active : 0);
-    g_free(modename);
 }
 
 static void sync_screens_form(void)
@@ -1554,7 +1600,9 @@ static void sync_screens_form(void)
     gtk_list_store_clear(GTK_LIST_STORE(resmodel));
     int active = -1;
     for (int i = 0; i < o->n_modes; i++) {
-        gtk_combo_box_append_text(GTK_COMBO_BOX(g_screens_res_combo), o->modes[i].name);
+        char label[48];
+        mode_label(o->modes[i].name, label, sizeof(label));
+        gtk_combo_box_append_text(GTK_COMBO_BOX(g_screens_res_combo), label);
         if (!strcmp(o->modes[i].name, o->current_mode)) {
             active = i;
         }
@@ -1609,11 +1657,12 @@ static void on_screens_res_changed(GtkWidget *widget, gpointer data)
     }
     populate_rate_combo();
     gchar *rate = gtk_combo_box_get_active_text(GTK_COMBO_BOX(g_screens_rate_combo));
-    gchar *mode = gtk_combo_box_get_active_text(GTK_COMBO_BOX(g_screens_res_combo));
     ScreenOutput *o = &g_outputs[g_screens_selected];
+    int mode_idx = gtk_combo_box_get_active(GTK_COMBO_BOX(g_screens_res_combo));
     int old_w, old_h;
     output_visual_size(o, &old_w, &old_h);
-    if (mode) {
+    if (mode_idx >= 0 && mode_idx < o->n_modes) {
+        const char *mode = o->modes[mode_idx].name;
         snprintf(o->current_mode, sizeof(o->current_mode), "%s", mode);
         sscanf(mode, "%dx%d", &o->width, &o->height);
         screens_reflow(g_screens_selected, old_w, old_h);
@@ -1621,7 +1670,6 @@ static void on_screens_res_changed(GtkWidget *widget, gpointer data)
     if (rate) {
         snprintf(o->current_rate, sizeof(o->current_rate), "%s", rate);
     }
-    g_free(mode);
     g_free(rate);
     gtk_widget_queue_draw(g_screens_canvas);
 }
