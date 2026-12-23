@@ -52,6 +52,16 @@ static char g_expanded_dev[64]; /* device whose info box is open ("" = none) */
 static char g_qr_dev[64]; /* device whose Wi-Fi QR code is shown ("" = none; hidden until asked) */
 static GPtrArray *g_cur_devices, *g_cur_wifi; /* rows' callbacks point into these; replaced on each render */
 static gboolean g_show_more; /* "Mostrar mais": available Wi-Fi networks + inactive devices */
+/* Inline connect form (password for a new network, or SSID+password for
+ * a hidden one). It lives in the page itself instead of a dialog: a
+ * separate dialog window stacked behind a pinned (keep-above) xisserve,
+ * and no stacking hint reliably fixes that across WMs. The typed text
+ * is mirrored here on every keystroke so a poll rebuild cannot wipe it. */
+static gboolean g_connect_open;
+static gboolean g_connect_hidden;
+static char g_connect_ssid[128];
+static char g_connect_pass[128];
+static GtkWidget *g_connect_focus; /* entry to focus once the render is shown */
 
 /* ---- nmcli -t parsing ---------------------------------------------------- */
 
@@ -296,45 +306,26 @@ static void do_connect(const char *ssid, const char *password, gboolean hidden)
     run_detached(cmd);
 }
 
-/* Runs one of our own dialogs. A pinned xisserve is keep-above, so the
- * dialog needs to be too or it opens underneath; the transient-popup guard
- * stops the focus loss from closing the popup. */
-static int run_dialog(GtkWidget *dlg)
+static void connect_form_close(void)
 {
-    gtk_window_set_keep_above(GTK_WINDOW(dlg), TRUE);
-    gtk_window_set_position(GTK_WINDOW(dlg), GTK_WIN_POS_CENTER_ON_PARENT);
-    gtk_widget_show_all(dlg);
-    xisserve_transient_popup_begin();
-    int resp = gtk_dialog_run(GTK_DIALOG(dlg));
-    xisserve_transient_popup_end();
-    return resp;
+    g_connect_open = FALSE;
+    g_connect_hidden = FALSE;
+    g_connect_ssid[0] = 0;
+    memset(g_connect_pass, 0, sizeof(g_connect_pass));
 }
 
 static void on_hidden_clicked(GtkWidget *btn, gpointer data)
 {
-    (void)data;
-    GtkWidget *dlg = gtk_dialog_new_with_buttons(_("Rede oculta"), GTK_WINDOW(gtk_widget_get_toplevel(btn)),
-                                                  GTK_DIALOG_MODAL, GTK_STOCK_CANCEL, GTK_RESPONSE_CANCEL,
-                                                  GTK_STOCK_CONNECT, GTK_RESPONSE_OK, NULL);
-    GtkWidget *ssid = gtk_entry_new(), *pass = gtk_entry_new();
-    gtk_entry_set_visibility(GTK_ENTRY(pass), FALSE);
-    gtk_entry_set_activates_default(GTK_ENTRY(ssid), TRUE);
-    gtk_entry_set_activates_default(GTK_ENTRY(pass), TRUE);
-    gtk_dialog_set_default_response(GTK_DIALOG(dlg), GTK_RESPONSE_OK);
-    GtkWidget *vbox = gtk_dialog_get_content_area(GTK_DIALOG(dlg));
-    gtk_box_pack_start(GTK_BOX(vbox), gtk_label_new(_("Nome da rede (SSID)")), FALSE, FALSE, 4);
-    gtk_box_pack_start(GTK_BOX(vbox), ssid, FALSE, FALSE, 4);
-    gtk_box_pack_start(GTK_BOX(vbox), gtk_label_new(_("Senha (vazio se a rede for aberta)")), FALSE, FALSE, 4);
-    gtk_box_pack_start(GTK_BOX(vbox), pass, FALSE, FALSE, 4);
-    if (run_dialog(dlg) == GTK_RESPONSE_OK && gtk_entry_get_text(GTK_ENTRY(ssid))[0]) {
-        do_connect(gtk_entry_get_text(GTK_ENTRY(ssid)), gtk_entry_get_text(GTK_ENTRY(pass)), TRUE);
-    }
-    gtk_widget_destroy(dlg);
+    (void)btn; (void)data;
+    connect_form_close();
+    g_connect_open = TRUE;
+    g_connect_hidden = TRUE;
     rebuild();
 }
 
 static void on_wifi_row_clicked(GtkWidget *btn, gpointer data)
 {
+    (void)btn;
     WifiNet *w = data;
     gboolean open_net = !w->security[0] || strcmp(w->security, "--") == 0;
     if (w->in_use) {
@@ -345,21 +336,37 @@ static void on_wifi_row_clicked(GtkWidget *btn, gpointer data)
         rebuild();
         return;
     }
-    GtkWidget *dlg = gtk_dialog_new_with_buttons(_("Senha da rede"), GTK_WINDOW(gtk_widget_get_toplevel(btn)),
-                                                  GTK_DIALOG_MODAL, GTK_STOCK_CANCEL, GTK_RESPONSE_CANCEL,
-                                                  GTK_STOCK_CONNECT, GTK_RESPONSE_OK, NULL);
-    GtkWidget *label = gtk_label_new(w->ssid);
-    GtkWidget *entry = gtk_entry_new();
-    gtk_entry_set_visibility(GTK_ENTRY(entry), FALSE);
-    gtk_entry_set_activates_default(GTK_ENTRY(entry), TRUE);
-    gtk_dialog_set_default_response(GTK_DIALOG(dlg), GTK_RESPONSE_OK);
-    GtkWidget *vbox = gtk_dialog_get_content_area(GTK_DIALOG(dlg));
-    gtk_box_pack_start(GTK_BOX(vbox), label, FALSE, FALSE, 4);
-    gtk_box_pack_start(GTK_BOX(vbox), entry, FALSE, FALSE, 4);
-    if (run_dialog(dlg) == GTK_RESPONSE_OK) {
-        do_connect(w->ssid, gtk_entry_get_text(GTK_ENTRY(entry)), FALSE);
-    }
-    gtk_widget_destroy(dlg);
+    connect_form_close();
+    g_connect_open = TRUE;
+    g_strlcpy(g_connect_ssid, w->ssid, sizeof(g_connect_ssid));
+    rebuild();
+}
+
+static void on_connect_ssid_changed(GtkEditable *e, gpointer data)
+{
+    (void)data;
+    g_strlcpy(g_connect_ssid, gtk_entry_get_text(GTK_ENTRY(e)), sizeof(g_connect_ssid));
+}
+
+static void on_connect_pass_changed(GtkEditable *e, gpointer data)
+{
+    (void)data;
+    g_strlcpy(g_connect_pass, gtk_entry_get_text(GTK_ENTRY(e)), sizeof(g_connect_pass));
+}
+
+static void on_connect_submit(GtkWidget *btn, gpointer data)
+{
+    (void)btn; (void)data;
+    if (!g_connect_ssid[0]) return;
+    do_connect(g_connect_ssid, g_connect_pass, g_connect_hidden);
+    connect_form_close();
+    rebuild();
+}
+
+static void on_connect_cancel(GtkWidget *btn, gpointer data)
+{
+    (void)btn; (void)data;
+    connect_form_close();
     rebuild();
 }
 
@@ -659,6 +666,67 @@ static void clear_rows(void)
     g_list_free(children);
 }
 
+/* The inline connect form, packed right under the header while open. */
+static void build_connect_form(void)
+{
+    GtkWidget *box = gtk_vbox_new(FALSE, 4);
+    gtk_container_set_border_width(GTK_CONTAINER(box), 6);
+
+    char title[192];
+    if (g_connect_hidden) {
+        snprintf(title, sizeof(title), "<b>%s</b>", _("Rede oculta"));
+    } else {
+        char *esc = g_markup_escape_text(g_connect_ssid, -1);
+        snprintf(title, sizeof(title), "<b>%s</b>", esc);
+        g_free(esc);
+    }
+    GtkWidget *l = gtk_label_new(NULL);
+    gtk_label_set_markup(GTK_LABEL(l), title);
+    gtk_misc_set_alignment(GTK_MISC(l), 0.0f, 0.5f);
+    style_fg(l);
+    gtk_box_pack_start(GTK_BOX(box), l, FALSE, FALSE, 0);
+
+    GtkWidget *focus = NULL;
+    if (g_connect_hidden) {
+        GtkWidget *sl = gtk_label_new(_("Nome da rede (SSID)"));
+        gtk_misc_set_alignment(GTK_MISC(sl), 0.0f, 0.5f);
+        style_fg(sl);
+        gtk_box_pack_start(GTK_BOX(box), sl, FALSE, FALSE, 0);
+        GtkWidget *ssid = gtk_entry_new();
+        gtk_entry_set_text(GTK_ENTRY(ssid), g_connect_ssid);
+        g_signal_connect(ssid, "changed", G_CALLBACK(on_connect_ssid_changed), NULL);
+        g_signal_connect(ssid, "activate", G_CALLBACK(on_connect_submit), NULL);
+        xisserve_a11y(ssid, _("Nome da rede (SSID)"), NULL);
+        gtk_box_pack_start(GTK_BOX(box), ssid, FALSE, FALSE, 0);
+        focus = ssid;
+    }
+    GtkWidget *pl = gtk_label_new(g_connect_hidden ? _("Senha (vazio se a rede for aberta)") : _("Senha da rede"));
+    gtk_misc_set_alignment(GTK_MISC(pl), 0.0f, 0.5f);
+    style_fg(pl);
+    gtk_box_pack_start(GTK_BOX(box), pl, FALSE, FALSE, 0);
+    GtkWidget *pass = gtk_entry_new();
+    gtk_entry_set_visibility(GTK_ENTRY(pass), FALSE);
+    gtk_entry_set_text(GTK_ENTRY(pass), g_connect_pass);
+    g_signal_connect(pass, "changed", G_CALLBACK(on_connect_pass_changed), NULL);
+    g_signal_connect(pass, "activate", G_CALLBACK(on_connect_submit), NULL);
+    xisserve_a11y(pass, _("Senha da rede"), NULL);
+    gtk_box_pack_start(GTK_BOX(box), pass, FALSE, FALSE, 0);
+    if (!focus || g_connect_ssid[0]) focus = pass;
+
+    GtkWidget *row = gtk_hbox_new(FALSE, 4);
+    GtkWidget *cancel = gtk_button_new_with_label(_("Cancelar"));
+    g_signal_connect(cancel, "clicked", G_CALLBACK(on_connect_cancel), NULL);
+    gtk_box_pack_end(GTK_BOX(row), cancel, FALSE, FALSE, 0);
+    GtkWidget *connect = gtk_button_new_with_label(_("Conectar"));
+    g_signal_connect(connect, "clicked", G_CALLBACK(on_connect_submit), NULL);
+    gtk_box_pack_end(GTK_BOX(row), connect, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(box), row, FALSE, FALSE, 0);
+
+    gtk_box_pack_start(GTK_BOX(g_box), box, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(g_box), gtk_hseparator_new(), FALSE, FALSE, 2);
+    g_connect_focus = focus;
+}
+
 /* Header row shared by the loading and the loaded view: the Wi-Fi
  * radio toggle (only when a wireless adapter exists -- the page title
  * already says "Rede", so no label is lost) plus the action buttons. */
@@ -727,6 +795,7 @@ static void render_result(GPtrArray *devices, GPtrArray *wifi)
     }
     clear_rows();
     build_header();
+    if (g_connect_open) build_connect_form();
 
     guint n_active = 0, n_inactive = 0, n_avail = 0;
     for (guint i = 0; i < devices->len; i++) {
@@ -782,6 +851,11 @@ static void render_result(GPtrArray *devices, GPtrArray *wifi)
         }
     }
     gtk_widget_show_all(g_box);
+    if (g_connect_open && g_connect_focus) {
+        gtk_widget_grab_focus(g_connect_focus);
+        gtk_editable_set_position(GTK_EDITABLE(g_connect_focus), -1);
+    }
+    g_connect_focus = NULL;
 }
 
 /* nmcli runs on a worker thread so a slow wifi scan never blocks the GTK
@@ -869,7 +943,7 @@ static void rebuild(void)
 static gboolean on_poll(gpointer data)
 {
     (void)data;
-    rebuild();
+    if (!g_connect_open) rebuild(); /* never rebuild under someone typing a password */
     return TRUE;
 }
 
@@ -905,6 +979,7 @@ void page_network_on_show(void)
 void page_network_on_hide(void)
 {
     g_qr_dev[0] = 0; /* never come back to a QR code already on screen */
+    connect_form_close();
     if (g_poll_id) {
         g_source_remove(g_poll_id);
         g_poll_id = 0;
