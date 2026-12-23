@@ -2,26 +2,25 @@
 
 # KiDesktop
 
-A classic-style X11 desktop environment for Linux, built from small independent
-programs.
+A lightweight X11 desktop environment for Linux, traditional style coupled
+with modern features, built from small independent programs.
+
+![KiDesktop 0.1.12](snapshots/estilos/kde-02-calendario.png)
 
 ## What this is
 
-I daily-drive KDE Plasma 5, and I've liked it since I first met it, back in
-version 3.5. This is an attempt to rebuild the parts of that setup I actually
-use -- window manager, panel, launcher, notifications, wallpaper, settings,
-hotkeys -- as a handful of small C programs that start fast, stay small in RAM,
-and don't pull in a whole desktop framework to draw a taskbar.
+I used KDE from when I first met it, back in version 3.5, until recently on
+Plasma 5.27. KiDesktop is an attempt to rebuild the parts of that setup I
+actually use -- window manager, panel, launcher, notifications, wallpaper,
+settings, hotkeys -- as a handful of small C programs that start fast, stay
+small in RAM, and don't pull in a whole desktop framework to draw a taskbar.
 
-It began as a single tool: **xnsguard**, a permission guardian for
-[XiS](https://github.com/kiyoshispreclerg/xserver), my fork of
-XLibre/Xorg. That tool became `xisguard`, and then I kept adding the piece I
-was missing next, until it turned into a desktop. The old xnsguard repository
-is archived [here](https://github.com/kiyoshispreclerg/xnsguard); everything
-since lives in this one.
-
-KiDesktop is built with XiS in mind, but since it targets plain X11, it should
-run on any X server.
+KiDesktop is built with XiS in mind, with which it is possible to use
+technologies that weren't considered possible on good old Xorg, like having
+different screens with mixed refresh rates, as well as independent scale/DPI,
+and soon HDR. But since we try not to break the X11 protocol, KiDesktop should
+run on any server that implements it, like XLibre, Yserver, Phoenix and Xorg
+itself.
 
 ## About the lightness goal
 
@@ -41,7 +40,7 @@ whole project is written with heavy AI assistance. In the beginning we read
 every line, but after a lot of testing, we came to the conclusion that AI is
 very trustable when the human (or even me, an "artificial human") knows what
 he wants, and it's not very different from using a DE like KDE, as it also has
-a lot of code that we don't read before installing a compiled package; at least
+a lot of code that we don't read before doing a `sudo apt install`; at least
 in our code we're the one deciding what gets built and how it fits together. The
 things we use, the architecture decisions, the protocols between components, and
 every "no, do it this other way" are ours. The code is a collaboration.
@@ -69,27 +68,22 @@ KiDesktop ships as two groups, built and packaged separately:
 
 ### Session and windows
 
-**[kisession](kisession/)** -- session leader and service supervisor. Runs and
-restarts the desktop's other daemons, then XDG autostart.
+**[kisession](kisession/)** -- session leader and service supervisor.
 
-**[kiwm](kiwm/)** -- the window manager. Stacking, XCB, Cairo + Imlib2
-decoration, multi-monitor with independent per-output desktops.
+**[kiwm](kiwm/)** -- the window manager. Independent per-output desktops.
 
 **[kicomp](kicomp/)** -- optional compositor for `kiwm`. XRender or OpenGL
 (GLX/EGL) backends, transparency, effects. `kiwm` never depends on it.
 
 ### Shell
 
-**[xispanel](xispanel/)** -- panel/taskbar. No toolkit, multiple
-panels, any edge, any output. Tasklist, tray, global menu, folders,
+**[xispanel](xispanel/)** -- panel. Tasklist, tray, global menu, folders,
 notifications, system monitor and more widgets.
 
 **[xisserve](xisserve/)** -- application launcher and misc settings pages
-(network, storage, audio, energy, calendar...), kickoff/krunner style. GTK2,
-launched on demand by `xispanel`.
+(network, storage, audio, energy, calendar...).
 
-**[xisback](xisback/)** -- wallpaper daemon. One wallpaper layer per (output,
-desktop), static image or slideshow.
+**[xisback](xisback/)** -- wallpaper daemon.
 
 ### Settings
 
@@ -97,30 +91,24 @@ desktop), static image or slideshow.
 input, energy and permissions.
 
 **[kiconfd](kiconfd/)** -- settings daemon, the other half of `kiconf`.
-Applies the central config to every toolkit the desktop cares about and
-reloads on SIGHUP.
 
 **[kimountd](kimountd/)** -- mounts the disks checked in `kiconf`'s Discos tab
-when they are connected or already there at login, through udisks2 (so in
-the same place KDE and GNOME use).
+when they are connected or already there at login.
 
 **[kitheme](kitheme/)** -- one widget theme for GTK2, GTK3, GTK4, Qt5 and Qt6,
-configured in `kiconf`. Presets like Oxygen, classic Windows and flat.
+configured in `kiconf`.
 
 **[xismenu](xismenu/)** -- application menu registrar, so Qt/KF5 global menus
-work without a full DBusMenu implementation on the window manager's side.
+work.
 
-**[xiskeys](xiskeys/)** -- global hotkey daemon for stateless actions: run a
-command, media keys, brightness, screenshot, lock, power.
+**[xiskeys](xiskeys/)** -- global hotkey daemon.
 
 ### History and clipboard
 
-**[kimemory](kimemory/)** -- clipboard history. Records every copy with its
-source window, app and document.
+**[kimemory](kimemory/)** -- clipboard history.
 
 **[kistory](kistory/)** -- desktop activity history, as plain searchable
-text: windows, focus, files, outputs, audio and xisguard events. Off by
-default.
+text. Off by default.
 
 ### XiS-specific
 
@@ -130,41 +118,25 @@ your rules.
 
 ## Applications (base)
 
-**[kiterm](kiterm/)** -- tabbed terminal emulator (GTK2 + VTE).
+**[kiterm](kiterm/)** -- terminal emulator.
 
-**[kifiles](kifiles/)** -- file manager (GTK2 + GIO): split view, thumbnails,
-devices, undo.
+**[kifiles](kifiles/)** -- file manager.
 
-**[kifind](kifind/)** -- file search, opened from kifiles with `Ctrl+F`: name
-with `*` wildcards, type, dates, size, owner and group.
+**[kifind](kifind/)** -- file search.
 
-**[kishot](kishot/)** -- screenshots and screen recording; records with sound,
-and can black out chosen windows.
+**[kishot](kishot/)** -- screenshots and screen recording.
 
-**[kipad](kipad/)** -- simple text editor (GTK2).
+**[kipad](kipad/)** -- simple text editor.
 
-**[kipaint](kipaint/)** -- paint program in the spirit of the classic Paint
-(GTK2).
+**[kipaint](kipaint/)** -- paint program in the spirit of the classic Paint.
 
-**[kitask](kitask/)** -- process list and system monitor; on top, the graphs you
-choose, plus an extra memory-usage view as a pie chart.
+**[kitask](kitask/)** -- process list and system monitor.
+
+**[kiview](kiview/)** -- image and document viewer.
 
 Planned, not started yet:
 
-- **[kiview](kiview/)** -- image and document viewer.
 - **[kiman](kiman/)** -- manual and help page viewer.
-
-## Your settings and power cuts
-
-Every configuration file and user list the desktop writes (`~/.config/kiwm.conf`, `xispanel.conf`,
-`xisguard/perms.conf`, kifiles tabs and bookmarks, ...) is written atomically: the new content goes to
-`<file>.tmp`, is synced to disk, and only then replaces the old file. Before that, the previous good
-copy is saved as `<file>.backup` next to it. If a file is missing, empty or zeroed after a crash, the
-program reads the `.backup` instead and logs a warning. A file that is already corrupt never replaces a
-good `.backup`.
-
-To reset a setting by deleting its file, delete the `.backup` too, or the old copy comes back.
-Files you save somewhere of your own choosing (documents, exports) get no `.backup`.
 
 ## Building
 

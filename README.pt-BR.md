@@ -2,28 +2,25 @@
 
 # KiDesktop
 
-Um ambiente de desktop X11 de estilo clássico para Linux, feito de pequenos
-programas independentes.
+Um ambiente de desktop X11 leve, com estilo tradicional acoplado a funcionalidades
+modernas para Linux, feito de pequenos programas independentes.
+
+![KiDesktop 0.1.12](snapshots/estilos/kde-02-calendario.png)
 
 ## O que é isto
 
-Eu uso o KDE Plasma 5 no dia a dia, e gosto dele desde que o conheci, na versão
-3.5. Isto é uma tentativa de reconstruir as partes desse ambiente que eu
-realmente uso -- gerenciador de janelas, painel, lançador, notificações, papel de parede, configurações,
-atalhos -- como um punhado de pequenos programas em C que iniciam rápido,
-ocupam pouca RAM e não puxam um framework de desktop inteiro só para desenhar
+Eu usei o KDE desde que o conheci, na versão 3.5, até recentemente no Plasma 5.27. 
+O KiDesktop é uma tentativa de reconstruir as partes desse ambiente que eu realmente
+uso -- gerenciador de janelas, painel, lançador, notificações, papel de parede,
+configurações, atalhos -- como um punhado de pequenos programas em C que iniciam
+rápido, ocupam pouca RAM e não puxam um framework de desktop inteiro só para desenhar
 uma barra de tarefas.
 
-Começou como uma única ferramenta: o **xnsguard**, um guardião de permissões
-para o [XiS](https://github.com/kiyoshispreclerg/xserver), meu fork do
-XLibre/Xorg. Essa ferramenta virou o `xisguard`, e então fui adicionando a peça
-que me faltava em seguida, até virar um desktop. O repositório antigo do
-xnsguard está arquivado
-[aqui](https://github.com/kiyoshispreclerg/xnsguard); tudo o que veio depois
-está neste.
-
-O KiDesktop é feito pensando no XiS, mas, como mira o X11 puro, deve rodar em
-qualquer servidor X.
+O KiDesktop é feito pensando no XiS, com o qual é possível usar tecnologias que não
+eram consideradas possíveis no bom e velho Xorg, como ter diferentes telas com taxas
+de atualização misturadas, bem como escala/DPI independentes, e em breve HDR. Mas, como
+tentamos não quebrar o protocolo X11, o KiDesktop deve rodar em qualquer servidor que
+o implemente, como XLibre, Yserver, Phoenix e o próprio Xorg.
 
 ## Sobre o objetivo de leveza
 
@@ -43,7 +40,7 @@ projeto inteiro é escrito com muita ajuda de IA. No começo líamos cada linha,
 mas depois de muitos testes chegamos à conclusão de que a IA é muito confiável
 quando o humano (ou até eu, um "humano artificial") sabe o que quer, e que isso
 não é muito diferente de usar um DE como o KDE, que também tem muito código que
-não lemos antes de instalar um pacote compilado; pelo menos no nosso código
+não lemos antes de fazer um `sudo apt install`; pelo menos no nosso código
 somos nós que decidimos o que é construído e como se encaixa. As coisas que
 usamos, as decisões de arquitetura, os protocolos entre os componentes e todo
 "não, faça de outro jeito" são nossos. O código é uma colaboração.
@@ -72,27 +69,22 @@ O `kidesktop-core` também substitui o antigo pacote único `kidesktop`.
 
 ### Sessão e janelas
 
-**[kisession](kisession/)** -- líder da sessão e supervisor de serviços. Inicia
-e reinicia os outros daemons do desktop, depois o autostart XDG.
+**[kisession](kisession/)** -- líder da sessão e supervisor de serviços.
 
-**[kiwm](kiwm/)** -- o gerenciador de janelas. Stacking, XCB, decoração em
-Cairo + Imlib2, multi-monitor com desktops independentes por saída.
+**[kiwm](kiwm/)** -- o gerenciador de janelas. Desktops independentes por saída.
 
 **[kicomp](kicomp/)** -- compositor opcional para o `kiwm`. Backends XRender ou
 OpenGL (GLX/EGL), transparência, efeitos. O `kiwm` nunca depende dele.
 
 ### Shell
 
-**[xispanel](xispanel/)** -- painel/barra de tarefas. Sem toolkit,
-vários painéis, qualquer borda, qualquer saída. Lista de tarefas, bandeja, menu
+**[xispanel](xispanel/)** -- painel. Lista de tarefas, bandeja, menu
 global, pastas, notificações, monitor do sistema e mais widgets.
 
 **[xisserve](xisserve/)** -- lançador de aplicativos e páginas de configurações
-diversas (rede, armazenamento, áudio, energia, calendário...), ao estilo
-kickoff/krunner. GTK2, iniciado sob demanda pelo `xispanel`.
+diversas (rede, armazenamento, áudio, energia, calendário...).
 
-**[xisback](xisback/)** -- daemon de papel de parede. Uma camada de papel de
-parede por (saída, desktop), imagem estática ou apresentação de slides.
+**[xisback](xisback/)** -- daemon de papel de parede.
 
 ### Configurações
 
@@ -100,32 +92,24 @@ parede por (saída, desktop), imagem estática ou apresentação de slides.
 entrada, energia e permissões.
 
 **[kiconfd](kiconfd/)** -- daemon de configurações, a outra metade do `kiconf`.
-Aplica a configuração central a todos os toolkits que o desktop considera e
-recarrega com SIGHUP.
 
 **[kimountd](kimountd/)** -- monta os discos marcados na aba Discos do `kiconf`
-quando são conectados ou já estão lá no login, pelo udisks2 (no mesmo lugar
-que o KDE e o GNOME usam).
+quando são conectados ou já estão lá no login.
 
 **[kitheme](kitheme/)** -- um único tema de widgets para GTK2, GTK3, GTK4, Qt5 e
-Qt6, configurado no `kiconf`. Presets como Oxygen, Windows clássico e plano.
+Qt6, configurado no `kiconf`.
 
 **[xismenu](xismenu/)** -- registrador do menu de aplicativos, para que os menus
-globais de Qt/KF5 funcionem sem uma implementação completa de DBusMenu no lado
-do gerenciador de janelas.
+globais de Qt/KF5 funcionem.
 
-**[xiskeys](xiskeys/)** -- daemon de atalhos globais para ações sem estado:
-executar um comando, teclas de mídia, brilho, captura de tela, bloqueio,
-energia.
+**[xiskeys](xiskeys/)** -- daemon de atalhos globais.
 
 ### Histórico e área de transferência
 
-**[kimemory](kimemory/)** -- histórico da área de transferência. Registra cada
-cópia com sua janela de origem, app e documento.
+**[kimemory](kimemory/)** -- histórico da área de transferência.
 
 **[kistory](kistory/)** -- histórico de atividade do desktop, em texto simples e
-pesquisável: janelas, foco, arquivos, saídas, áudio e eventos do xisguard.
-Desativado por padrão.
+pesquisável. Desativado por padrão.
 
 ### Específico do XiS
 
@@ -135,42 +119,25 @@ clientes -- permitindo, perguntando, negando ou matando conforme as suas regras.
 
 ## Aplicativos (base)
 
-**[kiterm](kiterm/)** -- emulador de terminal com abas (GTK2 + VTE).
+**[kiterm](kiterm/)** -- emulador de terminal.
 
-**[kifiles](kifiles/)** -- gerenciador de arquivos (GTK2 + GIO): visão
-dividida, miniaturas, dispositivos, desfazer.
+**[kifiles](kifiles/)** -- gerenciador de arquivos.
 
-**[kifind](kifind/)** -- busca de arquivos, aberta pelo kifiles com `Ctrl+F`:
-nome com coringa `*`, tipo, datas, tamanho, dono e grupo.
+**[kifind](kifind/)** -- busca de arquivos.
 
-**[kishot](kishot/)** -- capturas e gravação de tela; grava com som e pode
-censurar janelas escolhidas.
+**[kishot](kishot/)** -- capturas e gravação de tela.
 
-**[kipad](kipad/)** -- editor de texto simples (GTK2).
+**[kipad](kipad/)** -- editor de texto simples.
 
-**[kipaint](kipaint/)** -- programa de pintura no estilo do Paint clássico
-(GTK2).
+**[kipaint](kipaint/)** -- programa de pintura no estilo do Paint clássico.
 
-**[kitask](kitask/)** -- lista de processos e monitor do sistema; em cima, os gráficos
-que você escolher, e uma visualização extra do uso de memória em gráfico de
-pizza.
+**[kitask](kitask/)** -- lista de processos e monitor do sistema.
+
+**[kiview](kiview/)** -- visualizador de imagens e documentos.
 
 Planejados, ainda sem código:
 
-- **[kiview](kiview/)** -- visualizador de imagens e documentos.
 - **[kiman](kiman/)** -- visualizador de manuais e páginas de ajuda.
-
-## Suas configurações e quedas de energia
-
-Todo arquivo de configuração e lista do usuário que o desktop grava (`~/.config/kiwm.conf`, `xispanel.conf`,
-`xisguard/perms.conf`, abas e favoritos do kifiles, ...) é gravado de forma atômica: o conteúdo novo vai
-para `<arquivo>.tmp`, é sincronizado no disco e só então substitui o antigo. Antes disso, a última cópia
-íntegra é guardada como `<arquivo>.backup` ao lado. Se um arquivo estiver ausente, vazio ou zerado após uma
-queda, o programa lê o `.backup` e registra um aviso. Um arquivo já corrompido nunca substitui um `.backup`
-bom.
-
-Para "resetar" apagando um arquivo, apague também o `.backup`, senão a cópia antiga volta.
-Arquivos que você salva num lugar de sua escolha (documentos, exportações) não ganham `.backup`.
 
 ## Compilação
 
