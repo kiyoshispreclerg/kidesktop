@@ -357,6 +357,7 @@ void tsk_procs_sample(TskProcs *ps, unsigned need)
     struct dirent *e;
     char buf[1024];
     int smaps_budget = SMAPS_BUDGET;
+    gboolean self_seen = FALSE;
     while ((e = readdir(d))) {
         if (!g_ascii_isdigit(e->d_name[0]))
             continue;
@@ -401,6 +402,8 @@ void tsk_procs_sample(TskProcs *ps, unsigned need)
         memcpy(p->comm, lp + 1, clen);
         p->comm[clen] = '\0';
         p->seen = TRUE;
+        if (pid == getpid())
+            self_seen = TRUE;
         p->uid = st.st_uid;
         p->state = state;
         p->ppid = ppid;
@@ -411,8 +414,17 @@ void tsk_procs_sample(TskProcs *ps, unsigned need)
         p->ran = is_new || ticks != p->ticks;
         p->cpu = (!is_new && elapsed > 0) ? (double)(ticks - p->ticks) / ps->hz / elapsed * 100.0 : 0;
         p->ticks = ticks;
-        if (renamed)
+        if (renamed && p->kthread) {
+            /* no cmdline to read, and opening the directory here would leak
+             * the fd: the kthread path below skips the close. Kernel workers
+             * rename themselves as their work changes, so this is not rare. */
+            g_free(p->name);
+            g_free(p->cmdline);
+            p->name = g_strdup(p->comm);
+            p->cmdline = g_strdup_printf("[%s]", p->comm);
+        } else if (renamed) {
             read_cmdline(p, DIR_FD());
+        }
         if (p->kthread)
             continue;   /* no memory, files or windows of their own */
 
@@ -489,6 +501,11 @@ x11:
     }
     closedir(d);
 
+    /* Our own process is in /proc by definition. Not seeing it means the
+     * reads failed (out of file descriptors, say), not that every process
+     * exited: keep the last sample instead of emptying the list. */
+    if (!self_seen)
+        return;
     g_hash_table_iter_init(&it, ps->procs);
     while (g_hash_table_iter_next(&it, NULL, &v))
         if (!((TskProc *)v)->seen)
