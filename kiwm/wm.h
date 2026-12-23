@@ -1520,6 +1520,17 @@ typedef struct {
      * window regardless of this setting. */
     bool drag_preserve_snap;
 
+    /* A DRAG_RESIZE that only changes the axis a single-axis-maximized
+     * window is *not* maximized on: a vertically-maximized window being
+     * resized horizontally (side grip, an edge _NET_WM_MOVERESIZE, or a
+     * mod-drag started in the middle band of the maximized axis) keeps
+     * its max_vert and its height, and vice versa. Set by
+     * events.c's begin_drag_at() for the whole drag; handle_motion()
+     * must not unmaximize it, and finish_drag() folds the resized free
+     * axis into the saved restore geometry. At most one is ever true. */
+    bool drag_preserve_max_horz;
+    bool drag_preserve_max_vert;
+
     /* A DRAG_MOVE started on a maximized/half-tiled window, and that state
      * hasn't been given up yet: the window stays where it is until the
      * pointer has travelled DRAG_DETILE_THRESHOLD from the press point,

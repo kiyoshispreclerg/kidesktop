@@ -287,7 +287,7 @@ static void detect_resize_neighbors(Client *c)
         int rt = o2->y, rb = o2->y + o2->frame_height;
 
         bool y_overlap = (c->y + c->frame_height > rt) && (c->y < rb);
-        if (y_overlap && wm.resize_neighbors_x_count < MAX_RESIZE_NEIGHBORS) {
+        if (wm.resize_axis_x && y_overlap && wm.resize_neighbors_x_count < MAX_RESIZE_NEIGHBORS) {
             int edge = wm.resize_right ? rl : rr;
             int d = edge - moving_x;
             if (neighbor_edge_adjacent(c->output, d, wm.resize_right)) {
@@ -299,7 +299,7 @@ static void detect_resize_neighbors(Client *c)
         }
 
         bool x_overlap = (c->x + c->frame_width > rl) && (c->x < rr);
-        if (x_overlap && wm.resize_neighbors_y_count < MAX_RESIZE_NEIGHBORS) {
+        if (wm.resize_axis_y && x_overlap && wm.resize_neighbors_y_count < MAX_RESIZE_NEIGHBORS) {
             int edge = wm.resize_bottom ? rt : rb;
             int d = edge - moving_y;
             if (neighbor_edge_adjacent(c->output, d, wm.resize_bottom)) {
@@ -407,11 +407,40 @@ static void begin_drag_at(Client *c, DragMode mode, int root_x, int root_y,
     if (mode == DRAG_RESIZE && !c->allow_resize)
         return;
 
+    /* A resize that only changes the free axis of a single-axis-maximized
+     * window keeps the maximized axis: a vertically-maximized window
+     * resized horizontally stays vertically maximized, height untouched,
+     * and vice versa. An edge grip / edge _NET_WM_MOVERESIZE direction
+     * already names its one axis; a corner-style drag (mod_key, size-
+     * keyboard) names both, so for those the press position decides --
+     * started in the middle third of the maximized axis it is a
+     * free-axis resize, started near a corner it is the old detiling
+     * corner resize. */
+    if (mode == DRAG_RESIZE && axis_x && axis_y) {
+        if (c->max_vert && !c->max_horz && c->frame_height > 0) {
+            int rel_y = root_y - c->y;
+            if (rel_y > c->frame_height / 3 && rel_y < c->frame_height * 2 / 3)
+                axis_y = false;
+        } else if (c->max_horz && !c->max_vert && c->frame_width > 0) {
+            int rel_x = root_x - c->x;
+            if (rel_x > c->frame_width / 3 && rel_x < c->frame_width * 2 / 3)
+                axis_x = false;
+        }
+    }
+    wm.drag_preserve_max_vert = mode == DRAG_RESIZE && c->max_vert && !c->max_horz &&
+                                axis_x && !axis_y;
+    wm.drag_preserve_max_horz = mode == DRAG_RESIZE && c->max_horz && !c->max_vert &&
+                                axis_y && !axis_x;
+
     wm.drag_fullscreen_move = c->fullscreen;
     /* Nothing to detile for a fullscreen move: fullscreen isn't a tiling
      * state, and detile_for_drag() would hand the window its pre-maximize
-     * geometry in the middle of a drag that isn't changing its size. */
-    wm.drag_preserve_snap = preserve_snap || wm.drag_fullscreen_move;
+     * geometry in the middle of a drag that isn't changing its size. The
+     * same holds for a free-axis resize of a single-axis-maximized
+     * window: detiling would restore the saved size on both axes and
+     * drop the maximized one the user never touched. */
+    wm.drag_preserve_snap = preserve_snap || wm.drag_fullscreen_move ||
+                            wm.drag_preserve_max_horz || wm.drag_preserve_max_vert;
     wm.drag_detile_pending = false;
     if (!wm.drag_preserve_snap) {
         if (mode == DRAG_MOVE && (c->max_horz || c->max_vert || c->snap_side != SNAP_NONE))
@@ -483,6 +512,8 @@ static void begin_drag_at(Client *c, DragMode mode, int root_x, int root_y,
         wm.drag_snap_side = SNAP_NONE;
         wm.drag_detile_pending = false;
         wm.drag_fullscreen_move = false;
+        wm.drag_preserve_max_horz = false;
+        wm.drag_preserve_max_vert = false;
         wm.resize_preview_active = false;
         wm.resize_neighbors_x_count = 0;
         wm.resize_neighbors_y_count = 0;
@@ -1242,9 +1273,13 @@ static void magnet_snap_resize(Client *c, int *new_w, int *new_h, int bt, int th
     for (i = 0; i < n; i++)
         magnet_consider(moving_y, edges[i], &best_dy, &best_dy_abs);
 
-    if (best_dx_abs <= wm.magnet_threshold)
+    /* Only the axes this resize may change: an edge resize must not let
+     * the magnet move the other dimension (which is also what keeps a
+     * free-axis resize of a single-axis-maximized window from touching
+     * the maximized axis). */
+    if (wm.resize_axis_x && best_dx_abs <= wm.magnet_threshold)
         *new_w += wm.resize_right ? best_dx : -best_dx;
-    if (best_dy_abs <= wm.magnet_threshold)
+    if (wm.resize_axis_y && best_dy_abs <= wm.magnet_threshold)
         *new_h += wm.resize_bottom ? best_dy : -best_dy;
 }
 
@@ -1431,7 +1466,8 @@ static void handle_motion(xcb_motion_notify_event_t *ev)
     if (wm.drag_mode == DRAG_MOVE && try_edge_snap(c, ev, dx, dy))
         return; /* settled into a snapped state this motion event; nothing else to do */
 
-    if (c->max_horz || c->max_vert)
+    if ((c->max_horz || c->max_vert) &&
+        !wm.drag_preserve_max_horz && !wm.drag_preserve_max_vert)
         toggle_maximize(c, 0);
     /* A resize preserving a half-snap's state (wm.drag_preserve_snap, see
      * begin_drag()'s should_preserve_snap_resize()) must keep
@@ -1688,6 +1724,23 @@ static void finish_drag(int root_x, int root_y)
             apply_drag_snap(c, wm.drag_snap_side, wx, wy, ww, wh, 0, 0);
         }
         outline_hide();
+
+        /* A free-axis resize of a single-axis-maximized window: the
+         * resized axis is floating geometry the user just chose, so it
+         * becomes that axis's restore geometry too -- unmaximizing the
+         * other axis later (or maximizing both and then restoring) must
+         * land on the size the user left, not the one from before the
+         * first maximize. */
+        if (wm.drag_preserve_max_vert) {
+            c->saved_x = c->x;
+            c->saved_w = c->width;
+        }
+        if (wm.drag_preserve_max_horz) {
+            c->saved_y = c->y;
+            c->saved_h = c->height;
+        }
+        wm.drag_preserve_max_horz = false;
+        wm.drag_preserve_max_vert = false;
 
         client_reassign_output(c, output_index_for_point(c->x + c->width / 2, c->y + c->height / 2));
         xcb_ungrab_pointer(wm.conn, XCB_CURRENT_TIME);
@@ -1981,6 +2034,8 @@ static void handle_moveresize(Client *c, int root_x, int root_y, uint32_t direct
             wm.drag_mode = DRAG_NONE;
             wm.drag_snap_side = SNAP_NONE;
             wm.drag_detile_pending = false;
+            wm.drag_preserve_max_horz = false;
+            wm.drag_preserve_max_vert = false;
             wm.resize_preview_active = false;
             outline_hide();
             xcb_flush(wm.conn);

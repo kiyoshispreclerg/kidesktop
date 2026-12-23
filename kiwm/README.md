@@ -93,7 +93,10 @@ covering the 0.5.x line; 0.6.x is meant to be the first release candidate. What 
   nothing. Now the window stays put until the pointer has actually travelled a titlebar's height
   from where it was pressed, and only then detiles, under the cursor, with the drag re-anchored
   there as if it had started at that point. A *resize* still detiles immediately: it's unambiguous
-  about wanting a different size.
+  about wanting a different size. The one exception is a resize that only changes the free axis of a
+  single-axis-maximized window -- dragging the side grip of a vertically-maximized window, or
+  modifier-resizing it from the middle band of its height -- which keeps the maximized axis and its
+  size exactly as they were (and vice versa); a corner resize still detiles both axes.
 - Clients that ask for no decoration are honored: `_MOTIF_WM_HINTS` with `decorations=0` (what Qt's
   `FramelessWindowHint`, GTK's `gtk_window_set_decorated(false)` and SDL borderless windows all
   actually put on the wire) and KDE's `_KDE_NET_WM_WINDOW_TYPE_OVERRIDE` (kwin's "noBorder", set by
