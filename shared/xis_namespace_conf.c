@@ -138,3 +138,38 @@ int xis_ns_types_load(XisNsType *out, int max)
     }
     return n;
 }
+
+int xis_ns_types_save(const XisNsType *types, int n)
+{
+    if (n < 0 || (n > 0 && !types))
+        return -1;
+
+    /* Worst line: name + " = " + six capability names + spaces. */
+    size_t cap = 256 + (size_t)n * 256;
+    char *buf = malloc(cap);
+    if (!buf)
+        return -1;
+    size_t len = 0;
+    len += (size_t)snprintf(buf + len, cap - len,
+                            "# Container types for \"open in container\" menus.\n"
+                            "# One per line: Name = capability capability ...\n");
+    for (int i = 0; i < n; i++) {
+        len += (size_t)snprintf(buf + len, cap - len, "%s =", types[i].name);
+        for (size_t c = 0; c < sizeof(cap_names) / sizeof(cap_names[0]); c++) {
+            /* The superpower alias shares admin's bit; write it once,
+             * under its canonical name. */
+            if (cap_names[c].cap == XIS_NS_CAP_ADMIN &&
+                strcmp(cap_names[c].name, "admin") != 0)
+                continue;
+            if (types[i].capabilities & cap_names[c].cap)
+                len += (size_t)snprintf(buf + len, cap - len, " %s", cap_names[c].name);
+        }
+        len += (size_t)snprintf(buf + len, cap - len, "\n");
+    }
+
+    char path[4096];
+    xis_ns_conf_path(path, sizeof(path));
+    int rc = xis_write_file(path, buf, len, NULL);
+    free(buf);
+    return rc;
+}

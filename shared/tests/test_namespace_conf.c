@@ -107,9 +107,26 @@ int main(void)
     CHECK(xis_ns_capability_name(XIS_NS_CAP_SHAPE | XIS_NS_CAP_INPUT) == NULL,
           "combined capabilities have a name");
 
+    /* Save/load round-trip, admin written once under its own name. */
+    {
+        XisNsType saved[2] = {
+            { "Meu tipo", XIS_NS_CAP_SHAPE | XIS_NS_CAP_ADMIN },
+            { "Vazio", 0 },
+        };
+        CHECK(xis_ns_types_save(saved, 2) == 0, "save failed");
+        n = xis_ns_types_load(types, XIS_NS_TYPES_MAX);
+        CHECK(n == 2 && !strcmp(types[0].name, "Meu tipo") &&
+              types[0].capabilities == (XIS_NS_CAP_SHAPE | XIS_NS_CAP_ADMIN) &&
+              !strcmp(types[1].name, "Vazio") && types[1].capabilities == 0,
+              "save round-trip: got %d types", n);
+    }
+
     char path[512];
     snprintf(path, sizeof(path), "%s/namespace-types.conf", dir);
     unlink(path);
+    char backup[560];
+    snprintf(backup, sizeof(backup), "%s.backup", path);
+    unlink(backup);
     rmdir(dir);
 
     if (failures) {

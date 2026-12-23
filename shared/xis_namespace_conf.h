@@ -46,6 +46,14 @@ void xis_ns_conf_path(char *out, size_t outsz);
  * kiconf should apply without restarting the launcher. */
 int xis_ns_types_load(XisNsType *out, int max);
 
+/* Writes `n` types back to the file xis_ns_conf_path() names, one
+ * "name = cap cap" line each, through the safefile atomic write
+ * (previous contents kept as .backup). Comments and hand formatting
+ * in the old file are not preserved -- the file is the editor's from
+ * the first save on. Returns 0 on success, -1 on failure (errno set).
+ * The parent directory must exist; creating it is the caller's job. */
+int xis_ns_types_save(const XisNsType *types, int n);
+
 /* Capability name <-> bit, for the config file and for kiconf's
  * checkboxes. Names: "mouse-motion", "shape", "transparency",
  * "xinput", "xkeyboard", "admin" (also accepted: "superpower").

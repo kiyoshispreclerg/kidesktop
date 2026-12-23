@@ -3,6 +3,8 @@
 #include "../common.h"
 #include "../tabs.h"
 #include "permissions_rules.h"
+#include "../../shared/xis_namespace.h"
+#include "../../shared/xis_namespace_conf.h"
 
 #include <ctype.h>
 #include <dirent.h>
@@ -845,6 +847,321 @@ static void on_xg_reload(GtkWidget *widget, gpointer data)
     refresh_xg_ignored();
 }
 
+
+/* ---- Namespace types + live namespaces ----------------------------------
+ *
+ * Upper half of the tab. Left: the container types from
+ * namespace-types.conf (shared/xis_namespace_conf.h) -- name plus the
+ * capability checkboxes, written back with Aplicar. Right: the
+ * namespaces the server has right now, read-only, queried when this
+ * tab is built (kiconf builds a tab on first visit and rebuilds it on
+ * every return, so building is showing) and on Atualizar.
+ *
+ * The tab is torn down and rebuilt on every switch, so all of this
+ * state is re-read from disk/server in build_namespace_section() and
+ * unapplied edits are discarded, same as the rest of kiconf. */
+
+static const struct {
+    uint32_t cap;
+    const char *label;
+    const char *tooltip;
+} kNsCaps[] = {
+    { XIS_NS_CAP_MOUSE_MOTION, N_("Movimento do mouse"), "mouse-motion" },
+    { XIS_NS_CAP_SHAPE, N_("Forma da janela (shape)"), "shape" },
+    { XIS_NS_CAP_TRANSPARENCY, N_("Transparencia"), "transparency" },
+    { XIS_NS_CAP_INPUT, N_("Entrada (xinput)"), "xinput" },
+    { XIS_NS_CAP_KEYBOARD, N_("Teclado (xkeyboard)"), "xkeyboard" },
+    { XIS_NS_CAP_ADMIN, N_("Admin (gerenciar namespaces)"),
+      N_("Um container com admin pode gerenciar namespaces e sair do proprio isolamento.") },
+};
+
+static XisNsType g_ns_types[XIS_NS_TYPES_MAX];
+static int g_ns_n_types;
+static int g_ns_selected; /* index into g_ns_types, -1 = none */
+static GtkListStore *g_ns_types_store;
+static GtkWidget *g_ns_name_entry;
+static GtkWidget *g_ns_cap_chk[6];
+static GtkWidget *g_ns_status_label;
+static GtkListStore *g_ns_live_store;
+static GtkWidget *g_ns_live_status;
+static gboolean g_ns_loading; /* suppress edit signals while filling widgets */
+
+static void ns_caps_text(uint32_t caps, char *out, size_t outsz)
+{
+    out[0] = '\0';
+    for (size_t i = 0; i < sizeof(kNsCaps) / sizeof(kNsCaps[0]); i++) {
+        if (!(caps & kNsCaps[i].cap))
+            continue;
+        const char *name = xis_ns_capability_name(kNsCaps[i].cap);
+        size_t len = strlen(out);
+        snprintf(out + len, outsz - len, "%s%s", len ? " " : "", name);
+    }
+    if (!out[0])
+        snprintf(out, outsz, "%s", _("(nenhuma)"));
+}
+
+static void ns_refresh_types_list(void)
+{
+    gtk_list_store_clear(g_ns_types_store);
+    for (int i = 0; i < g_ns_n_types; i++) {
+        char caps[256];
+        ns_caps_text(g_ns_types[i].capabilities, caps, sizeof(caps));
+        GtkTreeIter iter;
+        gtk_list_store_append(g_ns_types_store, &iter);
+        gtk_list_store_set(g_ns_types_store, &iter, 0, g_ns_types[i].name, 1, caps, -1);
+    }
+}
+
+static void ns_load_editor(void)
+{
+    g_ns_loading = TRUE;
+    gboolean have = g_ns_selected >= 0 && g_ns_selected < g_ns_n_types;
+    gtk_entry_set_text(GTK_ENTRY(g_ns_name_entry),
+                       have ? g_ns_types[g_ns_selected].name : "");
+    gtk_widget_set_sensitive(g_ns_name_entry, have);
+    for (size_t i = 0; i < sizeof(kNsCaps) / sizeof(kNsCaps[0]); i++) {
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(g_ns_cap_chk[i]),
+                                     have && (g_ns_types[g_ns_selected].capabilities &
+                                              kNsCaps[i].cap));
+        gtk_widget_set_sensitive(g_ns_cap_chk[i], have);
+    }
+    g_ns_loading = FALSE;
+}
+
+static void on_ns_type_selected(GtkTreeSelection *sel, gpointer data)
+{
+    (void)data;
+    GtkTreeModel *model;
+    GtkTreeIter iter;
+    if (gtk_tree_selection_get_selected(sel, &model, &iter)) {
+        GtkTreePath *path = gtk_tree_model_get_path(model, &iter);
+        g_ns_selected = gtk_tree_path_get_indices(path)[0];
+        gtk_tree_path_free(path);
+    } else {
+        g_ns_selected = -1;
+    }
+    ns_load_editor();
+}
+
+static void on_ns_name_changed(GtkEditable *editable, gpointer data)
+{
+    (void)data;
+    if (g_ns_loading || g_ns_selected < 0)
+        return;
+    const char *text = gtk_entry_get_text(GTK_ENTRY(editable));
+    g_strlcpy(g_ns_types[g_ns_selected].name, text,
+              sizeof(g_ns_types[g_ns_selected].name));
+    GtkTreeIter iter;
+    if (gtk_tree_model_iter_nth_child(GTK_TREE_MODEL(g_ns_types_store), &iter,
+                                      NULL, g_ns_selected))
+        gtk_list_store_set(g_ns_types_store, &iter, 0,
+                           g_ns_types[g_ns_selected].name, -1);
+}
+
+static void on_ns_cap_toggled(GtkToggleButton *chk, gpointer data)
+{
+    if (g_ns_loading || g_ns_selected < 0)
+        return;
+    uint32_t cap = GPOINTER_TO_UINT(data);
+    if (gtk_toggle_button_get_active(chk))
+        g_ns_types[g_ns_selected].capabilities |= cap;
+    else
+        g_ns_types[g_ns_selected].capabilities &= ~cap;
+    char caps[256];
+    ns_caps_text(g_ns_types[g_ns_selected].capabilities, caps, sizeof(caps));
+    GtkTreeIter iter;
+    if (gtk_tree_model_iter_nth_child(GTK_TREE_MODEL(g_ns_types_store), &iter,
+                                      NULL, g_ns_selected))
+        gtk_list_store_set(g_ns_types_store, &iter, 1, caps, -1);
+}
+
+static void on_ns_new_type(GtkWidget *widget, gpointer data)
+{
+    (void)widget;
+    (void)data;
+    if (g_ns_n_types >= XIS_NS_TYPES_MAX)
+        return;
+    XisNsType *t = &g_ns_types[g_ns_n_types];
+    snprintf(t->name, sizeof(t->name), "%s", _("Novo tipo"));
+    t->capabilities = 0;
+    g_ns_selected = g_ns_n_types++;
+    ns_refresh_types_list();
+    ns_load_editor();
+    gtk_widget_grab_focus(g_ns_name_entry);
+    gtk_editable_select_region(GTK_EDITABLE(g_ns_name_entry), 0, -1);
+}
+
+static void on_ns_remove_type(GtkWidget *widget, gpointer data)
+{
+    (void)widget;
+    (void)data;
+    if (g_ns_selected < 0)
+        return;
+    memmove(&g_ns_types[g_ns_selected], &g_ns_types[g_ns_selected + 1],
+            (size_t)(g_ns_n_types - g_ns_selected - 1) * sizeof(XisNsType));
+    g_ns_n_types--;
+    if (g_ns_selected >= g_ns_n_types)
+        g_ns_selected = g_ns_n_types - 1;
+    ns_refresh_types_list();
+    ns_load_editor();
+}
+
+static void on_ns_apply(GtkWidget *widget, gpointer data)
+{
+    (void)widget;
+    (void)data;
+    /* The config directory may not exist on a fresh account. */
+    char path[4096];
+    xis_ns_conf_path(path, sizeof(path));
+    char *dir = g_path_get_dirname(path);
+    g_mkdir_with_parents(dir, 0755);
+    g_free(dir);
+
+    if (xis_ns_types_save(g_ns_types, g_ns_n_types) == 0)
+        gtk_label_set_text(GTK_LABEL(g_ns_status_label), _("Tipos salvos."));
+    else
+        gtk_label_set_text(GTK_LABEL(g_ns_status_label),
+                           _("Nao foi possivel salvar os tipos."));
+}
+
+static void ns_refresh_live(GtkWidget *widget, gpointer data)
+{
+    (void)widget;
+    (void)data;
+    gtk_list_store_clear(g_ns_live_store);
+    XisNs *ns = xis_ns_connect(NULL, NULL);
+    if (!ns) {
+        gtk_label_set_text(GTK_LABEL(g_ns_live_status),
+                           _("Servidor sem X-NAMESPACE (ou kiconf fora do root)."));
+        return;
+    }
+    XisNsInfo infos[64];
+    int count = 0;
+    if (xis_ns_list(ns, infos, 64, &count) != 0) {
+        gtk_label_set_text(GTK_LABEL(g_ns_live_status),
+                           _("Nao foi possivel listar os namespaces."));
+        xis_ns_close(ns);
+        return;
+    }
+    int listed = count < 64 ? count : 64;
+    for (int i = 0; i < listed; i++) {
+        char caps[256];
+        ns_caps_text(infos[i].capabilities, caps, sizeof(caps));
+        GtkTreeIter iter;
+        gtk_list_store_append(g_ns_live_store, &iter);
+        gtk_list_store_set(g_ns_live_store, &iter, 0, infos[i].name,
+                           1, (int)infos[i].refcnt, 2, caps, -1);
+    }
+    xis_ns_close(ns);
+    char *text = g_strdup_printf(_("%d namespace(s) no servidor."), count);
+    gtk_label_set_text(GTK_LABEL(g_ns_live_status), text);
+    g_free(text);
+}
+
+static GtkWidget *ns_tree(GtkListStore *store, const char **titles, int n_cols)
+{
+    GtkWidget *view = gtk_tree_view_new_with_model(GTK_TREE_MODEL(store));
+    for (int col = 0; col < n_cols; col++) {
+        GtkCellRenderer *renderer = gtk_cell_renderer_text_new();
+        GtkTreeViewColumn *tvcol =
+            gtk_tree_view_column_new_with_attributes(titles[col], renderer,
+                                                     "text", col, NULL);
+        gtk_tree_view_column_set_expand(tvcol, col == n_cols - 1);
+        gtk_tree_view_append_column(GTK_TREE_VIEW(view), tvcol);
+    }
+    GtkWidget *scroll = gtk_scrolled_window_new(NULL, NULL);
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll),
+                                   GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
+    gtk_widget_set_size_request(scroll, -1, 110);
+    gtk_container_add(GTK_CONTAINER(scroll), view);
+    /* The view rides along so callers can reach its selection. */
+    g_object_set_data(G_OBJECT(scroll), "view", view);
+    return scroll;
+}
+
+static GtkWidget *build_namespace_section(void)
+{
+    g_ns_n_types = xis_ns_types_load(g_ns_types, XIS_NS_TYPES_MAX);
+    g_ns_selected = g_ns_n_types > 0 ? 0 : -1;
+
+    GtkWidget *row = gtk_hbox_new(FALSE, 6);
+
+    /* Left: type editor. */
+    GtkWidget *editor = gtk_vbox_new(FALSE, 4);
+    g_ns_types_store = gtk_list_store_new(2, G_TYPE_STRING, G_TYPE_STRING);
+    const char *type_titles[] = { _("Tipo"), _("Capacidades") };
+    GtkWidget *types_scroll = ns_tree(g_ns_types_store, type_titles, 2);
+    GtkWidget *types_view = g_object_get_data(G_OBJECT(types_scroll), "view");
+    g_signal_connect(gtk_tree_view_get_selection(GTK_TREE_VIEW(types_view)),
+                     "changed", G_CALLBACK(on_ns_type_selected), NULL);
+    gtk_box_pack_start(GTK_BOX(editor), types_scroll, TRUE, TRUE, 0);
+
+    GtkWidget *name_row = gtk_hbox_new(FALSE, 4);
+    gtk_box_pack_start(GTK_BOX(name_row), gtk_label_new(_("Nome:")), FALSE, FALSE, 0);
+    g_ns_name_entry = gtk_entry_new();
+    gtk_entry_set_max_length(GTK_ENTRY(g_ns_name_entry), XIS_NS_TYPE_NAME_MAX - 1);
+    g_signal_connect(g_ns_name_entry, "changed", G_CALLBACK(on_ns_name_changed), NULL);
+    gtk_box_pack_start(GTK_BOX(name_row), g_ns_name_entry, TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(editor), name_row, FALSE, FALSE, 0);
+
+    GtkWidget *caps_table = gtk_table_new(3, 2, FALSE);
+    for (size_t i = 0; i < sizeof(kNsCaps) / sizeof(kNsCaps[0]); i++) {
+        GtkWidget *chk = gtk_check_button_new_with_label(_(kNsCaps[i].label));
+        gtk_widget_set_tooltip_text(chk, _(kNsCaps[i].tooltip));
+        g_signal_connect(chk, "toggled", G_CALLBACK(on_ns_cap_toggled),
+                         GUINT_TO_POINTER(kNsCaps[i].cap));
+        g_ns_cap_chk[i] = chk;
+        gtk_table_attach(GTK_TABLE(caps_table), chk, (int)(i % 2), (int)(i % 2) + 1,
+                         (int)(i / 2), (int)(i / 2) + 1, GTK_FILL, GTK_FILL, 4, 1);
+    }
+    gtk_box_pack_start(GTK_BOX(editor), caps_table, FALSE, FALSE, 0);
+
+    GtkWidget *btn_row = gtk_hbox_new(FALSE, 4);
+    GtkWidget *new_btn = gtk_button_new_with_label(_("Novo"));
+    g_signal_connect(new_btn, "clicked", G_CALLBACK(on_ns_new_type), NULL);
+    GtkWidget *remove_btn = gtk_button_new_with_label(_("Remover"));
+    g_signal_connect(remove_btn, "clicked", G_CALLBACK(on_ns_remove_type), NULL);
+    GtkWidget *apply_btn = gtk_button_new_with_label(_("Aplicar"));
+    g_signal_connect(apply_btn, "clicked", G_CALLBACK(on_ns_apply), NULL);
+    gtk_box_pack_start(GTK_BOX(btn_row), new_btn, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(btn_row), remove_btn, FALSE, FALSE, 0);
+    gtk_box_pack_end(GTK_BOX(btn_row), apply_btn, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(editor), btn_row, FALSE, FALSE, 0);
+    g_ns_status_label = gtk_label_new("");
+    gtk_misc_set_alignment(GTK_MISC(g_ns_status_label), 0, 0.5);
+    gtk_box_pack_start(GTK_BOX(editor), g_ns_status_label, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(row), frame_with(_("Tipos de namespace"), editor),
+                       TRUE, TRUE, 0);
+
+    /* Right: live namespaces, read-only. */
+    GtkWidget *live = gtk_vbox_new(FALSE, 4);
+    g_ns_live_store = gtk_list_store_new(3, G_TYPE_STRING, G_TYPE_INT, G_TYPE_STRING);
+    const char *live_titles[] = { _("Namespace"), _("Clientes"), _("Capacidades") };
+    gtk_box_pack_start(GTK_BOX(live), ns_tree(g_ns_live_store, live_titles, 3),
+                       TRUE, TRUE, 0);
+    GtkWidget *live_btn_row = gtk_hbox_new(FALSE, 4);
+    g_ns_live_status = gtk_label_new("");
+    gtk_misc_set_alignment(GTK_MISC(g_ns_live_status), 0, 0.5);
+    gtk_box_pack_start(GTK_BOX(live_btn_row), g_ns_live_status, TRUE, TRUE, 0);
+    GtkWidget *refresh_btn = gtk_button_new_with_label(_("Atualizar"));
+    g_signal_connect(refresh_btn, "clicked", G_CALLBACK(ns_refresh_live), NULL);
+    gtk_box_pack_end(GTK_BOX(live_btn_row), refresh_btn, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(live), live_btn_row, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(row), frame_with(_("Namespaces existentes"), live),
+                       TRUE, TRUE, 0);
+
+    ns_refresh_types_list();
+    if (g_ns_selected >= 0) {
+        GtkTreePath *path = gtk_tree_path_new_from_indices(g_ns_selected, -1);
+        gtk_tree_selection_select_path(
+            gtk_tree_view_get_selection(GTK_TREE_VIEW(types_view)), path);
+        gtk_tree_path_free(path);
+    }
+    ns_load_editor();
+    ns_refresh_live(NULL, NULL);
+    return row;
+}
+
 GtkWidget *build_permissions_tab(void)
 {
     xisguard_get_status(&g_xg_baseline);
@@ -855,9 +1172,7 @@ GtkWidget *build_permissions_tab(void)
     /* Upper half: namespace type management (the namespace-types.conf
      * editor) lives here; the xisguard controls that used to sit here
      * moved into the first page of the notebook below. */
-    GtkWidget *ns_placeholder = gtk_label_new(_("Gerenciamento de tipos de namespace (em breve)."));
-    gtk_box_pack_start(GTK_BOX(outer), frame_with(_("Tipos de namespace"), ns_placeholder),
-                       FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(outer), build_namespace_section(), FALSE, FALSE, 0);
 
     /* First notebook page: what used to be the upper half -- execution
      * mode, warnings and their Aplicar button. */
