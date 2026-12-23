@@ -4460,6 +4460,12 @@ msgstr "Modifier (move/resize):"
 msgid "Foco segue o mouse:"
 msgstr "Focus follows mouse:"
 
+msgid "Foco volta para a janela anterior, em qualquer tela:"
+msgstr "Focus returns to the previous window, on any screen:"
+
+msgid "Ao fechar ou minimizar a janela com foco, o foco volta para a janela usada antes dela, mesmo que seja em outra tela. Desmarcado, o foco fica na mesma tela."
+msgstr "When the focused window closes or minimizes, focus returns to the window used before it, even on another screen. Unchecked, focus stays on the same screen."
+
 #: tabs/windows.c:509
 msgid ""
 "Uma janela enrolada desenrola enquanto o mouse esta sobre a barra de titulo "
