@@ -48,6 +48,7 @@ static GtkWidget *g_box;
 static guint g_poll_id;
 static gboolean g_has_wifi_device;
 static char g_expanded_dev[64]; /* device whose info box is open ("" = none) */
+static char g_qr_dev[64]; /* device whose Wi-Fi QR code is shown ("" = none; hidden until asked) */
 static GPtrArray *g_cur_devices, *g_cur_wifi; /* rows' callbacks point into these; replaced on each render */
 static gboolean g_show_more; /* "Mostrar mais": available Wi-Fi networks + inactive devices */
 
@@ -446,12 +447,22 @@ static gboolean on_qr_expose(GtkWidget *w, GdkEventExpose *ev, gpointer data)
     return TRUE;
 }
 
+/* Whether a "join this network" QR code can be made for `d` at all --
+ * a secured network whose password we couldn't read has none to show,
+ * so it gets no "Exibir QRCode" button either. (libqrencode missing
+ * still surfaces as build_wifi_qr() returning NULL.) */
+static gboolean wifi_qr_possible(NetDevice *d)
+{
+    gboolean open_net = !d->security[0] || strcmp(d->security, "--") == 0;
+    return d->ssid[0] && (open_net || d->psk[0]);
+}
+
 /* A scannable "join this network" code, or NULL when it can't be made
  * (no libqrencode, or a secured network whose password we couldn't read). */
 static GtkWidget *build_wifi_qr(NetDevice *d)
 {
     gboolean open_net = !d->security[0] || strcmp(d->security, "--") == 0;
-    if (!d->ssid[0] || (!open_net && !d->psk[0])) return NULL;
+    if (!wifi_qr_possible(d)) return NULL;
     GString *s = g_string_new("WIFI:T:");
     if (open_net) g_string_append(s, "nopass");
     else if (strstr(d->security, "WEP")) g_string_append(s, "WEP");
@@ -474,6 +485,15 @@ static GtkWidget *build_wifi_qr(NetDevice *d)
     g_object_set_data_full(G_OBJECT(area), "qr", m, (GDestroyNotify)qr_free);
     xisserve_a11y(area, _("QR code da rede"), _("Escaneie para conectar outro aparelho a esta rede"));
     return area;
+}
+
+static void on_qr_toggle(GtkWidget *btn, gpointer data)
+{
+    (void)btn;
+    NetDevice *d = data;
+    if (strcmp(g_qr_dev, d->device) == 0) g_qr_dev[0] = 0;
+    else g_strlcpy(g_qr_dev, d->device, sizeof(g_qr_dev));
+    rebuild();
 }
 
 /* Details box shown under an expanded connected device. */
@@ -500,8 +520,22 @@ static GtkWidget *build_info(NetDevice *d)
     GtkWidget *box = gtk_hbox_new(FALSE, 0);
     gtk_container_set_border_width(GTK_CONTAINER(box), 6);
     gtk_box_pack_start(GTK_BOX(box), table, TRUE, TRUE, 0);
-    GtkWidget *qr = build_wifi_qr(d);
-    if (qr) gtk_box_pack_end(GTK_BOX(box), qr, FALSE, FALSE, 0);
+    if (wifi_qr_possible(d)) {
+        /* The QR code encodes the network password, so it stays hidden
+         * behind a button until explicitly asked for -- opening the
+         * details (or the page) never puts it on screen by itself. */
+        gboolean shown = strcmp(g_qr_dev, d->device) == 0;
+        GtkWidget *side = gtk_vbox_new(FALSE, 4);
+        GtkWidget *btn = gtk_button_new_with_label(shown ? _("Ocultar QRCode") : _("Exibir QRCode"));
+        g_signal_connect(btn, "clicked", G_CALLBACK(on_qr_toggle), d);
+        xisserve_a11y(btn, NULL, d->ssid);
+        gtk_box_pack_start(GTK_BOX(side), btn, FALSE, FALSE, 0);
+        if (shown) {
+            GtkWidget *qr = build_wifi_qr(d);
+            if (qr) gtk_box_pack_start(GTK_BOX(side), qr, FALSE, FALSE, 0);
+        }
+        gtk_box_pack_end(GTK_BOX(box), side, FALSE, FALSE, 0);
+    }
     return box;
 }
 
@@ -511,6 +545,7 @@ static void on_info_toggle(GtkWidget *btn, gpointer data)
     NetDevice *d = data;
     if (strcmp(g_expanded_dev, d->device) == 0) g_expanded_dev[0] = 0;
     else g_strlcpy(g_expanded_dev, d->device, sizeof(g_expanded_dev));
+    g_qr_dev[0] = 0; /* QR starts hidden on every expansion */
     rebuild();
 }
 
@@ -834,6 +869,7 @@ void page_network_on_show(void)
 
 void page_network_on_hide(void)
 {
+    g_qr_dev[0] = 0; /* never come back to a QR code already on screen */
     if (g_poll_id) {
         g_source_remove(g_poll_id);
         g_poll_id = 0;
