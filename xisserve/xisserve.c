@@ -34,6 +34,7 @@
 #include "pages/pulse.h"
 
 #include "../shared/xis_spawn.h"
+#include "../shared/xis_namespace.h" /* xis_ns_strerror() */
 #include "../shared/xis_desktop_actions.h"
 
 #include <sys/file.h>
@@ -60,7 +61,7 @@
 #include "../shared/xis_direction.h"
 #include "../shared/xis_safefile.h"
 
-#define XISSERVE_VERSION "0.2.27"
+#define XISSERVE_VERSION "0.2.28"
 
 #define WIN_WIDTH 520
 #define WIN_HEIGHT 460
@@ -1371,7 +1372,7 @@ static void scan_dir_desktop_files(const char *dir, GPtrArray *apps, GHashTable 
  * then-XDG_DATA_DIRS precedence scan_apps_into() uses -- so a right-click
  * context menu can re-read the file for its [Desktop Action] groups
  * without keeping that in the persisted ResultEntry/on-disk apps cache. */
-static gboolean find_desktop_file_path(const char *basename, char *out, size_t outsz)
+gboolean xisserve_find_desktop_file_path(const char *basename, char *out, size_t outsz)
 {
     char home_apps[PATH_MAX];
     const char *xdg_data_home = getenv("XDG_DATA_HOME");
@@ -3277,6 +3278,69 @@ static void on_context_menu_selection_done(GtkWidget *menu, gpointer data)
     xisserve_transient_popup_end();
 }
 
+
+/* "Abrir em container" submenu for the result context menu: one entry
+ * per target from xis_spawn_ns_targets() (shared with applications.c's
+ * menu and, later, xispanel's), probed fresh each time the context
+ * menu opens. No protocol, no submenu -- the caller just doesn't add
+ * it. The launch data rides on the item itself, freed with it. */
+typedef struct {
+    char exec[1300];
+    XisSpawnNsTarget target;
+} ContainerLaunch;
+
+static void on_container_menu_item(GtkWidget *item, gpointer user_data)
+{
+    (void)user_data;
+    ContainerLaunch *launch = g_object_get_data(G_OBJECT(item), "container-launch");
+    XisSpawnNs target = { launch->target.kind,
+                          launch->target.name[0] ? launch->target.name : NULL,
+                          launch->target.capabilities };
+    int rc = xis_spawn_detached_ns(launch->exec, NULL, &target);
+    if (rc != 0)
+        fprintf(stderr, "xisserve: could not launch in container: %s\n",
+                rc > 0 ? xis_ns_strerror(rc) : "local failure");
+    hide_launcher();
+}
+
+static GtkWidget *build_container_submenu(ResultEntry *e)
+{
+    XisSpawnNsTarget targets[96];
+    int n = xis_spawn_ns_targets(targets, 96);
+    if (n <= 0) return NULL;
+
+    GtkWidget *submenu = gtk_menu_new();
+    gboolean separated_types = FALSE;
+    for (int i = 0; i < n; i++) {
+        char *label;
+        switch (targets[i].kind) {
+        case XIS_SPAWN_NS_ANON:
+            label = g_strdup(_("An\xc3\xb4nimo (anon)"));
+            break;
+        case XIS_SPAWN_NS_NEW:
+            if (!separated_types) {
+                gtk_menu_shell_append(GTK_MENU_SHELL(submenu),
+                                      gtk_separator_menu_item_new());
+                separated_types = TRUE;
+            }
+            label = g_strdup_printf(_("Novo container: %s"), targets[i].name);
+            break;
+        default:
+            label = g_strdup(targets[i].name);
+            break;
+        }
+        GtkWidget *item = gtk_menu_item_new_with_label(label);
+        g_free(label);
+        ContainerLaunch *launch = g_new(ContainerLaunch, 1);
+        g_strlcpy(launch->exec, e->exec, sizeof(launch->exec));
+        launch->target = targets[i];
+        g_object_set_data_full(G_OBJECT(item), "container-launch", launch, g_free);
+        g_signal_connect(item, "activate", G_CALLBACK(on_container_menu_item), NULL);
+        gtk_menu_shell_append(GTK_MENU_SHELL(submenu), item);
+    }
+    return submenu;
+}
+
 /* Right-click on a real (from_desktop) result offers "Adicionar aos
  * Favoritos"/"Remover dos Favoritos" -- plugin-synthetic results (no
  * stable id to persist) don't get the menu at all. Left-click launches,
@@ -3296,7 +3360,7 @@ static void show_result_context_menu(GtkTreeModel *model, GtkTreeIter *iter, gui
      * "Nova aba anonima"), listed above the favorite toggle the way
      * every DE that supports these draws them. */
     char desktop_path[PATH_MAX];
-    if (find_desktop_file_path(e->id, desktop_path, sizeof(desktop_path))) {
+    if (xisserve_find_desktop_file_path(e->id, desktop_path, sizeof(desktop_path))) {
         GArray *actions = load_desktop_actions(desktop_path);
         for (guint i = 0; i < actions->len; i++) {
             DesktopAction *act = &g_array_index(actions, DesktopAction, i);
@@ -3334,6 +3398,14 @@ static void show_result_context_menu(GtkTreeModel *model, GtkTreeIter *iter, gui
         }
 
         g_array_free(actions, TRUE);
+    }
+
+    GtkWidget *container_submenu = build_container_submenu(e);
+    if (container_submenu) {
+        GtkWidget *citem = gtk_menu_item_new_with_label(_("Abrir em container"));
+        gtk_menu_item_set_submenu(GTK_MENU_ITEM(citem), container_submenu);
+        gtk_menu_shell_append(GTK_MENU_SHELL(menu), citem);
+        gtk_menu_shell_append(GTK_MENU_SHELL(menu), gtk_separator_menu_item_new());
     }
 
     if (e->is_favorite && favorites_reorderable_now() && g_favorites_order->len > 1) {

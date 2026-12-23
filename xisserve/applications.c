@@ -24,6 +24,9 @@
 
 #include "../shared/xis_namespace.h" /* xis_ns_strerror() */
 #include "../shared/xis_spawn.h"
+#include "../shared/xis_desktop_actions.h"
+
+#include <limits.h>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -39,7 +42,8 @@ static void on_app_activate(GtkMenuItem *item, gpointer data)
 /* ---- "open in container" submenus --------------------------------------
  *
  * When the server offers X-NAMESPACE, each application item gains a
- * submenu: "Open" (the normal launch, in the root namespace) plus one
+ * submenu: "Abrir" (the normal launch, in the root namespace), the
+ * app's own [Desktop Action] jumplist entries, plus one
  * entry per container target. What those targets are -- anonymous,
  * the namespaces that exist right now, one new container per
  * configured type -- is shared/xis_spawn.c's xis_spawn_ns_targets(),
@@ -78,6 +82,12 @@ static void on_container_activate(GtkMenuItem *item, gpointer data)
                 rc > 0 ? xis_ns_strerror(rc) : "local failure");
 }
 
+static void on_desktop_action_activate(GtkMenuItem *item, gpointer data)
+{
+    (void)data;
+    run_detached(g_object_get_data(G_OBJECT(item), "action-exec"));
+}
+
 static void fill_container_submenu(GtkWidget *submenu, gpointer data)
 {
     ResultEntry *e = data;
@@ -85,9 +95,28 @@ static void fill_container_submenu(GtkWidget *submenu, gpointer data)
         return;
     g_object_set_data(G_OBJECT(submenu), "filled", GINT_TO_POINTER(1));
 
-    GtkWidget *open_item = gtk_menu_item_new_with_label(_("Open"));
+    GtkWidget *open_item = gtk_menu_item_new_with_label(_("Abrir"));
     g_signal_connect(open_item, "activate", G_CALLBACK(on_app_activate), e);
     gtk_menu_shell_append(GTK_MENU_SHELL(submenu), open_item);
+
+    /* The app's own [Desktop Action] jumplist (Firefox's private
+     * window and friends), same as the launcher's context menu --
+     * read from the .desktop file now, on first show, never cached. */
+    char desktop_path[PATH_MAX];
+    if (e->id[0] && xisserve_find_desktop_file_path(e->id, desktop_path,
+                                                    sizeof(desktop_path))) {
+        char names[6][128];
+        char execs[6][512];
+        int n = xis_desktop_load_actions(desktop_path, names, execs, 6);
+        for (int i = 0; i < n; i++) {
+            GtkWidget *aitem = gtk_menu_item_new_with_label(names[i]);
+            g_object_set_data_full(G_OBJECT(aitem), "action-exec",
+                                   g_strdup(execs[i]), g_free);
+            g_signal_connect(aitem, "activate",
+                             G_CALLBACK(on_desktop_action_activate), NULL);
+            gtk_menu_shell_append(GTK_MENU_SHELL(submenu), aitem);
+        }
+    }
     gtk_menu_shell_append(GTK_MENU_SHELL(submenu), gtk_separator_menu_item_new());
 
     gboolean separated_types = FALSE;
@@ -96,7 +125,7 @@ static void fill_container_submenu(GtkWidget *submenu, gpointer data)
         char *label;
         switch (t->kind) {
         case XIS_SPAWN_NS_ANON:
-            label = g_strdup(_("Anonymous (anon)"));
+            label = g_strdup(_("An\xc3\xb4nimo (anon)"));
             break;
         case XIS_SPAWN_NS_NEW:
             if (!separated_types) {
@@ -104,7 +133,7 @@ static void fill_container_submenu(GtkWidget *submenu, gpointer data)
                                       gtk_separator_menu_item_new());
                 separated_types = TRUE;
             }
-            label = g_strdup_printf(_("New container: %s"), t->name);
+            label = g_strdup_printf(_("Novo container: %s"), t->name);
             break;
         default: /* EXISTING: the namespace's own name */
             label = g_strdup(t->name);

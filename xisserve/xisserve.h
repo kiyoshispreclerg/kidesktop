@@ -154,6 +154,10 @@ int question_run(int argc, char **argv);
  * code. See applications.c and PROTOCOL.md. */
 int applications_run(int x, int y);
 
+/* Locates a .desktop basename's file on disk (home, then XDG data
+ * dirs) -- for re-reading its [Desktop Action] groups at menu time. */
+gboolean xisserve_find_desktop_file_path(const char *basename, char *out, size_t outsz);
+
 /* --keyboard: a mouse-driven on-screen QWERTY keyboard docked to the
  * bottom of the (output_x, output_y, output_w, output_h) rectangle --
  * output_w/output_h <= 0 falls back to the default screen's size. Own
