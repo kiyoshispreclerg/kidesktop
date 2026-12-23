@@ -61,6 +61,23 @@ typedef struct {
      * again re-arms every threshold rather than staying silent forever
      * after the first warning. */
     int low_notified_threshold;
+
+    /* Peripheral batteries (scope=Device: wireless mouse/keyboard
+     * behind a receiver), tracked for the same low-battery toast.
+     * Keyed by sysfs entry name; label is model_name when the driver
+     * publishes one. Bluetooth devices don't appear in
+     * /sys/class/power_supply -- those would need UPower, left for
+     * later. */
+#define ENERGY_MAX_DEVICES 8
+    struct {
+        char key[64];
+        char label[64];
+        int low_notified_threshold;
+        int present;
+        int pct_now;
+        EnergyState state_now;
+    } devices[ENERGY_MAX_DEVICES];
+    int n_devices;
 } EnergyPriv;
 
 static size_t read_file(const char *path, char *buf, size_t bufsz)
@@ -98,13 +115,41 @@ static void rstrip(char *s)
  * a panel icon when xisserve's --energy page (upower's own DisplayDevice
  * aggregate, which already makes the same distinction) is one click away
  * for the real breakdown. */
-static int find_battery(int *pct, EnergyState *state)
+static EnergyState read_state(const char *dir)
 {
+    char path[320], buf[64];
+    snprintf(path, sizeof(path), "/sys/class/power_supply/%s/status", dir);
+    if (read_file(path, buf, sizeof(buf))) {
+        rstrip(buf);
+        if (!strcmp(buf, "Charging")) {
+            return ENERGY_CHARGING;
+        }
+        if (!strcmp(buf, "Discharging")) {
+            return ENERGY_DISCHARGING;
+        }
+        if (!strcmp(buf, "Full")) {
+            return ENERGY_FULL;
+        }
+    }
+    return ENERGY_UNKNOWN;
+}
+
+/* One pass over /sys/class/power_supply per tick: the system battery
+ * for the icon (first Battery whose scope isn't "Device", as before)
+ * plus every device-scoped battery for low-battery toasts. Same
+ * readdir the icon already paid for -- no extra polling. */
+static void scan_power_supplies(EnergyPriv *ep)
+{
+    ep->have_battery = 0;
+    for (int i = 0; i < ep->n_devices; i++) {
+        ep->devices[i].present = 0;
+        ep->devices[i].pct_now = -1; /* no reading this tick */
+    }
     DIR *d = opendir("/sys/class/power_supply");
     if (!d) {
-        return 0;
+        ep->n_devices = 0;
+        return;
     }
-    int found = 0;
     struct dirent *de;
     while ((de = readdir(d))) {
         if (de->d_name[0] == '.') {
@@ -119,36 +164,62 @@ static int find_battery(int *pct, EnergyState *state)
         if (strcmp(buf, "Battery") != 0) {
             continue;
         }
+        int is_device = 0;
         snprintf(path, sizeof(path), "/sys/class/power_supply/%s/scope", de->d_name);
         if (read_file(path, buf, sizeof(buf))) {
             rstrip(buf);
-            if (!strcmp(buf, "Device")) {
-                continue;
-            }
+            is_device = !strcmp(buf, "Device");
         }
         snprintf(path, sizeof(path), "/sys/class/power_supply/%s/capacity", de->d_name);
-        if (!read_file(path, buf, sizeof(buf))) {
+        int have_pct = read_file(path, buf, sizeof(buf)) != 0;
+        int pct = have_pct ? atoi(buf) : -1;
+        EnergyState state = read_state(de->d_name);
+        if (!is_device) {
+            if (!have_pct) {
+                continue;
+            }
+            if (!ep->have_battery) {
+                ep->have_battery = 1;
+                ep->pct = pct;
+                ep->state = state;
+            }
             continue;
         }
-        *pct = atoi(buf);
-
-        snprintf(path, sizeof(path), "/sys/class/power_supply/%s/status", de->d_name);
-        *state = ENERGY_UNKNOWN;
-        if (read_file(path, buf, sizeof(buf))) {
-            rstrip(buf);
-            if (!strcmp(buf, "Charging")) {
-                *state = ENERGY_CHARGING;
-            } else if (!strcmp(buf, "Discharging")) {
-                *state = ENERGY_DISCHARGING;
-            } else if (!strcmp(buf, "Full")) {
-                *state = ENERGY_FULL;
+        int slot = -1;
+        for (int i = 0; i < ep->n_devices; i++) {
+            if (!strcmp(ep->devices[i].key, de->d_name)) {
+                slot = i;
+                break;
             }
         }
-        found = 1;
-        break;
+        if (slot < 0) {
+            if (ep->n_devices >= ENERGY_MAX_DEVICES) {
+                continue;
+            }
+            slot = ep->n_devices++;
+            snprintf(ep->devices[slot].key, sizeof(ep->devices[slot].key), "%.63s", de->d_name);
+            ep->devices[slot].low_notified_threshold = 100;
+            snprintf(path, sizeof(path), "/sys/class/power_supply/%s/model_name", de->d_name);
+            if (read_file(path, buf, sizeof(buf)) && buf[0]) {
+                rstrip(buf);
+                snprintf(ep->devices[slot].label, sizeof(ep->devices[slot].label), "%s", buf);
+            } else {
+                snprintf(ep->devices[slot].label, sizeof(ep->devices[slot].label), "%.63s", de->d_name);
+            }
+        }
+        ep->devices[slot].present = 1;
+        /* Asleep peripheral (no capacity this tick): keep its
+         * tracking and thresholds, just no reading to judge. */
+        ep->devices[slot].pct_now = pct;
+        ep->devices[slot].state_now = state;
     }
     closedir(d);
-    return found;
+    /* Prune devices that vanished (receiver unplugged). */
+    for (int i = ep->n_devices - 1; i >= 0; i--) {
+        if (!ep->devices[i].present) {
+            ep->devices[i] = ep->devices[--ep->n_devices];
+        }
+    }
 }
 
 static int energy_init(PanelWidget *w)
@@ -180,14 +251,18 @@ static int energy_init(PanelWidget *w)
 static const int ENERGY_LOW_THRESHOLDS[] = {5, 10, 20};
 #define N_ENERGY_LOW_THRESHOLDS ((int)(sizeof(ENERGY_LOW_THRESHOLDS) / sizeof(ENERGY_LOW_THRESHOLDS[0])))
 
-static void notify_low_battery(PanelWidget *w, int pct, int threshold)
+static void notify_low_battery(PanelWidget *w, int pct, int threshold, const char *label)
 {
     Panel *p = w->panel;
     const char *icon_name = threshold <= 5 ? "battery-empty" : threshold <= 10 ? "battery-caution" : "battery-low";
     ToastUrgency urgency = threshold <= 10 ? TOAST_URGENCY_CRITICAL : TOAST_URGENCY_NORMAL;
     cairo_surface_t *icon = panel_theme_icon(p, icon_name, 40);
-    char summary[64];
-    snprintf(summary, sizeof(summary), _("Bateria fraca: %d%%"), pct);
+    char summary[128];
+    if (label) {
+        snprintf(summary, sizeof(summary), _("Bateria fraca: %s, %d%%"), label, pct);
+    } else {
+        snprintf(summary, sizeof(summary), _("Bateria fraca: %d%%"), pct);
+    }
     /* Longer than an ordinary OSD's default (toast.c's TOAST_OSD_DEFAULT_MS)
      * -- this matters more than confirming a scroll/hotkey just landed. */
     toast_show_osd(icon, summary, NULL, pct, urgency, 6000, "battery-low");
@@ -199,7 +274,7 @@ static int energy_on_tick(PanelWidget *w, uint64_t now)
     w->next_tick_ms = now + ep->interval_ms;
     int o_have = ep->have_battery, o_pct = ep->pct;
     EnergyState o_state = ep->state;
-    ep->have_battery = find_battery(&ep->pct, &ep->state);
+    scan_power_supplies(ep);
 
     if (!ep->have_battery || ep->state != ENERGY_DISCHARGING) {
         ep->low_notified_threshold = 100;
@@ -207,8 +282,26 @@ static int energy_on_tick(PanelWidget *w, uint64_t now)
         for (int i = 0; i < N_ENERGY_LOW_THRESHOLDS; i++) {
             int threshold = ENERGY_LOW_THRESHOLDS[i];
             if (ep->pct <= threshold && ep->low_notified_threshold > threshold) {
-                notify_low_battery(w, ep->pct, threshold);
+                notify_low_battery(w, ep->pct, threshold, NULL);
                 ep->low_notified_threshold = threshold;
+                break;
+            }
+        }
+    }
+    for (int d = 0; d < ep->n_devices; d++) {
+        if (ep->devices[d].pct_now < 0) {
+            continue;
+        }
+        if (ep->devices[d].state_now != ENERGY_DISCHARGING) {
+            ep->devices[d].low_notified_threshold = 100;
+            continue;
+        }
+        for (int i = 0; i < N_ENERGY_LOW_THRESHOLDS; i++) {
+            int threshold = ENERGY_LOW_THRESHOLDS[i];
+            if (ep->devices[d].pct_now <= threshold &&
+                ep->devices[d].low_notified_threshold > threshold) {
+                notify_low_battery(w, ep->devices[d].pct_now, threshold, ep->devices[d].label);
+                ep->devices[d].low_notified_threshold = threshold;
                 break;
             }
         }
@@ -384,11 +477,22 @@ static int energy_on_button(PanelWidget *w, int button, int local_x, int local_y
 
 /* Low battery, by the same first threshold the low-battery toast fires
  * at -- and only while actually discharging, so a low but charging
- * battery doesn't count. */
+ * battery doesn't count. Peripherals count too: a dying mouse is as
+ * much a reason to surface the widget (inline=urgent) as the laptop. */
 static int energy_is_urgent(PanelWidget *w)
 {
     EnergyPriv *ep = w->priv;
-    return ep->have_battery && ep->state == ENERGY_DISCHARGING && ep->pct <= ENERGY_LOW_THRESHOLDS[N_ENERGY_LOW_THRESHOLDS - 1];
+    int first = ENERGY_LOW_THRESHOLDS[N_ENERGY_LOW_THRESHOLDS - 1];
+    if (ep->have_battery && ep->state == ENERGY_DISCHARGING && ep->pct <= first) {
+        return 1;
+    }
+    for (int i = 0; i < ep->n_devices; i++) {
+        if (ep->devices[i].pct_now >= 0 && ep->devices[i].state_now == ENERGY_DISCHARGING &&
+            ep->devices[i].pct_now <= first) {
+            return 1;
+        }
+    }
+    return 0;
 }
 
 const PanelWidgetOps energy_ops = {

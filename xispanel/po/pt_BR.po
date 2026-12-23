@@ -392,3 +392,6 @@ msgstr "xispanel: opção desconhecida '%s'\n"
 #, c-format
 msgid "xispanel: already running\n"
 msgstr "xispanel: já está em execução\n"
+
+msgid "Bateria fraca: %s, %d%%"
+msgstr "Bateria fraca: %s, %d%%"
