@@ -102,7 +102,7 @@
 #include <unistd.h>
 #include "../shared/xis_safefile.h"
 
-#define XISPANEL_VERSION "0.8.16"
+#define XISPANEL_VERSION "0.8.17"
 #define MAX_PANELS 8
 #define LINE_MAX_LEN 2048
 /* 128KB, not 4KB: GET_NOTIFICATIONS can hand back up to NOTIFD_MAX (50)
@@ -3304,7 +3304,6 @@ static void panel_activate(Panel *p)
     for (int i = 0; i < p->n_widgets; i++) {
         p->widgets[i].panel = p;
     }
-    panel_layout(p);
 
     if (p->mode == MODE_AUTOHIDE) {
         p->sensor_win = panel_create_sensor(p);
@@ -3312,11 +3311,25 @@ static void panel_activate(Panel *p)
     } else if (p->mode == MODE_CONTAINER) {
         p->mapped = 0; /* mapped by container_open() only */
     } else {
+        /* Map and paint the empty bar first (background only: no
+         * layout yet, so no widget draws), flush, and only then pay
+         * for widget init below -- the bar is on screen while the
+         * widgets load, instead of after. */
         XMapWindow(g_dpy, p->win);
         XRaiseWindow(g_dpy, p->win);
         p->mapped = 1;
+        panel_repaint(p);
+        XFlush(g_dpy);
         panel_update_edge_catcher(p);
     }
+
+    for (int i = 0; i < p->n_widgets; i++) {
+        PanelWidget *w = &p->widgets[i];
+        if (w->ops->init) {
+            w->ops->init(w);
+        }
+    }
+    panel_layout(p);
     p->dirty = 1;
 }
 
@@ -3409,9 +3422,11 @@ static void panel_add_widget(Panel *p, int order, const char *type, const char *
     if (ops->priv_size > 0) {
         w->priv = calloc(1, ops->priv_size);
     }
-    if (ops->init) {
-        ops->init(w);
-    }
+    /* init() is deferred to panel_activate(), after the empty bar is
+     * already mapped and painted: several inits scan .desktop files,
+     * load icons or probe the system, and none of that should delay
+     * the bar appearing. It also means init() sees the panel's
+     * resolved geometry/theme instead of pre-THEME defaults. */
 }
 
 /* ------------------------------------------------------------------ */
