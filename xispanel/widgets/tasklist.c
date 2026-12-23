@@ -22,6 +22,8 @@
  */
 #include "../xispanel.h"
 #include "../../shared/xis_desktop_actions.h"
+#include "../../shared/xis_namespace.h"
+#include "../../shared/xis_spawn.h"
 
 #include <X11/Xlib.h>
 #include <X11/Xatom.h>
@@ -44,12 +46,19 @@
 /* Cap on how many members a grouped button's Button1 pick-list or Button3
  * per-window-submenu tree actually lists -- see tasklist_on_button()'s
  * grouped handling. TASKLIST_GROUP_MENU_ITEM_CAP sizes the flat items[]/
- * depth[] arrays the Button3 tree needs: one title row per member plus up
- * to 21 of its own action/jumplist rows (7 fixed + up to 2 section
- * separators + 6 jumplist actions + 6 recent files -- see
- * tasklist_build_action_items()). */
+ * depth[] arrays the Button3 tree needs: one title row per member plus
+ * its own action/jumplist/container rows (TASKLIST_ACTION_ITEMS_CAP --
+ * see tasklist_build_action_items()). */
 #define TASKLIST_GROUP_MENU_MAX_MEMBERS 20
-#define TASKLIST_GROUP_MENU_ITEM_CAP (TASKLIST_GROUP_MENU_MAX_MEMBERS * 22)
+/* Container targets listed in a context menu's "Abrir em container"
+ * submenu (anon + existing namespaces + one per configured type, from
+ * xis_spawn_ns_targets()). */
+#define TASKLIST_MAX_NS_TARGETS 48
+/* Flat rows one real window's action menu can take: 8 fixed + mute +
+ * jumplist section (2 separators + 6 actions + 6 recents) + container
+ * section (separator + parent + targets + separator before the types). */
+#define TASKLIST_ACTION_ITEMS_CAP (8 + 1 + 14 + 2 + TASKLIST_MAX_NS_TARGETS + 1)
+#define TASKLIST_GROUP_MENU_ITEM_CAP (TASKLIST_GROUP_MENU_MAX_MEMBERS * (1 + TASKLIST_ACTION_ITEMS_CAP))
 #define TASKLIST_BTN_GAP 3
 #define TASKLIST_WIDE_MAXW 180
 /* Floor a wide-mode (title-showing) button can be shrunk down to when
@@ -275,10 +284,13 @@ typedef struct {
     Window menu_group_win[TASKLIST_GROUP_MENU_ITEM_CAP];
     int menu_group_local_idx[TASKLIST_GROUP_MENU_ITEM_CAP];
     int menu_group_n;
-    /* Whether the plain Button3 menu now open had the mute item: the item
-     * is only there while the app plays, so the indices after it shift --
-     * see tasklist_canonical_action(). */
-    int menu_audio;
+    /* Snapshot of the container targets the open context menu lists,
+     * probed fresh at menu-open time (xis_spawn_ns_targets()) and read
+     * back at selection time -- a namespace appearing/disappearing while
+     * the menu is up must not shift which target a row means. Same
+     * one-menu-at-a-time reasoning as menu_group_* above. */
+    XisSpawnNsTarget menu_ns[TASKLIST_MAX_NS_TARGETS];
+    int menu_ns_n;
 
     /* Signature of everything tasklist_paint() draws that can change on
      * its own between ticks (the task set, the active-window highlight,
@@ -408,14 +420,31 @@ static int command_exists(const char *name)
  * Returns 1 if a command was actually launched. `win` may be None when
  * there's no running window to ask (a pinned placeholder), which just
  * skips step 4. */
-static int tasklist_launch_class(TasklistPriv *tp, const char *wm_class, Window win)
+/* run_detached(), or the same command inside container target `ns`
+ * when one is given (the context menus' "Abrir em container" rows).
+ * A failed container setup launches nothing -- never falls back to
+ * running in root, which would silently defeat the point. */
+static void tasklist_run(const char *cmd, const XisSpawnNsTarget *ns)
+{
+    if (!ns) {
+        run_detached(cmd);
+        return;
+    }
+    XisSpawnNs target = {ns->kind, ns->name, ns->capabilities};
+    int rc = xis_spawn_detached_ns(cmd, NULL, &target);
+    if (rc != 0) {
+        fprintf(stderr, "xispanel: container launch failed: %s\n", xis_ns_strerror(rc));
+    }
+}
+
+static int tasklist_launch_class(TasklistPriv *tp, const char *wm_class, Window win, const XisSpawnNsTarget *ns)
 {
     if (!wm_class || !wm_class[0]) {
         return 0;
     }
     for (int i = 0; i < tp->n_pinned; i++) {
         if (strcmp(tp->pinned[i].wm_class, wm_class) == 0 && tp->pinned[i].exec[0]) {
-            run_detached(tp->pinned[i].exec);
+            tasklist_run(tp->pinned[i].exec, ns);
             return 1;
         }
     }
@@ -429,12 +458,12 @@ static int tasklist_launch_class(TasklistPriv *tp, const char *wm_class, Window 
 
     char exec[512];
     if (desktop_entry_find_by_wm_class(wm_class, NULL, 0, exec, sizeof(exec), NULL, 0, NULL, 0) && exec[0]) {
-        run_detached(exec);
+        tasklist_run(exec, ns);
         return 1;
     }
     if (sp && first_word[0] &&
         desktop_entry_find_by_wm_class(first_word, NULL, 0, exec, sizeof(exec), NULL, 0, NULL, 0) && exec[0]) {
-        run_detached(exec);
+        tasklist_run(exec, ns);
         return 1;
     }
 
@@ -453,7 +482,7 @@ static int tasklist_launch_class(TasklistPriv *tp, const char *wm_class, Window 
                 if (!strstr(target, " (deleted)") && !strchr(target, '\'') && access(target, X_OK) == 0) {
                     char quoted[PATH_MAX + 8];
                     snprintf(quoted, sizeof(quoted), "'%s'", target);
-                    run_detached(quoted);
+                    tasklist_run(quoted, ns);
                     return 1;
                 }
             }
@@ -469,7 +498,7 @@ static int tasklist_launch_class(TasklistPriv *tp, const char *wm_class, Window 
                 cmd[i] = (char)tolower((unsigned char)src[i]);
             }
             if (command_exists(cmd)) {
-                run_detached(cmd);
+                tasklist_run(cmd, ns);
                 return 1;
             }
         }
@@ -2237,20 +2266,72 @@ static int tasklist_jumplist_index_lookup(const TasklistJumplist *jl, int fixed_
     return 0;
 }
 
-/* Menu position of the mute item (only emitted while the app plays audio) and
- * the action number tasklist_apply_action() knows it by. Positions after it
- * shift by one in the menu; actions never do, so the jumplist numbering
- * stays what it always was. */
-#define TASKLIST_MUTE_POS 8
-#define TASKLIST_ACTION_MUTE 1000
 
-static int tasklist_canonical_action(int menu_pos, int has_audio)
+/* Local action numbers for the container rows, offset by the target's
+ * index into tp->menu_ns[] -- far above the fixed/jumplist numbering
+ * and TASKLIST_ACTION_MUTE so tasklist_apply_action() and the
+ * placeholder branch can tell them apart by range alone. */
+#define TASKLIST_ACTION_CONTAINER_BASE 2000
+
+/* Probes the server for container targets into tp->menu_ns[] -- called
+ * at every context-menu open, never cached across opens (namespaces
+ * come and go with the programs in them, and the type list is a file
+ * kiconf may have just rewritten). 0 targets (no X-NAMESPACE protocol
+ * visible) means the menus simply have no container section. */
+static void tasklist_ns_snapshot(TasklistPriv *tp)
 {
-    if (!has_audio || menu_pos < TASKLIST_MUTE_POS) {
-        return menu_pos;
-    }
-    return menu_pos == TASKLIST_MUTE_POS ? TASKLIST_ACTION_MUTE : menu_pos - 1;
+    tp->menu_ns_n = xis_spawn_ns_targets(tp->menu_ns, TASKLIST_MAX_NS_TARGETS);
 }
+
+/* Appends the "Abrir em container" section (separator, parent row at
+ * `base_depth`, one child per snapshot target at base_depth+1, with a
+ * separator before the first new-container type) to items[]/depth[]/
+ * local_idx[], advancing *n. No-op when the snapshot is empty. Caller
+ * sized the arrays for TASKLIST_MAX_NS_TARGETS + 3 more rows. */
+static void tasklist_container_append_items(TasklistPriv *tp, MenuItem *items, int *depth, int *local_idx,
+                                              int base_depth, int *n)
+{
+    if (tp->menu_ns_n <= 0) {
+        return;
+    }
+    items[*n].is_separator = 1;
+    depth[*n] = base_depth;
+    local_idx[*n] = -1;
+    (*n)++;
+    snprintf(items[*n].label, sizeof(items[*n].label), _("Abrir em container"));
+    items[*n].enabled = 1;
+    depth[*n] = base_depth;
+    local_idx[*n] = -1; /* has children -- its click never selects */
+    (*n)++;
+    int seen_new = 0;
+    for (int i = 0; i < tp->menu_ns_n; i++) {
+        const XisSpawnNsTarget *t = &tp->menu_ns[i];
+        if (t->kind == XIS_SPAWN_NS_NEW && !seen_new) {
+            seen_new = 1;
+            if (i > 0) {
+                items[*n].is_separator = 1;
+                depth[*n] = base_depth + 1;
+                local_idx[*n] = -1;
+                (*n)++;
+            }
+        }
+        if (t->kind == XIS_SPAWN_NS_ANON) {
+            snprintf(items[*n].label, sizeof(items[*n].label), _("Anônimo (anon)"));
+        } else if (t->kind == XIS_SPAWN_NS_NEW) {
+            snprintf(items[*n].label, sizeof(items[*n].label), _("Novo container: %s"), t->name);
+        } else {
+            snprintf(items[*n].label, sizeof(items[*n].label), "%s", t->name);
+        }
+        items[*n].enabled = 1;
+        depth[*n] = base_depth + 1;
+        local_idx[*n] = TASKLIST_ACTION_CONTAINER_BASE + i;
+        (*n)++;
+    }
+}
+
+/* Action number tasklist_apply_action() knows the mute row by -- far
+ * above the fixed/jumplist numbering, like the container rows below. */
+#define TASKLIST_ACTION_MUTE 1000
 
 /* Number of fixed items before the jumplist section of a real window's menu. */
 #define TASKLIST_FIXED_ITEMS 8
@@ -2298,48 +2379,72 @@ static void tasklist_toggle_capture_excluded(Window win)
 
 /* Builds the standard real-window context-menu items (0=minimize/restore,
  * 1=maximize/restore, 2=move, 3=close, [4]=separator, 5=pin/unpin,
- * 6=open another instance, 7=hide from screen capture, [8]=mute (only while `e` plays audio, see tasklist_canonical_action()), then jumplist actions/recent files) for `e`
- * into `items` (caller-zeroed, sized >= TASKLIST_FIXED_ITEMS + 3 + MAX_JUMPLIST_ACTIONS +
- * MAX_RECENT_ITEMS). Shared by the plain per-window Button3 menu and, per
- * group member, a grouped button's Button3 submenu (see
- * tasklist_on_button()) -- tasklist_apply_action() below is the exact
- * inverse, expecting this same numbering as its own local_idx. */
-static int tasklist_build_action_items(TasklistPriv *tp, const TaskEntry *e, MenuItem *items)
+ * 6=open another instance, 7=hide from screen capture, mute (only while
+ * `e` plays audio, TASKLIST_ACTION_MUTE), then jumplist actions/recent
+ * files, then the "Abrir em container" submenu when the server has
+ * X-NAMESPACE) for `e` into items[]/depth[]/local_idx[] (caller-zeroed,
+ * sized >= TASKLIST_ACTION_ITEMS_CAP). depth[] is relative to this menu
+ * (0, or 1 for the container children) -- a grouped button's caller
+ * adds its own title level on top. local_idx[] carries each row's
+ * action number for tasklist_apply_action() (-1 for separators and the
+ * container parent), so selection never has to re-derive numbering
+ * from positions the mute/container sections shift around. Shared by
+ * the plain per-window Button3 menu and, per group member, a grouped
+ * button's Button3 submenu (see tasklist_on_button()). */
+static int tasklist_build_action_items(TasklistPriv *tp, const TaskEntry *e, MenuItem *items, int *depth,
+                                         int *local_idx)
 {
     int n = 0;
     snprintf(items[n].label, sizeof(items[n].label), "%s", e->minimized ? _("Restaurar") : _("Minimizar"));
     items[n].enabled = 1;
+    local_idx[n] = n;
     n++;
     snprintf(items[n].label, sizeof(items[n].label), "%s", e->maximized ? _("Restaurar tamanho") : _("Maximizar"));
     items[n].enabled = 1;
+    local_idx[n] = n;
     n++;
     snprintf(items[n].label, sizeof(items[n].label), _("Mover"));
     items[n].enabled = 1;
+    local_idx[n] = n;
     n++;
     snprintf(items[n].label, sizeof(items[n].label), _("Fechar"));
     items[n].enabled = 1;
+    local_idx[n] = n;
     n++;
     items[n].is_separator = 1;
+    local_idx[n] = -1;
     n++;
     snprintf(items[n].label, sizeof(items[n].label), "%s", e->pinned ? _("Desafixar") : _("Fixar"));
     items[n].enabled = 1;
+    local_idx[n] = n;
     n++;
     snprintf(items[n].label, sizeof(items[n].label), _("Abrir nova instância"));
     items[n].enabled = 1;
+    local_idx[n] = n;
     n++;
     snprintf(items[n].label, sizeof(items[n].label), _("Ocultar da captura de tela"));
     items[n].enabled = 1;
     items[n].checked = tasklist_capture_excluded(e->win);
+    local_idx[n] = n;
     n++;
     if (e->audio) {
         snprintf(items[n].label, sizeof(items[n].label), "%s", e->audio == 2 ? _("Reativar o som") : _("Silenciar"));
         items[n].enabled = 1;
+        local_idx[n] = TASKLIST_ACTION_MUTE;
         n++;
     }
 
     TasklistJumplist jl;
     tasklist_resolve_jumplist(e->wm_class, tp->recent_max, &jl);
+    int jl_start = n;
     tasklist_jumplist_append_items(&jl, items, &n);
+    for (int i = jl_start; i < n; i++) {
+        /* Jumplist numbering is anchored at TASKLIST_FIXED_ITEMS (see
+         * tasklist_jumplist_index_lookup()), whatever the mute row did
+         * to the flat positions. */
+        local_idx[i] = items[i].is_separator ? -1 : TASKLIST_FIXED_ITEMS + (i - jl_start);
+    }
+    tasklist_container_append_items(tp, items, depth, local_idx, 0, &n);
     return n;
 }
 
@@ -2356,6 +2461,17 @@ static void tasklist_apply_action(PanelWidget *w, Window win, int local_idx)
 {
     TasklistPriv *tp = w->priv;
     int idx = tasklist_find(tp, win);
+
+    if (local_idx >= TASKLIST_ACTION_CONTAINER_BASE) {
+        int ti = local_idx - TASKLIST_ACTION_CONTAINER_BASE;
+        if (idx >= 0 && ti < tp->menu_ns_n) {
+            tasklist_launch_class(tp, tp->tasks[idx].wm_class, tp->tasks[idx].win, &tp->menu_ns[ti]);
+        }
+        XFlush(g_dpy);
+        tasklist_on_tick(w, now_ms());
+        w->panel->dirty = 1;
+        return;
+    }
 
     if (local_idx >= TASKLIST_FIXED_ITEMS && local_idx != TASKLIST_ACTION_MUTE) {
         /* index TASKLIST_FIXED_ITEMS.. is the jumplist section (actions, then recent files)
@@ -2406,7 +2522,7 @@ static void tasklist_apply_action(PanelWidget *w, Window win, int local_idx)
         break;
     case 6: /* Abrir nova instância -- same action as a middle click */
         if (idx >= 0) {
-            tasklist_launch_class(tp, tp->tasks[idx].wm_class, tp->tasks[idx].win);
+            tasklist_launch_class(tp, tp->tasks[idx].wm_class, tp->tasks[idx].win, NULL);
         }
         break;
     case 7: /* Ocultar da captura de tela -- the property is the state */
@@ -2456,7 +2572,13 @@ static void tasklist_menu_select(Panel *panel, PanelWidget *w, void *ctx, int in
         if (pi < 0 || pi >= tp->n_pinned) {
             return;
         }
-        if (index >= 2) {
+        int local_idx = (index >= 0 && index < tp->menu_group_n) ? tp->menu_group_local_idx[index] : -1;
+        if (local_idx >= TASKLIST_ACTION_CONTAINER_BASE) {
+            int ti = local_idx - TASKLIST_ACTION_CONTAINER_BASE;
+            if (ti < tp->menu_ns_n && tp->pinned[pi].exec[0]) {
+                tasklist_run(tp->pinned[pi].exec, &tp->menu_ns[ti]);
+            }
+        } else if (index >= 2) {
             /* index 2.. is the jumplist section (actions, then recent
              * files) -- re-resolved from wm_class rather than kept around
              * from when the menu was built, same "re-read rather than
@@ -2533,7 +2655,10 @@ static void tasklist_menu_select(Panel *panel, PanelWidget *w, void *ctx, int in
     }
 
     Window win = (Window)(uintptr_t)ctx;
-    tasklist_apply_action(w, win, tasklist_canonical_action(index, tp->menu_audio));
+    int local_idx = (index >= 0 && index < tp->menu_group_n) ? tp->menu_group_local_idx[index] : -1;
+    if (local_idx >= 0) {
+        tasklist_apply_action(w, win, local_idx);
+    }
 }
 
 static int tasklist_on_button(PanelWidget *w, int button, int local_x, int local_y, int root_x, int root_y)
@@ -2599,7 +2724,7 @@ static int tasklist_on_button(PanelWidget *w, int button, int local_x, int local
      * program", whether the button is a running window or a pinned
      * placeholder -- see tasklist_launch_class(). */
     if (button == Button2) {
-        return tasklist_launch_class(tp, e->wm_class, e->is_placeholder ? None : e->win);
+        return tasklist_launch_class(tp, e->wm_class, e->is_placeholder ? None : e->win, NULL);
     }
 
     /* A grouped button (display_count > 1, group=yes collapsing same-app
@@ -2636,6 +2761,7 @@ static int tasklist_on_button(PanelWidget *w, int button, int local_x, int local
             return 1;
         }
 
+        tasklist_ns_snapshot(tp);
         /* Button3: a title row (depth 0) per member, followed immediately
          * by its own action_items() block (depth 1) -- see
          * panel_menu_open_tree()'s items[]/depth[] doc comment in
@@ -2653,14 +2779,16 @@ static int tasklist_on_button(PanelWidget *w, int button, int local_x, int local
             tp->menu_group_local_idx[n] = -1;
             n++;
 
-            MenuItem sub[TASKLIST_FIXED_ITEMS + 3 + MAX_JUMPLIST_ACTIONS + MAX_RECENT_ITEMS];
+            MenuItem sub[TASKLIST_ACTION_ITEMS_CAP];
+            int sub_depth[TASKLIST_ACTION_ITEMS_CAP] = { 0 };
+            int sub_local[TASKLIST_ACTION_ITEMS_CAP] = { 0 };
             memset(sub, 0, sizeof(sub));
-            int sn = tasklist_build_action_items(tp, me, sub);
+            int sn = tasklist_build_action_items(tp, me, sub, sub_depth, sub_local);
             for (int k = 0; k < sn && n < TASKLIST_GROUP_MENU_ITEM_CAP; k++) {
                 items[n] = sub[k];
-                depth[n] = 1;
+                depth[n] = 1 + sub_depth[k];
                 tp->menu_group_win[n] = me->win;
-                tp->menu_group_local_idx[n] = sub[k].is_separator ? -1 : tasklist_canonical_action(k, me->audio != 0);
+                tp->menu_group_local_idx[n] = sub_local[k];
                 n++;
             }
         }
@@ -2712,19 +2840,28 @@ static int tasklist_on_button(PanelWidget *w, int button, int local_x, int local
             return 1;
         }
         if (button == Button3) {
-            MenuItem items[2 + 2 + MAX_JUMPLIST_ACTIONS + MAX_RECENT_ITEMS];
+            tasklist_ns_snapshot(tp);
+            MenuItem items[2 + 2 + MAX_JUMPLIST_ACTIONS + MAX_RECENT_ITEMS + 3 + TASKLIST_MAX_NS_TARGETS];
+            int depth[2 + 2 + MAX_JUMPLIST_ACTIONS + MAX_RECENT_ITEMS + 3 + TASKLIST_MAX_NS_TARGETS] = { 0 };
             memset(items, 0, sizeof(items));
             snprintf(items[0].label, sizeof(items[0].label), _("Abrir"));
             items[0].enabled = 1;
             items[0].is_separator = 0;
+            tp->menu_group_local_idx[0] = 0;
             snprintf(items[1].label, sizeof(items[1].label), _("Desafixar"));
             items[1].enabled = 1;
             items[1].is_separator = 0;
+            tp->menu_group_local_idx[1] = 1;
             int n = 2;
 
             TasklistJumplist jl;
             tasklist_resolve_jumplist(e->wm_class, tp->recent_max, &jl);
             tasklist_jumplist_append_items(&jl, items, &n);
+            for (int i = 2; i < n; i++) {
+                tp->menu_group_local_idx[i] = items[i].is_separator ? -1 : i;
+            }
+            tasklist_container_append_items(tp, items, depth, tp->menu_group_local_idx, 0, &n);
+            tp->menu_group_n = n;
 
             int pi = -1;
             for (int i = 0; i < tp->n_pinned; i++) {
@@ -2737,7 +2874,8 @@ static int tasklist_on_button(PanelWidget *w, int button, int local_x, int local
                 return 1;
             }
             void *ctx = (void *)(uintptr_t)(TASKLIST_PLACEHOLDER_CTX_TAG | (unsigned)pi);
-            panel_menu_open(w->panel, w, anchor_x, anchor_w, items, n, ctx, tasklist_menu_select);
+            panel_menu_open_tree(w->panel, w, anchor_x, anchor_w, items, depth, n, ctx, tasklist_menu_select,
+                                   NULL, NULL);
             return 1;
         }
         return 0;
@@ -2762,11 +2900,14 @@ static int tasklist_on_button(PanelWidget *w, int button, int local_x, int local
     }
 
     if (button == Button3) {
-        MenuItem items[TASKLIST_FIXED_ITEMS + 3 + MAX_JUMPLIST_ACTIONS + MAX_RECENT_ITEMS];
+        tasklist_ns_snapshot(tp);
+        MenuItem items[TASKLIST_ACTION_ITEMS_CAP];
+        int depth[TASKLIST_ACTION_ITEMS_CAP] = { 0 };
         memset(items, 0, sizeof(items));
-        int n = tasklist_build_action_items(tp, e, items);
-        tp->menu_audio = e->audio != 0;
-        panel_menu_open(w->panel, w, anchor_x, anchor_w, items, n, (void *)(uintptr_t)e->win, tasklist_menu_select);
+        int n = tasklist_build_action_items(tp, e, items, depth, tp->menu_group_local_idx);
+        tp->menu_group_n = n;
+        panel_menu_open_tree(w->panel, w, anchor_x, anchor_w, items, depth, n, (void *)(uintptr_t)e->win,
+                               tasklist_menu_select, NULL, NULL);
         return 1;
     }
 
