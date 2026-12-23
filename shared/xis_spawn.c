@@ -267,6 +267,7 @@ void xis_spawn_detached_env(const char *cmd, const char *const *env)
  * fork, and it exits as soon as the token question is settled --
  * the namespace itself then lives and dies with the program. */
 #include "xis_namespace.h"
+#include "xis_namespace_conf.h"
 
 #include <time.h>
 
@@ -459,4 +460,45 @@ int xis_spawn_detached_ns(const char *cmd, const char *const *env,
     ns_monitor_wait(&job);
     _exit(0);
 }
+int xis_spawn_ns_targets(XisSpawnNsTarget *out, int max)
+{
+    if (!out || max <= 0)
+        return 0;
+    XisNs *ns = xis_ns_connect(NULL, NULL);
+    if (!ns)
+        return 0;
+
+    int n = 0;
+    out[n].kind = XIS_SPAWN_NS_ANON;
+    out[n].name[0] = '\0';
+    out[n].capabilities = 0;
+    n++;
+
+    XisNsInfo infos[64];
+    int count = 0;
+    if (xis_ns_list(ns, infos, 64, &count) == 0) {
+        int listed = count < 64 ? count : 64;
+        for (int i = 0; i < listed && n < max; i++) {
+            if (strcmp(infos[i].name, "root") == 0 ||
+                strcmp(infos[i].name, "anon") == 0)
+                continue;
+            out[n].kind = XIS_SPAWN_NS_EXISTING;
+            strcpy(out[n].name, infos[i].name);
+            out[n].capabilities = 0;
+            n++;
+        }
+    }
+    xis_ns_close(ns);
+
+    XisNsType types[XIS_NS_TYPES_MAX];
+    int n_types = xis_ns_types_load(types, XIS_NS_TYPES_MAX);
+    for (int i = 0; i < n_types && n < max; i++) {
+        out[n].kind = XIS_SPAWN_NS_NEW;
+        strcpy(out[n].name, types[i].name);
+        out[n].capabilities = types[i].capabilities;
+        n++;
+    }
+    return n;
+}
+
 #endif /* !XIS_SPAWN_NO_NAMESPACE */

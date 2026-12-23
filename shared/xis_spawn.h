@@ -124,4 +124,26 @@ typedef struct {
 int xis_spawn_detached_ns(const char *cmd, const char *const *env,
                           const XisSpawnNs *ns);
 
+/* One entry of a launcher's "open in container" menu, ready to hand
+ * to xis_spawn_detached_ns(): name is the namespace for EXISTING and
+ * the type label for NEW, empty for ANON. Labels are the menu's own
+ * business (translation lives there); this is only the model. */
+typedef struct {
+    XisSpawnNsKind kind;
+    char name[256];
+    uint32_t capabilities; /* NEW only */
+} XisSpawnNsTarget;
+
+/* The container targets to offer right now, in menu order: the
+ * anonymous namespace, every other namespace that currently exists
+ * (root excluded -- that is the plain launch), then one NEW per
+ * configured type (xis_namespace_conf.h). Probes the server and
+ * re-reads the type file on every call, so call it when a menu
+ * opens, never cache it. Returns how many targets were filled, or
+ * 0 when the server offers no X-NAMESPACE protocol -- in which case
+ * the launcher shows no container options at all. Shared by every
+ * launcher menu (xisserve's GTK menu, xispanel's own) so they can
+ * never disagree about what exists. */
+int xis_spawn_ns_targets(XisSpawnNsTarget *out, int max);
+
 #endif /* XIS_SPAWN_H */

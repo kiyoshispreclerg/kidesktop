@@ -22,6 +22,9 @@
 
 #include "xisserve.h"
 
+#include "../shared/xis_namespace.h" /* xis_ns_strerror() */
+#include "../shared/xis_spawn.h"
+
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -30,6 +33,93 @@ static void on_app_activate(GtkMenuItem *item, gpointer data)
     (void)item;
     ResultEntry *e = data;
     run_detached(e->exec);
+}
+
+
+/* ---- "open in container" submenus --------------------------------------
+ *
+ * When the server offers X-NAMESPACE, each application item gains a
+ * submenu: "Open" (the normal launch, in the root namespace) plus one
+ * entry per container target. What those targets are -- anonymous,
+ * the namespaces that exist right now, one new container per
+ * configured type -- is shared/xis_spawn.c's xis_spawn_ns_targets(),
+ * so xispanel's menu will offer exactly the same list; this file only
+ * renders it as GTK items and translates the labels. Without the
+ * protocol the list is empty and the menu is exactly what it always
+ * was: items launch on click, no submenu.
+ *
+ * This process is one-shot, so asking for the targets once at startup
+ * is asking at menu-open time; nothing is cached across invocations.
+ * Submenus are filled lazily on first show: with ~550 applications,
+ * building every container submenu up front would multiply the widget
+ * count for menus almost nobody opens. */
+
+#define MAX_CONTAINER_TARGETS 96
+
+static XisSpawnNsTarget g_targets[MAX_CONTAINER_TARGETS];
+static int g_n_targets;
+
+typedef struct {
+    ResultEntry *entry;
+    XisSpawnNsTarget target;
+} ContainerLaunch;
+
+static void on_container_activate(GtkMenuItem *item, gpointer data)
+{
+    (void)item;
+    ContainerLaunch *launch = data;
+    XisSpawnNs target = { launch->target.kind,
+                          launch->target.name[0] ? launch->target.name : NULL,
+                          launch->target.capabilities };
+    int rc = xis_spawn_detached_ns(launch->entry->exec, NULL, &target);
+    if (rc != 0)
+        fprintf(stderr, "xisserve: could not launch %s in container: %s\n",
+                launch->entry->name,
+                rc > 0 ? xis_ns_strerror(rc) : "local failure");
+}
+
+static void fill_container_submenu(GtkWidget *submenu, gpointer data)
+{
+    ResultEntry *e = data;
+    if (g_object_get_data(G_OBJECT(submenu), "filled"))
+        return;
+    g_object_set_data(G_OBJECT(submenu), "filled", GINT_TO_POINTER(1));
+
+    GtkWidget *open_item = gtk_menu_item_new_with_label(_("Open"));
+    g_signal_connect(open_item, "activate", G_CALLBACK(on_app_activate), e);
+    gtk_menu_shell_append(GTK_MENU_SHELL(submenu), open_item);
+    gtk_menu_shell_append(GTK_MENU_SHELL(submenu), gtk_separator_menu_item_new());
+
+    gboolean separated_types = FALSE;
+    for (int i = 0; i < g_n_targets; i++) {
+        const XisSpawnNsTarget *t = &g_targets[i];
+        char *label;
+        switch (t->kind) {
+        case XIS_SPAWN_NS_ANON:
+            label = g_strdup(_("Anonymous (anon)"));
+            break;
+        case XIS_SPAWN_NS_NEW:
+            if (!separated_types) {
+                gtk_menu_shell_append(GTK_MENU_SHELL(submenu),
+                                      gtk_separator_menu_item_new());
+                separated_types = TRUE;
+            }
+            label = g_strdup_printf(_("New container: %s"), t->name);
+            break;
+        default: /* EXISTING: the namespace's own name */
+            label = g_strdup(t->name);
+            break;
+        }
+        GtkWidget *item = gtk_menu_item_new_with_label(label);
+        g_free(label);
+        ContainerLaunch *launch = g_new(ContainerLaunch, 1);
+        launch->entry = e;
+        launch->target = *t;
+        g_object_set_data_full(G_OBJECT(item), "container-launch", launch, g_free);
+        g_signal_connect(item, "activate", G_CALLBACK(on_container_activate), launch);
+        gtk_menu_shell_append(GTK_MENU_SHELL(submenu), item);
+    }
+    gtk_widget_show_all(submenu);
 }
 
 static void on_selection_done(GtkMenuShell *shell, gpointer data)
@@ -107,6 +197,7 @@ int applications_run(int x, int y)
      * the menu is built and popped up with only the icons already in
      * hand, and the rest fill in from an idle while it's on screen. */
     XisserveIconJob *job = xisserve_icon_job_new(apply_menu_icon, NULL);
+    g_n_targets = xis_spawn_ns_targets(g_targets, MAX_CONTAINER_TARGETS);
 
     GtkWidget *top = gtk_menu_new();
     for (guint i = 0; i < keys->len; i++) {
@@ -127,7 +218,14 @@ int applications_run(int x, int y)
                                               gtk_image_new_from_pixbuf(e->icon));
             else if (!have_icon)
                 xisserve_icon_job_add(job, e, item);
-            g_signal_connect(item, "activate", G_CALLBACK(on_app_activate), e);
+            if (g_n_targets > 0) {
+                GtkWidget *container_submenu = gtk_menu_new();
+                g_signal_connect(container_submenu, "show",
+                                 G_CALLBACK(fill_container_submenu), e);
+                gtk_menu_item_set_submenu(GTK_MENU_ITEM(item), container_submenu);
+            } else {
+                g_signal_connect(item, "activate", G_CALLBACK(on_app_activate), e);
+            }
             gtk_menu_shell_append(GTK_MENU_SHELL(submenu), item);
         }
         gtk_menu_shell_append(GTK_MENU_SHELL(top), cat_item);
