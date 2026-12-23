@@ -1253,17 +1253,24 @@ void focus_nothing(void)
 
 void focus_fallback(int output_idx, Client *leaving)
 {
+    /* The focus history itself (last_focus_serial) is already one global
+     * order; focus_fallback_global= only decides whether the fallback
+     * may follow it across outputs, or must stay on the leaving
+     * window's own output. Either way the pick has to be visible where
+     * it sits: mapped, not minimized, and on its own output's current
+     * desktop (or sticky). */
     Client *best = NULL;
-    if (output_idx >= 0 && output_idx < wm.output_count) {
-        int desktop = wm.outputs[output_idx].desktop;
-        for (Client *c = wm.clients; c; c = c->next) {
-            if (c == leaving || c->output != output_idx || !c->mapped || c->minimized)
-                continue;
-            if (!c->sticky && c->desktop != desktop)
-                continue;
-            if (!best || c->last_focus_serial > best->last_focus_serial)
-                best = c;
-        }
+    for (Client *c = wm.clients; c; c = c->next) {
+        if (c == leaving || !c->mapped || c->minimized)
+            continue;
+        if (c->output < 0 || c->output >= wm.output_count)
+            continue;
+        if (!wm.focus_fallback_global && c->output != output_idx)
+            continue;
+        if (!c->sticky && c->desktop != wm.outputs[c->output].desktop)
+            continue;
+        if (!best || c->last_focus_serial > best->last_focus_serial)
+            best = c;
     }
     if (best)
         focus_client(best);

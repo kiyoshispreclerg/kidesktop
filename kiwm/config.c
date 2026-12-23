@@ -71,6 +71,7 @@ static void apply_builtin_defaults(void)
     wm.shade_peek = false;
     wm.shade_peek_delay = 400;
     wm.focus_raise_on_release = false;
+    wm.focus_fallback_global = true;
     wm.focus_stealing_prevention = FSP_NONE;
     wm.force_unflip = FORCE_UNFLIP_AUTO;
     wm.appmenu_command[0] = '\0';
@@ -449,6 +450,12 @@ static void write_default_config(const char *path)
         "# Titlebar clicks and ModKey drags always act on press.\n"
         "focus_raise_on_release=0\n"
         "\n"
+        "# When the focused window closes or minimizes, where focus goes:\n"
+        "# 1 (default) back to the most recently focused window overall,\n"
+        "# whichever screen it is on; 0 to the most recently focused\n"
+        "# window on the same screen only.\n"
+        "focus_fallback_global=1\n"
+        "\n"
         "# Show a themed on-screen overlay while holding key_window_next's\n"
         "# shortcut (window list) or key_desktop_next's (per-output desktop\n"
         "# grid) -- Alt+Tab and ModKey+Tab by default -- only switching\n"
@@ -672,6 +679,8 @@ static void load_config_file(void)
             wm.shade_peek_delay = n < 0 ? 0 : n > 5000 ? 5000 : n;
         } else if (strcmp(key, "focus_raise_on_release") == 0) {
             wm.focus_raise_on_release = atoi(val) != 0;
+        } else if (strcmp(key, "focus_fallback_global") == 0) {
+            wm.focus_fallback_global = atoi(val) != 0;
         } else if (strcmp(key, "appmenu_command") == 0) {
             snprintf(wm.appmenu_command, sizeof(wm.appmenu_command), "%s", val);
         } else if (strcmp(key, "clipboard_command") == 0) {

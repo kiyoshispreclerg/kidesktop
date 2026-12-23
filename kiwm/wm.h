@@ -1301,6 +1301,15 @@ typedef struct {
      * see clickraise.c. */
     bool focus_raise_on_release;
 
+    /* kiwm.conf's focus_fallback_global= (default on): when the focused
+     * window closes or minimizes, focus returns to the most recently
+     * focused window overall, whichever output it is on -- the focus
+     * history (Client::last_focus_serial) is already global, this only
+     * decides whether the fallback may cross outputs. Off keeps the
+     * fallback on the leaving window's own output. See client.c's
+     * focus_fallback(). */
+    bool focus_fallback_global;
+
     /* How much a window asking for focus on its own behalf is trusted --
      * kiwm.conf's focus_stealing_prevention=, FSP_NONE by default (see
      * FocusStealingPrevention above and client.c's

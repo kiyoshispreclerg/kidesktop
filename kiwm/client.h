@@ -31,9 +31,10 @@ void focus_init_nofocus_window(void);
 /* Points the keyboard at wm.nofocus_win and clears wm.focused. */
 void focus_nothing(void);
 /* The focused window is going away (closed, withdrawn, minimized): hands
- * focus to the most recently focused window left on output_idx's current
- * desktop, or to nothing (focus_nothing()) when there is none. `leaving`
- * is never picked. */
+ * focus to the most recently focused window left -- overall, across
+ * outputs, with focus_fallback_global= on (the default), or on
+ * output_idx's current desktop only with it off -- or to nothing
+ * (focus_nothing()) when there is none. `leaving` is never picked. */
 void focus_fallback(int output_idx, Client *leaving);
 
 void close_client(Client *c);
