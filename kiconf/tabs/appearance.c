@@ -33,6 +33,7 @@ static GtkWidget *g_kidesktop_theme_combo;
 static GtkWidget *g_color_scheme_combo;
 static GtkWidget *g_font_general_btn;
 static GtkWidget *g_font_mono_btn;
+static GtkWidget *g_font_antialias_combo, *g_font_hintstyle_combo, *g_font_rgba_combo;
 static GtkWidget *g_export_other_check;
 
 /* ---- installed-theme scanning ----------------------------------------- */
@@ -255,6 +256,9 @@ typedef struct {
     char color_bg[16], color_fg[16], color_base[16];
     char color_accent[16], color_selection_bg[16], color_selection_fg[16];
     char font_general[NAME_LEN], font_monospace[NAME_LEN];
+    /* Font smoothing; unset = system defaults (antialias -1, empty). */
+    int font_antialias;
+    char font_hintstyle[16], font_rgba[8];
     char gtk2_theme[NAME_LEN], gtk3_theme[NAME_LEN], gtk4_theme[NAME_LEN];
     char icon_theme[NAME_LEN], qt_style[NAME_LEN];
     int export_other_desktops;
@@ -275,6 +279,8 @@ static void appearance_defaults(Appearance *a)
     a->color_accent[0] = a->color_selection_bg[0] = a->color_selection_fg[0] = '\0';
     snprintf(a->font_general, sizeof(a->font_general), "Sans 10");
     snprintf(a->font_monospace, sizeof(a->font_monospace), "Monospace 10");
+    a->font_antialias = -1;
+    a->font_hintstyle[0] = a->font_rgba[0] = '\0';
     /* KiTheme when installed, same check as kiconfd's kitheme_installed(). */
     char user_kt[PATH_MAX];
     snprintf(user_kt, sizeof(user_kt), "%s/.themes/KiTheme/gtk-2.0/gtkrc", g_get_home_dir());
@@ -323,6 +329,9 @@ static void load_appearance(Appearance *a)
         else SET("color_selection_fg", color_selection_fg);
         else SET("font_general", font_general);
         else SET("font_monospace", font_monospace);
+        else if (!strcmp(key, "font_antialias")) a->font_antialias = val[0] ? (atoi(val) ? 1 : 0) : -1;
+        else SET("font_hintstyle", font_hintstyle);
+        else SET("font_rgba", font_rgba);
         else SET("gtk2_theme", gtk2_theme);
         else SET("gtk3_theme", gtk3_theme);
         else SET("gtk4_theme", gtk4_theme);
@@ -424,6 +433,16 @@ static void save_appearance_cb(GtkWidget *widget, gpointer data)
     gchar *qtstyle = combo_active_text_or(g_qt_style_combo, "Fusion");
     snprintf(a.qt_style, sizeof(a.qt_style), "%s", qtstyle);
     g_free(qtstyle);
+    {
+        static const int aa[] = {-1, 1, 0};
+        static const char *hint[] = {"", "hintnone", "hintslight", "hintmedium", "hintfull"};
+        static const char *rgba[] = {"", "none", "rgb", "bgr", "vrgb", "vbgr"};
+        a.font_antialias = aa[gtk_combo_box_get_active(GTK_COMBO_BOX(g_font_antialias_combo))];
+        snprintf(a.font_hintstyle, sizeof(a.font_hintstyle), "%s",
+                 hint[gtk_combo_box_get_active(GTK_COMBO_BOX(g_font_hintstyle_combo))]);
+        snprintf(a.font_rgba, sizeof(a.font_rgba), "%s",
+                 rgba[gtk_combo_box_get_active(GTK_COMBO_BOX(g_font_rgba_combo))]);
+    }
     a.export_other_desktops = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(g_export_other_check)) ? 1 : 0;
 
     gchar *kitheme = theme_combo_value(g_kidesktop_theme_combo);
@@ -451,6 +470,9 @@ static void save_appearance_cb(GtkWidget *widget, gpointer data)
     fprintf(f, "color_selection_fg = %s\n", a.color_selection_fg);
     fprintf(f, "font_general = %s\n", a.font_general);
     fprintf(f, "font_monospace = %s\n", a.font_monospace);
+    fprintf(f, "font_antialias = %s\n", a.font_antialias < 0 ? "" : (a.font_antialias ? "1" : "0"));
+    fprintf(f, "font_hintstyle = %s\n", a.font_hintstyle);
+    fprintf(f, "font_rgba = %s\n", a.font_rgba);
     fprintf(f, "gtk2_theme = %s\n", a.gtk2_theme);
     fprintf(f, "gtk3_theme = %s\n", a.gtk3_theme);
     fprintf(f, "gtk4_theme = %s\n", a.gtk4_theme);
@@ -761,12 +783,51 @@ GtkWidget *build_appearance_tab(void)
     gtk_box_pack_start(GTK_BOX(left), frame_with(_("Cores"), colors_table), FALSE, FALSE, 0);
     memcpy(&g_loaded, &a, sizeof(a));
 
-    /* Fonts */
-    GtkWidget *fonts_table = gtk_table_new(2, 2, FALSE);
+    /* Fonts + smoothing. Combo indexes map to the value tables in
+     * save_appearance_cb(); first entry of each is "system default",
+     * which leaves the setting unset everywhere. */
+    GtkWidget *fonts_table = gtk_table_new(5, 2, FALSE);
     g_font_general_btn = gtk_font_button_new_with_font(a.font_general);
     labeled_row(fonts_table, 0, _("Fonte geral:"), g_font_general_btn);
     g_font_mono_btn = gtk_font_button_new_with_font(a.font_monospace);
     labeled_row(fonts_table, 1, _("Fonte monoespacada:"), g_font_mono_btn);
+    g_font_antialias_combo = gtk_combo_box_new_text();
+    gtk_combo_box_append_text(GTK_COMBO_BOX(g_font_antialias_combo), _("Padrao do sistema"));
+    gtk_combo_box_append_text(GTK_COMBO_BOX(g_font_antialias_combo), _("Ativado"));
+    gtk_combo_box_append_text(GTK_COMBO_BOX(g_font_antialias_combo), _("Desativado"));
+    gtk_combo_box_set_active(GTK_COMBO_BOX(g_font_antialias_combo),
+                             a.font_antialias < 0 ? 0 : (a.font_antialias ? 1 : 2));
+    labeled_row(fonts_table, 2, _("Anti-aliasing:"), g_font_antialias_combo);
+    g_font_hintstyle_combo = gtk_combo_box_new_text();
+    {
+        static const char *labels[] = {"Padrao do sistema", "Nenhum", "Leve", "Medio", "Completo"};
+        static const char *values[] = {"", "hintnone", "hintslight", "hintmedium", "hintfull"};
+        int idx = 0;
+        for (int i = 0; i < 5; i++) {
+            gtk_combo_box_append_text(GTK_COMBO_BOX(g_font_hintstyle_combo), _(labels[i]));
+            if (!strcmp(values[i], a.font_hintstyle))
+                idx = i;
+        }
+        gtk_combo_box_set_active(GTK_COMBO_BOX(g_font_hintstyle_combo), idx);
+    }
+    gtk_widget_set_tooltip_text(g_font_hintstyle_combo,
+        _("Ajuste das letras a grade de pixels: mais nitidez, forma um pouco deformada."));
+    labeled_row(fonts_table, 3, _("Hinting:"), g_font_hintstyle_combo);
+    g_font_rgba_combo = gtk_combo_box_new_text();
+    {
+        static const char *labels[] = {"Padrao do sistema", "Nenhum", "RGB", "BGR", "VRGB", "VBGR"};
+        static const char *values[] = {"", "none", "rgb", "bgr", "vrgb", "vbgr"};
+        int idx = 0;
+        for (int i = 0; i < 6; i++) {
+            gtk_combo_box_append_text(GTK_COMBO_BOX(g_font_rgba_combo), _(labels[i]));
+            if (!strcmp(values[i], a.font_rgba))
+                idx = i;
+        }
+        gtk_combo_box_set_active(GTK_COMBO_BOX(g_font_rgba_combo), idx);
+    }
+    gtk_widget_set_tooltip_text(g_font_rgba_combo,
+        _("Renderizacao subpixel (ordem das faixas do LCD). Nenhum = so tons de cinza."));
+    labeled_row(fonts_table, 4, _("Subpixel:"), g_font_rgba_combo);
     gtk_box_pack_start(GTK_BOX(left), frame_with(_("Fontes"), fonts_table), FALSE, FALSE, 0);
 
     g_export_other_check = gtk_check_button_new_with_label(

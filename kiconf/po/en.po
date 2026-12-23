@@ -4871,3 +4871,27 @@ msgstr "Options:"
 
 msgid "Layout de teclado"
 msgstr "Keyboard layout"
+
+msgid "Leve"
+msgstr "Slight"
+
+msgid "Medio"
+msgstr "Medium"
+
+msgid "Completo"
+msgstr "Full"
+
+msgid "Anti-aliasing:"
+msgstr "Anti-aliasing:"
+
+msgid "Ajuste das letras a grade de pixels: mais nitidez, forma um pouco deformada."
+msgstr "Fits letter shapes to the pixel grid: sharper, slightly deformed shapes."
+
+msgid "Hinting:"
+msgstr "Hinting:"
+
+msgid "Renderizacao subpixel (ordem das faixas do LCD). Nenhum = so tons de cinza."
+msgstr "Subpixel rendering (LCD stripe order). None = grayscale only."
+
+msgid "Subpixel:"
+msgstr "Subpixel:"
