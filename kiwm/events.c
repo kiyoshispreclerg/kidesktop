@@ -2172,6 +2172,64 @@ void events_poll_stale_drag(void)
     finish_drag(root_x, root_y);
 }
 
+/* The keyboard left the window kiwm thinks is focused, without kiwm
+ * moving it: a desktop layer taking focus on a wallpaper click
+ * (xisback does exactly that on Button1), an application focusing
+ * itself or one of its own windows, focus reverting to PointerRoot.
+ * kiwm selects FocusChange on every client window but used to ignore
+ * these events, so wm.focused -- and the focused decoration, and
+ * _NET_ACTIVE_WINDOW -- kept naming a window that no longer received
+ * a single keystroke. Worse, clicking that window again called
+ * focus_client() with wm.focused already equal to it, which sends no
+ * SetInputFocus, so the keyboard stayed wherever it had gone until
+ * some other window took focus first.
+ *
+ * So believe the server: ask where the focus actually is now and make
+ * the model match. Another managed window means focus_client() it
+ * (decoration and history follow reality); a tracked popup keeps the
+ * client as wm.focused, as popup_focus_released() expects; anything
+ * else -- desktop layer, root, None, our own nofocus window -- means
+ * nothing is focused, and the decoration says so.
+ *
+ * Only a plain (mode Normal) departure counts. Grab/Ungrab/
+ * WhileGrabbed are a keyboard grab borrowing the focus (the OSD, a
+ * menu), not losing it, and detail Inferior is the focus moving into
+ * a child of the same client, which is the application arranging its
+ * own interior. Our own focus_client() moves also land here, but by
+ * then wm.focused already names the new window, so the event's
+ * window is not it and this returns. */
+static void handle_focus_out(xcb_focus_out_event_t *ev)
+{
+    if (!wm.focused || ev->event != wm.focused->window)
+        return;
+    if (ev->mode != XCB_NOTIFY_MODE_NORMAL || ev->detail == XCB_NOTIFY_DETAIL_INFERIOR)
+        return;
+
+    xcb_get_input_focus_reply_t *reply =
+        xcb_get_input_focus_reply(wm.conn, xcb_get_input_focus(wm.conn), NULL);
+    if (!reply)
+        return;
+    xcb_window_t now = reply->focus;
+    free(reply);
+
+    if (now == wm.focused->window || now == wm.focused->frame)
+        return;
+    if (wm.focused_popup != XCB_NONE && now == wm.focused_popup)
+        return;
+
+    Client *other = find_client_window(now);
+    if (other && other != wm.focused) {
+        focus_client(other);
+        return;
+    }
+
+    Client *old = wm.focused;
+    wm.focused = NULL;
+    draw_decoration(old);
+    ewmh_update_active_window();
+    xcb_flush(wm.conn);
+}
+
 /* The newest server timestamp kiwm has been handed -- see wm.h's
  * KiWM::last_event_time. Only these event types carry one, and only the
  * ones kiwm actually selects for can turn up here. */
@@ -2375,6 +2433,9 @@ void handle_event(xcb_generic_event_t *event)
         }
         break;
     }
+    case XCB_FOCUS_OUT:
+        handle_focus_out((xcb_focus_out_event_t *)event);
+        break;
     case XCB_KEY_PRESS:
         handle_key_press((xcb_key_press_event_t *)event);
         break;
