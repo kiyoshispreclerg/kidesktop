@@ -14,6 +14,9 @@ $(info kiwm: atk/atk-bridge-2.0 not found via pkg-config -- building without scr
 endif
 
 CPPFLAGS := $(shell pkg-config --cflags $(PKGS))
+# kiwm never launches into containers: keep xis_spawn.c's namespace
+# half (and the Xlib dependency it brings) out of the window manager.
+CPPFLAGS += -DXIS_SPAWN_NO_NAMESPACE
 LDLIBS := $(shell pkg-config --libs $(PKGS)) -lm
 
 PREFIX ?= /usr/local

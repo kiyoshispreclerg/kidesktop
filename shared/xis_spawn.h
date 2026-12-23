@@ -113,10 +113,14 @@ typedef struct {
  * to tell the user or fall back to a plain launch. NONE/ROOT always
  * return 0.
  *
- * Only programs that link shared/xis_namespace.c and compile this
- * file with -DXIS_SPAWN_WITH_NAMESPACE get the implementation;
- * the other xis_spawn users (kiwm, xiskeys, ...) never launch into
- * containers and gain no Xlib dependency from this declaration. */
+ * Whether the server offers the protocol at all is a runtime
+ * question, answered by xis_ns_connect(): a launcher shows its
+ * container options only when that succeeds, and this function
+ * simply returns an error when it does not. The implementation is
+ * compiled in by default, which means compiling xis_namespace.c
+ * and linking Xlib; a program that never launches into containers
+ * (kiwm, xisback, xiskeys, kiconfd) defines XIS_SPAWN_NO_NAMESPACE
+ * instead and carries none of it. */
 int xis_spawn_detached_ns(const char *cmd, const char *const *env,
                           const XisSpawnNs *ns);
 

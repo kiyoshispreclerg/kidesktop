@@ -254,7 +254,7 @@ void xis_spawn_detached_env(const char *cmd, const char *const *env)
     spawn_exec(cmd, env);
 }
 
-#ifdef XIS_SPAWN_WITH_NAMESPACE
+#ifndef XIS_SPAWN_NO_NAMESPACE
 /* Container launches (xis_spawn_detached_ns). The setup -- namespace,
  * token, cookie file -- happens in the caller, synchronously, so a
  * failure is reported before anything is launched; the waiting does
@@ -459,4 +459,4 @@ int xis_spawn_detached_ns(const char *cmd, const char *const *env,
     ns_monitor_wait(&job);
     _exit(0);
 }
-#endif /* XIS_SPAWN_WITH_NAMESPACE */
+#endif /* !XIS_SPAWN_NO_NAMESPACE */

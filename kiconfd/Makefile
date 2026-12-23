@@ -1,6 +1,8 @@
 # kiconfd - session settings daemon for KiDesktop
 CC ?= gcc
 CFLAGS ?= -Wall -Wextra -O2
+# Never launches into containers: keep xis_spawn.c's namespace half out.
+CFLAGS += -DXIS_SPAWN_NO_NAMESPACE
 LIBS := $(shell pkg-config --cflags --libs x11 xcursor xrandr xi)
 
 PREFIX ?= /usr/local

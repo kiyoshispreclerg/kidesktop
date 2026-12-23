@@ -1,6 +1,8 @@
 # xiskeys - global hotkey daemon for KiDesktop
 CC ?= gcc
 CFLAGS ?= -Wall -Wextra -O2
+# Never launches into containers: keep xis_spawn.c's namespace half out.
+CFLAGS += -DXIS_SPAWN_NO_NAMESPACE
 LIBS := -lX11
 
 PREFIX ?= /usr/local
