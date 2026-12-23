@@ -80,7 +80,7 @@
 #include <unistd.h>
 #include "../shared/xis_safefile.h"
 
-#define KISESSION_VERSION "0.1.22"
+#define KISESSION_VERSION "0.1.23"
 
 #define MAX_ARGS 16
 #define MAX_PIDS_PER_SVC 4
@@ -1559,8 +1559,12 @@ static void run_after(void)
     if (!g_after[0]) {
         return;
     }
-    fprintf(stderr, "kisession: running 'systemctl %s'\n", g_after);
-    const char *const argv[] = {"systemctl", g_after, NULL};
+    /* elogind (Devuan, no systemd) has no systemctl; its loginctl takes
+     * the same poweroff/reboot verbs. */
+    char found[PATH_MAX];
+    const char *tool = find_in_path("systemctl", found, sizeof(found)) ? "systemctl" : "loginctl";
+    fprintf(stderr, "kisession: running '%s %s'\n", tool, g_after);
+    const char *const argv[] = {tool, g_after, NULL};
     run_and_wait(argv);
 }
 

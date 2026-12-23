@@ -61,7 +61,7 @@
 #include "../shared/xis_direction.h"
 #include "../shared/xis_safefile.h"
 
-#define XISSERVE_VERSION "0.2.32"
+#define XISSERVE_VERSION "0.2.33"
 
 #define WIN_WIDTH 520
 #define WIN_HEIGHT 460
@@ -2954,13 +2954,17 @@ static gboolean check_parent_alive(gpointer data)
 
 typedef struct {
     const char *label;
-    const char *probe_bin; /* must resolve via $PATH for this button to be shown; NULL = always shown */
+    const char *probe_bin; /* one of these "|"-separated names must resolve via $PATH for this
+                            * button to be shown; NULL = always shown */
     const char *cmd;       /* shell command run (after confirmation) on click; NULL = stub, no action yet */
     const char *confirm_msg;
 } PowerAction;
 
 /* systemd-logind's `systemctl` covers shutdown/reboot/suspend on any
- * systemd system without needing a desktop-specific tool; "Bloquear tela"
+ * systemd system without needing a desktop-specific tool, and elogind's
+ * `loginctl` (Devuan and other non-systemd systems) takes the same
+ * verbs -- the buttons probe for either and the commands fall back the
+ * same way kiconfd's lidpower already does; "Bloquear tela"
  * runs kilock (i3lock) directly, so it works without logind too;
  * "Trocar usuario" only has a real answer under LightDM's `dm-tool`. Both
  * are hidden unless their tool is actually installed.
@@ -2983,11 +2987,12 @@ typedef struct {
 #define KISESSION_THEN(action)                                                                         \
     "echo " action " > \"" KISESSION_RT "/kisession.after\"; "                                         \
     "kill -USR1 \"$(cat \"" KISESSION_RT "/kisession.pid\" 2>/dev/null)\" 2>/dev/null "               \
-    "|| { rm -f \"" KISESSION_RT "/kisession.after\"; systemctl " action "; }"
+    "|| { rm -f \"" KISESSION_RT "/kisession.after\"; systemctl " action " || loginctl " action "; }"
 static const PowerAction kPowerActions[] = {
-    {N_("Desligar"), "systemctl", KISESSION_THEN("poweroff"), N_("Desligar o computador agora?")},
-    {N_("Reiniciar"), "systemctl", KISESSION_THEN("reboot"), N_("Reiniciar o computador agora?")},
-    {N_("Suspender"), "systemctl", "systemctl suspend", N_("Suspender o computador agora?")},
+    {N_("Desligar"), "systemctl|loginctl", KISESSION_THEN("poweroff"), N_("Desligar o computador agora?")},
+    {N_("Reiniciar"), "systemctl|loginctl", KISESSION_THEN("reboot"), N_("Reiniciar o computador agora?")},
+    {N_("Suspender"), "systemctl|loginctl", "systemctl suspend || loginctl suspend || pm-suspend",
+     N_("Suspender o computador agora?")},
     {N_("Sair"), NULL,
      "rm -f \"" KISESSION_RT "/kisession.after\"; "
      "kill -USR1 \"$(cat \"" KISESSION_RT "/kisession.pid\" 2>/dev/null)\" 2>/dev/null",
@@ -3009,10 +3014,15 @@ gboolean xisserve_power_action_visible(int i)
 {
     const PowerAction *action = &kPowerActions[i];
     if (!action->probe_bin) return TRUE;
-    gchar *found = g_find_program_in_path(action->probe_bin);
-    if (!found) return FALSE;
-    g_free(found);
-    return TRUE;
+    gchar **names = g_strsplit(action->probe_bin, "|", -1);
+    gboolean found = FALSE;
+    for (int n = 0; names[n] && !found; n++) {
+        gchar *path = g_find_program_in_path(names[n]);
+        found = path != NULL;
+        g_free(path);
+    }
+    g_strfreev(names);
+    return found;
 }
 
 const char *xisserve_power_action_label(int i)
