@@ -40,6 +40,13 @@ MOFILES := $(foreach lang,$(LINGUAS),po/$(lang).mo)
 # LTR/RTL decision (titlebar order, title/menu alignment, OSD order).
 SRCS := main.c config.c atoms.c output.c decoration.c density.c pango_text.c ewmh.c client.c events.c selection.c osd.c tabbox-cover.c menu.c outline.c findcursor.c keybind.c shape.c grip.c sync.c clickraise.c capture.c $(A11Y_SRCS) ../shared/xis_spawn.c ../shared/xis_direction.c ../shared/xis_sound.c ../shared/xis_safefile.c
 OBJS := $(SRCS:.c=.o)
+# xis_spawn.o is the one shared object that must not actually be
+# shared: kiwm compiles it with XIS_SPAWN_NO_NAMESPACE, xispanel and
+# xisserve without, and a ../shared/xis_spawn.o left by whichever
+# built last would silently be reused by the others (undefined
+# xis_spawn_detached_ns at link time, or Xlib symbols in kiwm).
+# Keep kiwm's copy local.
+OBJS := $(subst ../shared/xis_spawn.o,xis_spawn.o,$(OBJS))
 HDRS := $(wildcard *.h)
 
 all: kiwm
@@ -48,6 +55,9 @@ kiwm: $(OBJS)
 	$(CC) $(CFLAGS) -o $@ $(OBJS) $(LDLIBS)
 
 %.o: %.c $(HDRS)
+	$(CC) $(CFLAGS) $(CPPFLAGS) -c -o $@ $<
+
+xis_spawn.o: ../shared/xis_spawn.c ../shared/xis_spawn.h
 	$(CC) $(CFLAGS) $(CPPFLAGS) -c -o $@ $<
 
 # ---- translations (see po/README.md for the day-to-day workflow) ----------
