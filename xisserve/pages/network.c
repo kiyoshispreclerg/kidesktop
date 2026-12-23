@@ -47,6 +47,7 @@ static GtkWidget *g_root;
 static GtkWidget *g_box;
 static guint g_poll_id;
 static gboolean g_has_wifi_device;
+static gboolean g_wifi_radio_on = TRUE; /* nmcli radio wifi, as of the last fetch */
 static char g_expanded_dev[64]; /* device whose info box is open ("" = none) */
 static char g_qr_dev[64]; /* device whose Wi-Fi QR code is shown ("" = none; hidden until asked) */
 static GPtrArray *g_cur_devices, *g_cur_wifi; /* rows' callbacks point into these; replaced on each render */
@@ -235,6 +236,18 @@ static GPtrArray *fetch_wifi(void)
     return rows;
 }
 
+/* `nmcli radio wifi` prints "enabled"/"disabled" -- the software
+ * airplane-mode switch for every Wi-Fi adapter at once. */
+static gboolean fetch_wifi_radio(void)
+{
+    FILE *f = run("LC_ALL=C nmcli radio wifi 2>/dev/null");
+    if (!f) return TRUE;
+    char line[64] = "";
+    if (!fgets(line, sizeof(line), f)) line[0] = 0;
+    pclose(f);
+    return strstr(line, "disabled") == NULL;
+}
+
 /* ---- actions -------------------------------------------------------------- */
 
 static void rebuild(void);
@@ -250,6 +263,15 @@ static void on_device_toggle(GtkWidget *btn, gpointer data)
     gboolean connected = strstr(d->state, "disconnected") == NULL && strstr(d->state, "unavailable") == NULL;
     snprintf(cmd, sizeof(cmd), "nmcli device %s %s", connected ? "disconnect" : "connect", dq);
     run_detached(cmd);
+    rebuild();
+}
+
+static void on_wifi_radio_toggled(GtkToggleButton *btn, gpointer data)
+{
+    (void)data;
+    gboolean on = gtk_toggle_button_get_active(btn);
+    g_wifi_radio_on = on; /* optimistic; the next fetch confirms */
+    run_detached(on ? "nmcli radio wifi on" : "nmcli radio wifi off");
     rebuild();
 }
 
@@ -637,15 +659,23 @@ static void clear_rows(void)
     g_list_free(children);
 }
 
-/* Header (title + "Atualizar") shared by the loading and the loaded view. */
+/* Header row shared by the loading and the loaded view: the Wi-Fi
+ * radio toggle (only when a wireless adapter exists -- the page title
+ * already says "Rede", so no label is lost) plus the action buttons. */
 static void build_header(void)
 {
     GtkWidget *top = gtk_hbox_new(FALSE, 4);
-    GtkWidget *title = gtk_label_new(NULL);
-    gtk_label_set_markup(GTK_LABEL(title), "<b>Rede</b>");
-    gtk_misc_set_alignment(GTK_MISC(title), 0.0f, 0.5f);
-    style_fg(title);
-    gtk_box_pack_start(GTK_BOX(top), title, TRUE, TRUE, 0);
+    if (g_has_wifi_device) {
+        GtkWidget *wifi = gtk_check_button_new_with_label(_("Wi-Fi"));
+        xisserve_style_check(wifi);
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(wifi), g_wifi_radio_on);
+        g_signal_connect(wifi, "toggled", G_CALLBACK(on_wifi_radio_toggled), NULL);
+        xisserve_a11y(wifi, NULL, _("Ativar ou desativar o Wi-Fi"));
+        gtk_box_pack_start(GTK_BOX(top), wifi, TRUE, TRUE, 0);
+    } else {
+        GtkWidget *spacer = gtk_label_new(NULL);
+        gtk_box_pack_start(GTK_BOX(top), spacer, TRUE, TRUE, 0);
+    }
     GtkWidget *rescan_btn = gtk_button_new_with_label(_("Atualizar"));
     g_signal_connect(rescan_btn, "clicked", G_CALLBACK(on_rescan_clicked), NULL);
     gtk_box_pack_start(GTK_BOX(top), rescan_btn, FALSE, FALSE, 0);
@@ -691,14 +721,16 @@ static void on_more_clicked(GtkButton *btn, gpointer data)
  * "Mostrar mais". */
 static void render_result(GPtrArray *devices, GPtrArray *wifi)
 {
+    g_has_wifi_device = FALSE;
+    for (guint i = 0; i < devices->len; i++) {
+        if (strcmp(((NetDevice *)g_ptr_array_index(devices, i))->type, "wifi") == 0) g_has_wifi_device = TRUE;
+    }
     clear_rows();
     build_header();
 
-    g_has_wifi_device = FALSE;
     guint n_active = 0, n_inactive = 0, n_avail = 0;
     for (guint i = 0; i < devices->len; i++) {
         NetDevice *d = g_ptr_array_index(devices, i);
-        if (strcmp(d->type, "wifi") == 0) g_has_wifi_device = TRUE;
         if (is_connected_state(d->state)) {
             n_active++;
             gtk_box_pack_start(GTK_BOX(g_box), build_device_row(d), FALSE, FALSE, 0);
@@ -756,6 +788,7 @@ static void render_result(GPtrArray *devices, GPtrArray *wifi)
  * main loop (which also serves every other page and the control socket). */
 typedef struct {
     gboolean rescan;
+    gboolean wifi_radio_on;
     GPtrArray *devices, *wifi;
 } NetJob;
 
@@ -769,6 +802,7 @@ static void start_job(gboolean rescan);
 static gboolean job_done(gpointer data)
 {
     NetJob *job = data;
+    g_wifi_radio_on = job->wifi_radio_on;
     render_result(job->devices, job->wifi);
     g_have_data = TRUE;
     /* The rows' callbacks hold pointers into these, so they live until the
@@ -807,6 +841,7 @@ static gpointer job_thread(gpointer data)
     for (guint i = 0; i < job->devices->len; i++) {
         if (strcmp(((NetDevice *)g_ptr_array_index(job->devices, i))->type, "wifi") == 0) has_wifi = TRUE;
     }
+    job->wifi_radio_on = has_wifi ? fetch_wifi_radio() : TRUE;
     job->wifi = has_wifi ? fetch_wifi() : g_ptr_array_new_with_free_func(g_free);
     g_idle_add(job_done, job);
     return NULL;
