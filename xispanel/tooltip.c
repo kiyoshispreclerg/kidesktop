@@ -132,6 +132,12 @@ typedef struct {
      * 0 unless g_has_thumb, in which case it's g_thumb_h + THUMB_MARGIN,
      * pushed down to make room for the thumbnail drawn at the top. */
     int content_y0;
+    /* Single-item thumbnail's actually-drawn size: the window fitted
+     * into the g_thumb_w x g_thumb_h box preserving aspect (never
+     * upscaled), so layout uses this instead of the box -- otherwise
+     * a wide window letterboxes inside the box and leaves a blank
+     * band between the picture and the title below it. */
+    int thumb_eff_w, thumb_eff_h;
 
     /* Only meaningful when g_has_group -- see the comment above. */
     int group_shown_n; /* items actually laid out (<= g_group_n) */
@@ -650,10 +656,10 @@ static int thumb_bbox(int *out_x, int *out_y, int *out_w, int *out_h)
         return 0;
     }
     if (g_has_thumb) {
-        *out_x = (int)((g_popup->width - g_thumb_w) / 2.0);
+        *out_x = (int)((g_popup->width - g_popup->thumb_eff_w) / 2.0);
         *out_y = pad_y();
-        *out_w = g_thumb_w;
-        *out_h = g_thumb_h;
+        *out_w = g_popup->thumb_eff_w;
+        *out_h = g_popup->thumb_eff_h;
         return 1;
     }
     if (!g_has_group || !g_popup->group_thumbs || g_popup->group_shown_n <= 0) {
@@ -694,7 +700,8 @@ static void draw_thumb_cells(cairo_t *cr)
                          g_thumb_h);
         }
     } else {
-        thumb_paint(cr, g_thumb_win, (g_popup->width - g_thumb_w) / 2.0, pad_y(), g_thumb_w, g_thumb_h);
+        thumb_paint(cr, g_thumb_win, (g_popup->width - g_popup->thumb_eff_w) / 2.0, pad_y(),
+                    g_popup->thumb_eff_w, g_popup->thumb_eff_h);
     }
 }
 
@@ -768,8 +775,8 @@ static void draw_popup(cairo_t *cr)
     }
 
     if (g_has_thumb) {
-        double thumb_x = (g_popup->width - g_thumb_w) / 2.0;
-        if (!thumb_paint(cr, g_thumb_win, thumb_x, pad_y(), g_thumb_w, g_thumb_h)) {
+        double thumb_x = (g_popup->width - g_popup->thumb_eff_w) / 2.0;
+        if (!thumb_paint(cr, g_thumb_win, thumb_x, pad_y(), g_popup->thumb_eff_w, g_popup->thumb_eff_h)) {
             /* Window closed/unmapped between query_thumb() and now, or
              * the compositor just stopped -- fall through with just the
              * reserved blank space rather than resizing the popup
@@ -938,6 +945,32 @@ static void paint_popup(void)
  * thumbnail) -- unchanged from before grouped tooltips existed, just
  * extracted so show_popup() can pick between this and
  * show_popup_group_layout() below. */
+/* Fitted thumbnail size for g_thumb_win inside the configured box,
+ * mirroring paint_scaled()'s fit in thumb.c. Falls back to the whole
+ * box when the geometry can't be read (window just closed). */
+static void thumb_eff_size(int *out_w, int *out_h)
+{
+    *out_w = g_thumb_w;
+    *out_h = g_thumb_h;
+    Window root;
+    int gx, gy;
+    unsigned gw, gh, gborder, gdepth;
+    if (!XGetGeometry(g_dpy, g_thumb_win, &root, &gx, &gy, &gw, &gh, &gborder, &gdepth) ||
+        gw == 0 || gh == 0) {
+        return;
+    }
+    double scale = (double)g_thumb_w / gw < (double)g_thumb_h / gh
+                       ? (double)g_thumb_w / gw
+                       : (double)g_thumb_h / gh;
+    if (scale > 1.0) {
+        scale = 1.0;
+    }
+    *out_w = (int)(gw * scale + 0.5);
+    *out_h = (int)(gh * scale + 0.5);
+    if (*out_w < 1) *out_w = 1;
+    if (*out_h < 1) *out_h = 1;
+}
+
 static void show_popup_single_layout(TooltipPopup *pop)
 {
     /* Measure against a throwaway surface first -- need width/height to
@@ -956,11 +989,14 @@ static void show_popup_single_layout(TooltipPopup *pop)
     cairo_surface_destroy(probe_surf);
 
     int close_reserve = g_closable ? (TOOLTIP_CLOSE_ICON + 6) : 0;
-    if (g_has_thumb && g_closable && text_w > g_thumb_w - close_reserve) {
+    if (g_has_thumb) {
+        thumb_eff_size(&pop->thumb_eff_w, &pop->thumb_eff_h);
+    }
+    if (g_has_thumb && g_closable && text_w > pop->thumb_eff_w - close_reserve) {
         /* The close icon sits at the preview's right edge, so a long
          * title ellipsizes within the preview's width instead of
          * widening the popup and running under the icon. */
-        text_w = g_thumb_w - close_reserve;
+        text_w = pop->thumb_eff_w - close_reserve;
     }
     pop->width = text_w + pad_x() * 2 + close_reserve;
     /* `body_h`/`pop->height` below are relative to content_y0, i.e. they
@@ -988,11 +1024,11 @@ static void show_popup_single_layout(TooltipPopup *pop)
     }
 
     if (g_has_thumb) {
-        int thumb_row_w = g_thumb_w + pad_x() * 2;
+        int thumb_row_w = pop->thumb_eff_w + pad_x() * 2;
         if (thumb_row_w > pop->width) {
             pop->width = thumb_row_w;
         }
-        pop->content_y0 = pad_y() + g_thumb_h + THUMB_MARGIN;
+        pop->content_y0 = pad_y() + pop->thumb_eff_h + THUMB_MARGIN;
     } else {
         pop->content_y0 = 0;
     }
@@ -1017,7 +1053,7 @@ static void show_popup_single_layout(TooltipPopup *pop)
     /* Right edge aligned with the preview (mirroring the title's left
      * alignment with it), or with the content padding when there is
      * no preview. */
-    pop->close_x = g_has_thumb ? (pop->width - g_thumb_w) / 2 + g_thumb_w - TOOLTIP_CLOSE_ICON
+    pop->close_x = g_has_thumb ? (pop->width - pop->thumb_eff_w) / 2 + pop->thumb_eff_w - TOOLTIP_CLOSE_ICON
                                : pop->width - pad_x() - TOOLTIP_CLOSE_ICON;
     pop->close_y = pop->content_y0 + close_y_in_body;
     pop->close_w = TOOLTIP_CLOSE_ICON;
@@ -1740,8 +1776,8 @@ static Window thumb_at(int x, int y)
             }
         }
     } else if (g_has_thumb && g_popup) {
-        int tx = (g_popup->width - g_thumb_w) / 2;
-        if (x >= tx && x < tx + g_thumb_w && y >= pad_y() && y < pad_y() + g_thumb_h) {
+        int tx = (g_popup->width - g_popup->thumb_eff_w) / 2;
+        if (x >= tx && x < tx + g_popup->thumb_eff_w && y >= pad_y() && y < pad_y() + g_popup->thumb_eff_h) {
             return g_thumb_win;
         }
     }
