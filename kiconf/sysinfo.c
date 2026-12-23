@@ -270,7 +270,7 @@ static void pci_kernel_driver(const char *slot, char *out, size_t outsz)
         return;
     target[n] = '\0';
     const char *base = strrchr(target, '/');
-    snprintf(out, outsz, "%s", base ? base + 1 : target);
+    snprintf(out, outsz, "%.*s", (int)(outsz - 1), base ? base + 1 : target);
 }
 
 /* DDX drivers the X server loaded, from its log's LoadModule lines.

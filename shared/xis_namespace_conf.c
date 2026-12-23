@@ -98,7 +98,7 @@ static int parse_line(char *line, XisNsType *type)
         caps |= cap;
     }
 
-    snprintf(type->name, sizeof(type->name), "%s", name);
+    memcpy(type->name, name, strlen(name) + 1); /* length checked above */
     type->capabilities = caps;
     return 1;
 }
