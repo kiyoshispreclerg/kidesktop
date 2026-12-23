@@ -2045,6 +2045,14 @@ int thumb_available(void); /* 1 if libXcomposite/libXdamage were built in and th
  * (preserving aspect ratio, never upscaled past the window's real size,
  * centered in any leftover space), returns 1 if it painted anything. */
 int thumb_paint(cairo_t *cr, Window win, double x, double y, double max_w, double max_h);
+/* Whether thumb_paint() would draw anything for `win` right now, without
+ * reading any pixels: excluded windows draw their placeholder, viewable
+ * windows draw live, an off-screen window draws if a hold can bring it
+ * up (live mode with a compositor) or the compositor kept its picture
+ * (stowed mode). A few property/attribute round trips, no pixmap read.
+ * tooltip.c asks before reserving thumbnail space, so a window with no
+ * picture gets a title-only tooltip instead of a blank box. */
+int thumb_has_picture(Window win);
 /* What to do about a window that is *not on screen* -- minimized, or
  * away with its desktop -- whose contents X has therefore thrown away.
  * tasklist's `live_thumbs=` (see PROTOCOL.md), passed on by tooltip.c

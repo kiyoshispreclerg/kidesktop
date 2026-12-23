@@ -24,6 +24,12 @@ int thumb_paint(cairo_t *cr, Window win, double x, double y, double max_w, doubl
     return 0;
 }
 
+int thumb_has_picture(Window win)
+{
+    (void)win;
+    return 0;
+}
+
 void thumb_set_live(int live)
 {
     (void)live;

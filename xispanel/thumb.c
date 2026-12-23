@@ -1257,6 +1257,37 @@ static void paint_holes(cairo_t *cr, ThumbWatch *w, const ThumbRect *r)
     cairo_restore(cr);
 }
 
+int thumb_has_picture(Window win)
+{
+    if (win == None || !thumb_available()) {
+        return 0;
+    }
+    int ex_w, ex_h;
+    if (thumb_excluded(win, &ex_w, &ex_h)) {
+        return 1; /* the placeholder box is a picture, of a sort */
+    }
+    XErrorHandler prev = XSetErrorHandler(thumb_error_handler);
+    XWindowAttributes wa;
+    g_thumb_had_error = 0;
+    int ok = XGetWindowAttributes(g_dpy, win, &wa) && !g_thumb_had_error;
+    int has = 0;
+    if (ok && wa.map_state == IsViewable) {
+        has = 1; /* on screen: live contents to draw */
+    } else if (ok && g_live_thumbs) {
+        /* Off screen, but a hold can put it up for a live picture --
+         * provided someone is compositing (ask_hold() itself refuses
+         * otherwise, and without a compositor there is no kept
+         * picture either). */
+        has = compositor_active();
+    } else if (ok) {
+        Window holder = None;
+        has = stowed_pixmap(win, &holder) != None;
+    }
+    XSetErrorHandler(prev);
+    g_thumb_had_error = 0;
+    return has;
+}
+
 int thumb_paint(cairo_t *cr, Window win, double x, double y, double max_w, double max_h)
 {
     if (!thumb_available()) {

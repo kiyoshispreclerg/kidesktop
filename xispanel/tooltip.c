@@ -371,7 +371,9 @@ static void query_thumb(PanelWidget *w, int local_x)
         return;
     }
     Window win = None;
-    if (w->ops->get_tooltip_thumb(w, local_x, &win)) {
+    if (w->ops->get_tooltip_thumb(w, local_x, &win) && thumb_has_picture(win)) {
+        /* No picture (minimized with nothing kept, no compositor):
+         * reserve no space -- title and media row only. */
         g_has_thumb = 1;
         g_thumb_win = win;
     }
@@ -1111,7 +1113,15 @@ static void compute_group_grid(int n_items, int cell_w, int cell_h, int avail_w,
 static void show_popup_group_layout(TooltipPopup *pop)
 {
     Panel *p = g_panel;
-    pop->group_thumbs = thumb_available();
+    pop->group_thumbs = 0;
+    if (thumb_available()) {
+        for (int i = 0; i < g_group_n; i++) {
+            if (thumb_has_picture(g_group_items[i].win)) {
+                pop->group_thumbs = 1;
+                break;
+            }
+        }
+    }
     pop->content_y0 = 0;
 
     cairo_surface_t *probe_surf = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1, 1);
