@@ -83,10 +83,12 @@ static bool fadeable(const CompWindow *w)
 }
 
 /* What a window looks like with no peek: drawn, or kept out of the scene
- * (minimized). */
+ * (minimized, on another desktop, or held up only to be photographed --
+ * live_windows keeps those mapped, but the scene still leaves them out,
+ * scene.c). */
 static float natural(const CompWindow *w)
 {
-    return w->mapped && !w->stowed ? 1.0f : 0.0f;
+    return w->mapped && !w->stowed && !w->held ? 1.0f : 0.0f;
 }
 
 static const CompOutput *output_of(const CompWindow *w)

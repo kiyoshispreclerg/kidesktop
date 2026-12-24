@@ -62,7 +62,7 @@ bool scene_wants_window(const CompWindow *w, const CompOutput *o)
      * -- it is a window from another desktop appearing on this one
      * and disappearing again. */
     if (w->held && comp.show_stowed_output != o->id &&
-        w->retain_count <= (w->stowed ? 1 : 0))
+        w->retain_count <= (w->stowed ? 1 : 0) && !peek_shows_stowed(w))
         return false;
     if (w->opacity <= 0.0)
         return false;
