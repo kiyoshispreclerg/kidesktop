@@ -93,7 +93,7 @@ static void on_event(CompWindow *w, const CompEvent *event,
 
 const CompEffectModule effect_fade_in = {
     .name             = "fade-in",
-    .default_enabled  = true,
+    .default_enabled  = false,
     .default_duration = 1.0,
     /* Weight at the destination: it arrives gently, which is what reads
      * as settling into place. kicomp.conf's easing= overrides it. */

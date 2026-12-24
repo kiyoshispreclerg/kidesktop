@@ -89,6 +89,10 @@ opacity_inactive = 0.25
 offset_y_inactive = 3
 
 # ---- effects ----
+# No effect is on unless its section says enabled = 1: no section, or a
+# section without the key, is off. Enabling one takes only that line --
+# every other key left out keeps the module's own default (duration,
+# events, windows, easing and its parameters).
 [effect:geometry]
 enabled  = 1
 duration = 1.0                  # multiple of animation_duration, not ms

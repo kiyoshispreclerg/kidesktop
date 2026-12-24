@@ -1791,7 +1791,7 @@ static bool cs_config_key(void *config, const char *key, const char *value)
 
 const CompEffectModule effect_cover_switch = {
     .name             = "cover-switch",
-    .default_enabled  = true,
+    .default_enabled  = false,
     .default_duration = 0.9,
     .default_easing   = COMP_EASE_OUT,
     .default_events   = 0,        /* its own hotkey, or kiwm drives it */

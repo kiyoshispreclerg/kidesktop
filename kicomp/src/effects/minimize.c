@@ -253,7 +253,7 @@ static void on_event(CompWindow *w, const CompEvent *event,
 
 const CompEffectModule effect_minimize = {
     .name             = "minimize",
-    .default_enabled  = true,
+    .default_enabled  = false,
     .default_duration = 1.0,
     .default_easing   = COMP_EASE_OUT,
     .default_events   = COMP_EVENT_BIT(COMP_EVENT_MINIMIZE) |

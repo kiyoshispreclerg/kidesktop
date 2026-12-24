@@ -234,7 +234,7 @@ static bool bell_config_key(void *config, const char *key, const char *value)
 
 const CompEffectModule effect_visual_bell = {
     .name             = "visual-bell",
-    .default_enabled  = true,
+    .default_enabled  = false,
     /* Short: this is a flinch, not a transition. */
     .default_duration = 0.9,
     .default_easing   = COMP_EASE_LINEAR,

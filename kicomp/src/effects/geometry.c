@@ -204,7 +204,7 @@ static void on_event(CompWindow *w, const CompEvent *event,
 
 const CompEffectModule effect_geometry = {
     .name             = "geometry",
-    .default_enabled  = true,
+    .default_enabled  = false,
     /* One unit: a plain, unremarkable transition. Something meant to feel
      * instant would ask for 0.5, a big desktop-wide one for 2.0. */
     .default_duration = 1.0,

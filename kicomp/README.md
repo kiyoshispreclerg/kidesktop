@@ -108,8 +108,10 @@ the uncomposited path.
 
 `$XDG_CONFIG_HOME/kicomp.conf`, or `~/.config/kicomp.conf`. The file is
 optional — every key has a working default, and with no file at all
-kicomp probes for the best renderer the machine can run and animates
-with the default effects. kiconf's effects tab edits the same file.
+kicomp probes for the best renderer the machine can run. Effects are
+the one thing with no implicit default: none is on unless its section
+says `enabled = 1`, so what animates is always what the file shows.
+kiconf's effects tab edits the same file.
 Every key, section and effect is documented in
 [CONFIGURATION.md](CONFIGURATION.md).
 

@@ -267,7 +267,11 @@ struct CompEffectModule {
 
     /* Defaults, overridable per section. default_duration is a multiple
      * of the global unit; the two masks are COMP_EVENT_BIT(...) and
-     * COMP_WINDOW_BIT(...) respectively. */
+     * COMP_WINDOW_BIT(...) respectively. default_enabled is false for
+     * every module: no effect runs unless the config says enabled=1 in
+     * its section, so what is animating is always what the file (and
+     * kiconf's list of it) shows. The other defaults are what an effect
+     * enabled that way runs with. */
     bool default_enabled;
     double default_duration;
     uint32_t default_events;

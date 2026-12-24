@@ -586,7 +586,7 @@ static void on_event(CompWindow *w, const CompEvent *event,
 
 const CompEffectModule effect_desktop_wall = {
     .name             = "desktop-wall",
-    .default_enabled  = true,
+    .default_enabled  = false,
     /* Longer than a single window's animation: this is the whole screen
      * moving, and at one unit it reads as a flicker rather than a pan. */
     .default_duration = 1.5,

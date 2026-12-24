@@ -1400,7 +1400,7 @@ static bool ex_config_key(void *config, const char *key, const char *value)
 
 const CompEffectModule effect_expo = {
     .name             = "expo",
-    .default_enabled  = true,
+    .default_enabled  = false,
     .default_duration = 1.5,
     .default_easing   = COMP_EASE_OUT,
     .default_events   = 0,        /* its own hotkey, like show-windows */

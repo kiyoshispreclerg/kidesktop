@@ -658,7 +658,7 @@ static bool zoom_config_key(void *config, const char *key, const char *value)
 
 const CompEffectModule effect_zoom = {
     .name             = "zoom",
-    .default_enabled  = true,
+    .default_enabled  = false,
     /* Short: a wheel notch should land almost at once, or the next notch
      * arrives before this one finished and the screen swims. */
     .default_duration = 0.6,

@@ -125,7 +125,9 @@ static EffectRow *find_or_add_row(EffectRow *rows, int *n, const char *name, con
     memset(r, 0, sizeof(*r));
     snprintf(r->name, sizeof(r->name), "%s", name);
     snprintf(r->instance, sizeof(r->instance), "%s", instance);
-    r->enabled = 1;
+    /* Off until the section says enabled=1, the same rule kicomp
+     * applies: a section that doesn't say is a disabled effect, in
+     * the list and on the desktop alike (memset left it 0). */
     (*n)++;
     return r;
 }

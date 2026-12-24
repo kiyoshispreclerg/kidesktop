@@ -1446,7 +1446,7 @@ static bool sw_config_key(void *config, const char *key, const char *value)
 
 const CompEffectModule effect_show_windows = {
     .name             = "show-windows",
-    .default_enabled  = true,
+    .default_enabled  = false,
     /* Longer than an ordinary transition: every window on the screen is
      * moving at once, and this is the effect the user is meant to watch
      * rather than not notice. */
