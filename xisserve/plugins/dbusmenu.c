@@ -40,6 +40,7 @@ static DBusMessage *(*p_dbus_message_new_method_call)(const char *, const char *
 static void (*p_dbus_message_unref)(DBusMessage *);
 static DBusMessage *(*p_dbus_connection_send_with_reply_and_block)(DBusConnection *, DBusMessage *, int, DBusError *);
 static dbus_bool_t (*p_dbus_connection_send)(DBusConnection *, DBusMessage *, dbus_uint32_t *);
+static void (*p_dbus_connection_flush)(DBusConnection *);
 static dbus_bool_t (*p_dbus_message_iter_init)(DBusMessage *, DBusMessageIter *);
 static dbus_bool_t (*p_dbus_message_iter_next)(DBusMessageIter *);
 static int (*p_dbus_message_iter_get_arg_type)(DBusMessageIter *);
@@ -69,6 +70,7 @@ static int dbusmenu_load_symbols(void)
     LOAD_SYM(dbus_message_unref);
     LOAD_SYM(dbus_connection_send_with_reply_and_block);
     LOAD_SYM(dbus_connection_send);
+    LOAD_SYM(dbus_connection_flush);
     LOAD_SYM(dbus_message_iter_init);
     LOAD_SYM(dbus_message_iter_next);
     LOAD_SYM(dbus_message_iter_get_arg_type);
@@ -168,6 +170,7 @@ static void dbusmenu_parse_node(DBusMessageIter *variant_iter, int depth, DbusMe
     static unsigned char icon_data[DBUSMENU_ICON_DATA_MAX];
     int icon_data_len = 0;
     int is_separator = 0, enabled = 1, visible = 1, declares_submenu = 0;
+    int toggle = 0, checked = 0;   /* toggle-type/toggle-state */
     if (p_dbus_message_iter_get_arg_type(&node) == DBUS_TYPE_ARRAY) {
         DBusMessageIter props;
         p_dbus_message_iter_recurse(&node, &props);
@@ -218,6 +221,17 @@ static void dbusmenu_parse_node(DBusMessageIter *variant_iter, int depth, DbusMe
                     if (s && !strcmp(s, "submenu")) {
                         declares_submenu = 1;
                     }
+                } else if (!strcmp(key, "toggle-type") && vt == DBUS_TYPE_STRING) {
+                    const char *s = NULL;
+                    p_dbus_message_iter_get_basic(&val, &s);
+                    if (s && !strcmp(s, "checkmark"))
+                        toggle = 1;
+                    else if (s && !strcmp(s, "radio"))
+                        toggle = 2;
+                } else if (!strcmp(key, "toggle-state") && vt == DBUS_TYPE_INT32) {
+                    int32_t v = 0;
+                    p_dbus_message_iter_get_basic(&val, &v);
+                    checked = v == 1;
                 } else if (!strcmp(key, "icon-name") && vt == DBUS_TYPE_STRING) {
                     const char *s = NULL;
                     p_dbus_message_iter_get_basic(&val, &s);
@@ -251,6 +265,8 @@ static void dbusmenu_parse_node(DBusMessageIter *variant_iter, int depth, DbusMe
         memset(mi, 0, sizeof(*mi));
         mi->is_separator = is_separator;
         mi->enabled = enabled;
+        mi->toggle = toggle;
+        mi->checked = checked;
         if (!is_separator) {
             snprintf(mi->label, sizeof(mi->label), "%s", label);
             /* icon-data (an embedded image) wins over icon-name (a
@@ -506,5 +522,9 @@ void dbusmenu_send_event(const char *busname, const char *path, int32_t id)
     dbus_uint32_t timestamp = 0;
     p_dbus_message_iter_append_basic(&it, DBUS_TYPE_UINT32, &timestamp);
     p_dbus_connection_send(g_conn, msg, NULL);
+    /* Flush now: the caller may exit right after this (xisserve --menu
+     * does), and a queued-but-unsent Event would die with the process --
+     * the click that opened the menu the first time doing nothing. */
+    p_dbus_connection_flush(g_conn);
     p_dbus_message_unref(msg);
 }

@@ -98,11 +98,17 @@ static GtkWidget *build_menu(DbusMenuItem *items, const int *ids, const int *dep
         } else {
             /* DBusMenu labels carry '_' mnemonics ("_File"), which is
              * exactly what GTK's own mnemonic constructor expects. */
-            item = items[i].icon ? gtk_image_menu_item_new_with_mnemonic(items[i].label)
-                                 : gtk_menu_item_new_with_mnemonic(items[i].label);
-            if (items[i].icon)
-                gtk_image_menu_item_set_image(GTK_IMAGE_MENU_ITEM(item),
-                                              gtk_image_new_from_pixbuf(items[i].icon));
+            if (items[i].toggle) {
+                item = gtk_check_menu_item_new_with_mnemonic(items[i].label);
+                gtk_check_menu_item_set_draw_as_radio(GTK_CHECK_MENU_ITEM(item), items[i].toggle == 2);
+                gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(item), items[i].checked);
+            } else {
+                item = items[i].icon ? gtk_image_menu_item_new_with_mnemonic(items[i].label)
+                                     : gtk_menu_item_new_with_mnemonic(items[i].label);
+                if (items[i].icon)
+                    gtk_image_menu_item_set_image(GTK_IMAGE_MENU_ITEM(item),
+                                                  gtk_image_new_from_pixbuf(items[i].icon));
+            }
             if (!items[i].enabled)
                 gtk_widget_set_sensitive(item, FALSE);
         }

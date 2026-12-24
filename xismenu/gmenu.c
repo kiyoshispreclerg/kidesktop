@@ -406,6 +406,7 @@ void gmenu_rescan_window(uint32_t window)
 typedef struct {
     char label[LABEL_MAX];
     char action[ACTION_MAX];
+    char target[64];            /* radio target, "" when not a radio item */
     bool has_submenu, has_section;
     uint32_t sub_group, sub_menu;   /* :submenu or :section target */
 } GItem;
@@ -510,6 +511,10 @@ static bool fetch_groups(Source *s, const uint32_t *groups, int n_groups)
                             const char *str;
                             dbus_message_iter_get_basic(&v, &str);
                             snprintf(gi->action, sizeof(gi->action), "%s", str);
+                        } else if (strcmp(key, "target") == 0 && vt == DBUS_TYPE_STRING) {
+                            const char *str;
+                            dbus_message_iter_get_basic(&v, &str);
+                            snprintf(gi->target, sizeof(gi->target), "%s", str);
                         } else if (strcmp(key, ":submenu") == 0) {
                             gi->has_submenu = true;
                             parse_uu_variant(&e, &gi->sub_group, &gi->sub_menu);
@@ -689,6 +694,11 @@ static void compose_menu(Source *s, uint32_t group, uint32_t menu, int parent, i
             if (a && a->state_kind == 1) {
                 n->toggle = 1;
                 n->checked = a->state_bool;
+            } else if (a && a->state_kind == 2 && gi->target[0]) {
+                /* A radio group: one string-state action, each item
+                 * carrying its own target value. */
+                n->toggle = 2;
+                n->checked = strcmp(a->state_str, gi->target) == 0;
             }
         } else if (!gi->label[0]) {
             n->separator = true;
@@ -980,7 +990,12 @@ static void handle_event(Source *s, DBusMessage *msg)
         if (dbus_message_iter_get_arg_type(&it) == DBUS_TYPE_STRING)
             dbus_message_iter_get_basic(&it, &event_id);
     }
-    if (event_id && strcmp(event_id, "clicked") == 0 && s->built) {
+    /* A Changed signal between the consumer's GetLayout and this click
+     * invalidates the build (built=false) -- that is routine, not a
+     * reason to drop the click: rebuild first. Ids are assigned in
+     * compose order, so the id the consumer holds names the same item
+     * in the fresh tree unless the menu really changed shape. */
+    if (event_id && strcmp(event_id, "clicked") == 0 && build_source(s)) {
         int idx = node_index_for_id(s, id);
         if (idx >= 0)
             activate(s, &s->nodes[idx]);

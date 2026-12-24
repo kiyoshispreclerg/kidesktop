@@ -30,6 +30,8 @@ typedef struct {
     GdkPixbuf *icon; /* owned; NULL = no icon for this item */
     int is_separator;
     int enabled;
+    int toggle;  /* 0 none, 1 checkmark, 2 radio */
+    int checked;
 } DbusMenuItem;
 
 /* Flattens parent_id's subtree into parallel out_items[]/out_ids[]/

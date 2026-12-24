@@ -12,7 +12,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define XISMENU_VERSION "0.1.2"
+#define XISMENU_VERSION "0.1.3"
 
 #define BUSNAME_MAX 128
 #define PATH_MAX_LEN 256
