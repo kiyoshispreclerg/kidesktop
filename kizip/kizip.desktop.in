@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Archive Manager
+Name[pt_BR]=Gerenciador de Arquivos Compactados
+GenericName=Archive Manager
+GenericName[pt_BR]=Gerenciador de Arquivos Compactados
+Comment=Compress and extract archives
+Comment[pt_BR]=Compacta e extrai arquivos
+Exec=@BINDIR@/kizip %f
+Icon=kizip
+Terminal=false
+Categories=Utility;Archiving;Compression;
+MimeType=application/zip;application/x-tar;application/gzip;application/x-bzip2;application/x-xz;application/x-7z-compressed;application/vnd.rar;
+Keywords=archive;compress;extract;zip;tar;
+StartupNotify=false

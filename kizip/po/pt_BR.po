@@ -1,0 +1,26 @@
+# Portuguese translations for kizip package.
+# This file is distributed under the same license as the kizip package.
+msgid ""
+msgstr ""
+"Project-Id-Version: kizip\n"
+"Language: pt_BR\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n > 1);\n"
+
+#: kizip.c
+msgid "Name"
+msgstr "Nome"
+
+#: kizip.c
+msgid "Size"
+msgstr "Tamanho"
+
+#: kizip.c
+msgid "Modified"
+msgstr "Modificado"
+
+#: kizip.c
+msgid "Archive support is not implemented yet (0.0.1 skeleton)."
+msgstr "O suporte a arquivos compactados ainda não foi implementado (esqueleto 0.0.1)."

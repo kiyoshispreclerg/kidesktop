@@ -135,6 +135,8 @@ clientes -- permitindo, perguntando, negando ou matando conforme as suas regras.
 
 **[kiview](kiview/)** -- visualizador de imagens e documentos.
 
+**[kizip](kizip/)** -- gerenciador de arquivos compactados (esqueleto, 0.0.1).
+
 Planejados, ainda sem código:
 
 - **[kiman](kiman/)** -- visualizador de manuais e páginas de ajuda.

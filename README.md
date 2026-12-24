@@ -134,6 +134,8 @@ your rules.
 
 **[kiview](kiview/)** -- image and document viewer.
 
+**[kizip](kizip/)** -- archive manager (skeleton, 0.0.1).
+
 Planned, not started yet:
 
 - **[kiman](kiman/)** -- manual and help page viewer.

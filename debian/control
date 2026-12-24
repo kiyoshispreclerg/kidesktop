@@ -136,6 +136,7 @@ Description: KiDesktop applications: terminal, file manager and more
     reads NVIDIA GPUs through NVML when the driver provides it
   * kiview - image viewer (JPEG, PNG, GIF, WebP, ...) with folder
     navigation, slideshow and X-DENSITY support, built on viewer plugins
+  * kizip - archive manager (skeleton)
  .
  More applications (document viewer, text editor, paint) are planned for
  this package.

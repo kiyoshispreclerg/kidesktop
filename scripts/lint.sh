@@ -14,7 +14,7 @@ set -u
 # Core, then base; planned base applications are skipped until they have a
 # Makefile.
 COMPONENTS="kisession kiwm kicomp xispanel xisserve xisback kitheme kiconf kiconfd xiskeys xismenu xisguard kimemory kistory kimountd"
-COMPONENTS="$COMPONENTS kiterm kifiles kifind kiview kishot kitask kipad kipaint"
+COMPONENTS="$COMPONENTS kiterm kifiles kifind kiview kishot kitask kipad kipaint kizip"
 # kiterm needs the GTK2 VTE, missing on newer distros (the suite builds without it).
 pkg-config --exists vte 2>/dev/null || COMPONENTS=$(echo "$COMPONENTS" | sed 's/ kiterm / /; s/ kiterm$//')
 STRICT_CFLAGS="-Wall -Wextra -O2 -Werror"
