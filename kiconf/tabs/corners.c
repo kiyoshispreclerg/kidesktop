@@ -1,3 +1,4 @@
+#define _GNU_SOURCE   /* fmemopen, for templates */
 /* kiconf - hot corners (cantos ativos) section of the Efeitos tab.
  *
  * Reads and writes kicomp.conf's [hotcorners] / [hotcorners:MONITOR]
@@ -102,13 +103,8 @@ static void set_cell(const char *section, const char *key, const char *val)
         }
 }
 
-static void load_conf(int *delay, int *size)
+static void parse_conf(FILE *f, int *delay, int *size)
 {
-    char path[PATH_MAX];
-    resolve_path(KICOMP_CONF, path, sizeof(path));
-    FILE *f = fopen(path, "r");
-    if (!f)
-        return;
 
     char section[64] = "";
     int in_hc = 0;
@@ -150,7 +146,40 @@ static void load_conf(int *delay, int *size)
         else
             set_cell(section, key, val);
     }
+}
+
+static void load_conf(int *delay, int *size)
+{
+    char path[PATH_MAX];
+    resolve_path(KICOMP_CONF, path, sizeof(path));
+    FILE *f = fopen(path, "r");
+    if (!f)
+        return;
+    parse_conf(f, delay, size);
     fclose(f);
+}
+
+/* Replaces the whole frame with a template's [hotcorners*] sections
+ * (effect_templates.h): every cell back to "(padrao)" and the spins to
+ * their defaults first, so a corner the template doesn't mention ends
+ * up off rather than keeping whatever the user had. */
+void corners_apply_template(const char *conf)
+{
+    GtkTreeModel *m = GTK_TREE_MODEL(g_store);
+    GtkTreeIter it;
+    for (gboolean ok = gtk_tree_model_get_iter_first(m, &it); ok;
+         ok = gtk_tree_model_iter_next(m, &it))
+        for (int c = 0; c < N_CORNERS; c++)
+            gtk_list_store_set(g_store, &it, COL_C0 + c, ACTION_LABELS[0], -1);
+
+    int delay = 150, size = 1;
+    FILE *f = fmemopen((void *)conf, strlen(conf), "r");
+    if (f) {
+        parse_conf(f, &delay, &size);
+        fclose(f);
+    }
+    gtk_spin_button_set_value(GTK_SPIN_BUTTON(g_delay_spin), delay);
+    gtk_spin_button_set_value(GTK_SPIN_BUTTON(g_size_spin), size);
 }
 
 static void cell_changed(GtkCellRendererCombo *r, gchar *path, GtkTreeIter *new_iter,

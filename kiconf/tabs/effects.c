@@ -1,3 +1,4 @@
+#define _GNU_SOURCE   /* fmemopen, for templates */
 /* kiconf - Efeitos do compositor tab: kicomp.conf.
  * See kiconf.c's top doc comment for the overall design.
  *
@@ -26,6 +27,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "../../shared/xis_safefile.h"
+#include "effect_templates.h"
 
 #define KICOMP_CONF "kicomp.conf"
 #define MAX_EFFECTS 128
@@ -132,22 +134,19 @@ static EffectRow *find_or_add_row(EffectRow *rows, int *n, const char *name, con
     return r;
 }
 
-/* One pass over kicomp.conf: fills `g`/`sh` from the global/[shadow] keys
- * and `rows` from every [effect:...] section. [output:...] sections are
- * skipped here (see file doc comment) -- they're carried over verbatim by
+/* One pass over a kicomp.conf: fills `g`/`sh` from the global/[shadow]
+ * keys and `rows` from every [effect:...] section, starting from the
+ * defaults -- so a key the file doesn't say keeps its default, which is
+ * also what makes a template (effect_templates.h) a complete
+ * replacement rather than a merge. [output:...] sections are skipped
+ * here (see file doc comment) -- they're carried over verbatim by
  * copy_output_sections() at save time instead. */
-static void load_kicomp_conf(KicompGlobals *g, ShadowConfig *sh, EffectRow *rows, int *n_rows)
+static void parse_kicomp_conf(FILE *f, KicompGlobals *g, ShadowConfig *sh,
+                              EffectRow *rows, int *n_rows)
 {
     globals_defaults(g);
     shadow_defaults(sh);
     *n_rows = 0;
-
-    char path[PATH_MAX];
-    resolve_path(KICOMP_CONF, path, sizeof(path));
-    FILE *f = xis_fopen_read(path, xis_check_usable);
-    if (!f) {
-        return;
-    }
 
     enum { SEC_NONE, SEC_SHADOW, SEC_EFFECT, SEC_OTHER } section = SEC_NONE;
     EffectRow *cur = NULL;
@@ -250,6 +249,20 @@ static void load_kicomp_conf(KicompGlobals *g, ShadowConfig *sh, EffectRow *rows
 #undef SETS
         }
     }
+}
+
+static void load_kicomp_conf(KicompGlobals *g, ShadowConfig *sh, EffectRow *rows, int *n_rows)
+{
+    char path[PATH_MAX];
+    resolve_path(KICOMP_CONF, path, sizeof(path));
+    FILE *f = xis_fopen_read(path, xis_check_usable);
+    if (!f) {
+        globals_defaults(g);
+        shadow_defaults(sh);
+        *n_rows = 0;
+        return;
+    }
+    parse_kicomp_conf(f, g, sh, rows, n_rows);
     fclose(f);
 }
 
@@ -339,6 +352,196 @@ static void toggle_inactive_frame_cb(GtkWidget *widget, gpointer data)
 {
     (void)data;
     gtk_widget_set_sensitive(g_sh_inactive_frame, gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(widget)));
+}
+
+static void sync_single_drawable_warn(void);
+
+/* ---- templates ("Modelos") ---------------------------------------------
+ *
+ * A template is a whole kicomp.conf (effect_templates.h), so applying
+ * one replaces everything this tab edits -- globals, shadow, the
+ * effect list and the hot corners -- not just the list it was picked
+ * from. It only fills the tab in: nothing reaches the file until
+ * Aplicar, which is also what makes backing out free (close without
+ * applying). [output:...] sections are not a template's to replace and
+ * keep being carried over at save time, as always. */
+
+static void set_combo(GtkWidget *combo, const char *const *options, const char *value)
+{
+    for (int i = 0; options[i]; i++) {
+        if (!strcmp(options[i], value)) {
+            gtk_combo_box_set_active(GTK_COMBO_BOX(combo), i);
+            return;
+        }
+    }
+    gtk_combo_box_set_active(GTK_COMBO_BOX(combo), 0);
+}
+
+static void set_color(GtkWidget *btn, const char *hex)
+{
+    GdkColor c;
+    if (!gdk_color_parse(hex, &c))
+        gdk_color_parse("#000000", &c);
+    gtk_color_button_set_color(GTK_COLOR_BUTTON(btn), &c);
+}
+
+/* What a template's text carries, beyond its effects: the parts of the
+ * tab it would also replace, for the confirmation to name them. */
+static void template_touches(const char *conf, int *globals, int *shadow, int *corners)
+{
+    *globals = *shadow = *corners = 0;
+    int section = 0;   /* 0 global, 1 other */
+    for (const char *p = conf; *p; ) {
+        const char *eol = strchr(p, '\n');
+        size_t len = eol ? (size_t)(eol - p) : strlen(p);
+        char line[512];
+        if (len >= sizeof(line))
+            len = sizeof(line) - 1;
+        memcpy(line, p, len);
+        line[len] = '\0';
+        char *l = trim(line);
+        if (*l == '[') {
+            section = 1;
+            if (!strncmp(l, "[shadow]", 8))
+                *shadow = 1;
+            else if (!strncmp(l, "[hotcorners", 11))
+                *corners = 1;
+        } else if (*l && *l != '#' && section == 0 && strchr(l, '=')) {
+            *globals = 1;
+        }
+        if (!eol)
+            break;
+        p = eol + 1;
+    }
+}
+
+static void apply_template(const EffectTemplate *t)
+{
+    KicompGlobals g;
+    ShadowConfig sh;
+    EffectRow rows[MAX_EFFECTS];
+    int n_rows;
+    FILE *f = fmemopen((void *)t->conf, strlen(t->conf), "r");
+    if (!f)
+        return;
+    parse_kicomp_conf(f, &g, &sh, rows, &n_rows);
+    fclose(f);
+
+    int touches_globals, touches_shadow, touches_corners;
+    template_touches(t->conf, &touches_globals, &touches_shadow, &touches_corners);
+    int n_current = gtk_tree_model_iter_n_children(GTK_TREE_MODEL(g_fx_store), NULL);
+
+    /* Ask first when there is something to lose: effects already in
+     * the list, or a template that reaches past the list into the
+     * globals, the shadow or the hot corners. */
+    if (n_current > 0 || touches_globals || touches_shadow || touches_corners) {
+        char also[256] = "";
+        if (touches_globals)
+            strcat(also, _("as configuracoes gerais, "));
+        if (touches_shadow)
+            strcat(also, _("a sombra, "));
+        if (touches_corners)
+            strcat(also, _("os cantos ativos, "));
+        if (*also)
+            also[strlen(also) - 2] = '\0';
+
+        GtkWidget *dlg = gtk_message_dialog_new(NULL, GTK_DIALOG_MODAL,
+            GTK_MESSAGE_WARNING, GTK_BUTTONS_NONE,
+            _("Aplicar o modelo \"%s\"?"), t->name);
+        if (n_current == 1 && *also)
+            gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(dlg),
+                _("Ele substitui o efeito da lista e tambem %s. "
+                  "Nada e gravado ate clicar em Aplicar."), also);
+        else if (n_current > 0 && *also)
+            gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(dlg),
+                _("Ele substitui os %d efeitos da lista e tambem %s. "
+                  "Nada e gravado ate clicar em Aplicar."), n_current, also);
+        else if (n_current == 1)
+            gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(dlg),
+                "%s", _("Ele substitui o efeito da lista. "
+                        "Nada e gravado ate clicar em Aplicar."));
+        else if (n_current > 0)
+            gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(dlg),
+                _("Ele substitui os %d efeitos da lista. "
+                  "Nada e gravado ate clicar em Aplicar."), n_current);
+        else
+            gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(dlg),
+                _("Ele tambem substitui %s. "
+                  "Nada e gravado ate clicar em Aplicar."), also);
+        dialog_add_answers(dlg, GTK_BUTTONS_YES_NO);
+        int resp = gtk_dialog_run(GTK_DIALOG(dlg));
+        gtk_widget_destroy(dlg);
+        if (resp != GTK_RESPONSE_YES)
+            return;
+    }
+
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(g_effects_chk), g.effects);
+    gtk_spin_button_set_value(GTK_SPIN_BUTTON(g_anim_spin), g.animation_duration);
+    set_combo(g_renderer_combo, RENDERER_OPTS, g.renderer);
+    set_combo(g_presenter_combo, PRESENTER_OPTS, g.presenter);
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(g_single_drawable_chk), g.single_drawable);
+    sync_single_drawable_warn();
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(g_skip_wm_layers_chk), g.skip_wm_layers);
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(g_unredirect_chk), g.unredirect_fullscreen);
+    gtk_spin_button_set_value(GTK_SPIN_BUTTON(g_claim_spin), g.claim_ms);
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(g_keep_hidden_chk), g.keep_hidden_contents);
+    set_combo(g_live_windows_combo, LIVE_WINDOWS_OPTS, g.live_windows);
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(g_density_chk), g.density);
+    set_combo(g_capture_combo, CAPTURE_OPTS, g.capture_mode);
+    set_color(g_capture_color_btn, g.capture_color);
+    gtk_spin_button_set_value(GTK_SPIN_BUTTON(g_capture_sessions_spin),
+                              g.capture_sessions < 1 ? 2 : g.capture_sessions);
+    sync_capture_widgets();
+
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(g_sh_enabled_chk), sh.enabled);
+    gtk_entry_set_text(GTK_ENTRY(g_sh_windows_entry), sh.windows);
+    gtk_entry_set_text(GTK_ENTRY(g_sh_passive_entry), sh.passive);
+    gtk_entry_set_text(GTK_ENTRY(g_sh_nomax_entry), sh.no_over_max);
+    gtk_spin_button_set_value(GTK_SPIN_BUTTON(g_sh_radius_spin), sh.radius);
+    gtk_spin_button_set_value(GTK_SPIN_BUTTON(g_sh_opacity_spin), sh.opacity);
+    gtk_spin_button_set_value(GTK_SPIN_BUTTON(g_sh_offx_spin), sh.offset_x);
+    gtk_spin_button_set_value(GTK_SPIN_BUTTON(g_sh_offy_spin), sh.offset_y);
+    set_color(g_sh_color_btn, sh.color);
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(g_sh_custom_i_chk), sh.custom_inactive);
+    gtk_widget_set_sensitive(g_sh_inactive_frame, sh.custom_inactive);
+    gtk_spin_button_set_value(GTK_SPIN_BUTTON(g_sh_radius_i_spin), sh.radius_i);
+    gtk_spin_button_set_value(GTK_SPIN_BUTTON(g_sh_opacity_i_spin), sh.opacity_i);
+    gtk_spin_button_set_value(GTK_SPIN_BUTTON(g_sh_offx_i_spin), sh.offset_x_i);
+    gtk_spin_button_set_value(GTK_SPIN_BUTTON(g_sh_offy_i_spin), sh.offset_y_i);
+    set_color(g_sh_color_i_btn, sh.color_i);
+
+    gtk_list_store_clear(g_fx_store);
+    for (int i = 0; i < n_rows; i++) {
+        GtkTreeIter it;
+        gtk_list_store_append(g_fx_store, &it);
+        gtk_list_store_set(g_fx_store, &it,
+                            COL_FX_NAME, rows[i].name, COL_FX_INSTANCE, rows[i].instance,
+                            COL_FX_ENABLED, rows[i].enabled, COL_FX_OPTS, rows[i].opts, -1);
+    }
+
+    corners_apply_template(t->conf);
+}
+
+static void template_item_cb(GtkWidget *item, gpointer data)
+{
+    (void)item;
+    apply_template(&EFFECT_TEMPLATES[GPOINTER_TO_INT(data)]);
+}
+
+static void templates_button_cb(GtkWidget *widget, gpointer data)
+{
+    (void)widget;
+    (void)data;
+    GtkWidget *menu = gtk_menu_new();
+    for (int i = 0; i < N_EFFECT_TEMPLATES; i++) {
+        GtkWidget *mi = gtk_menu_item_new_with_label(EFFECT_TEMPLATES[i].name);
+        g_signal_connect(mi, "activate", G_CALLBACK(template_item_cb), GINT_TO_POINTER(i));
+        gtk_menu_shell_append(GTK_MENU_SHELL(menu), mi);
+    }
+    gtk_widget_show_all(menu);
+    g_signal_connect(menu, "selection-done", G_CALLBACK(gtk_widget_destroy), NULL);
+    gtk_menu_popup(GTK_MENU(menu), NULL, NULL, NULL, NULL, 0,
+                   gtk_get_current_event_time());
 }
 
 /* ---- per-effect option schemas -------------------------------------------
@@ -1313,10 +1516,15 @@ GtkWidget *build_effects_tab(void)
     GtkWidget *fx_btnbox = gtk_hbox_new(FALSE, 6);
     GtkWidget *fx_add = gtk_button_new_with_label(_("Adicionar efeito"));
     GtkWidget *fx_rem = gtk_button_new_with_label(_("Remover efeito"));
+    GtkWidget *fx_templates = gtk_button_new_with_label(_("Modelos"));
+    gtk_widget_set_tooltip_text(fx_templates,
+        _("Substitui os efeitos (e o resto desta tela) por um modelo pronto"));
     g_signal_connect(fx_add, "clicked", G_CALLBACK(add_effect_cb), NULL);
     g_signal_connect(fx_rem, "clicked", G_CALLBACK(remove_effect_cb), fx_view);
+    g_signal_connect(fx_templates, "clicked", G_CALLBACK(templates_button_cb), NULL);
     gtk_box_pack_start(GTK_BOX(fx_btnbox), fx_add, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(fx_btnbox), fx_rem, FALSE, FALSE, 0);
+    gtk_box_pack_end(GTK_BOX(fx_btnbox), fx_templates, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(fx_box), fx_btnbox, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(content), frame_with(_("Efeitos"), fx_box), TRUE, TRUE, 0);
     gtk_box_pack_start(GTK_BOX(content), corners_build(), FALSE, FALSE, 0);

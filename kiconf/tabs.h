@@ -20,6 +20,9 @@ GtkWidget *build_effects_tab(void);
  * and asked for the text of its kicomp.conf sections on every Aplicar. */
 GtkWidget *corners_build(void);
 void corners_write(FILE *out);
+/* Replaces the frame's state with a template config's [hotcorners*]
+ * sections (tabs/effect_templates.h), for the Efeitos tab's Modelos. */
+void corners_apply_template(const char *conf);
 /* Launch-feedback frame inside the Efeitos tab (tabs/launchfx.c); it writes
  * its own launchfx.conf, on the same Aplicar. */
 GtkWidget *launchfx_build(void);
