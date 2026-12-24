@@ -1,0 +1,17 @@
+# kifiles service menu (kidesktop-kim): strip metadata with exiftool.
+# In place and irreversible, so it asks first (xisserve --question, Cancel
+# last so it is the Enter default). Orientation and the ICC color profile
+# are kept: without them a photo can come back rotated or with shifted
+# colors, which is damage, not privacy. The file's modification time is
+# preserved. TryExec hides the menu without exiftool.
+[Desktop Entry]
+Type=Service
+MimeType=image/*;audio/*;video/*;application/pdf;
+Actions=Remove;
+TryExec=exiftool
+
+[Desktop Action Remove]
+Name=Remove metadata...
+Name[pt_BR]=Remover metadados...
+Icon=edit-clear
+Exec=sh -c 'ans=$(xisserve --question --title="Remove metadata" --text="Remove all metadata from $# file(s)? The original files are changed; orientation and color profile are kept." --button=Remove:1 --button=Cancel:0); [ "$ans" = 1 ] || exit 0; fail=0; for f do exiftool -q -all= -tagsFromFile @ -Orientation -ICC_Profile -overwrite_original -preserve -- "$f" || fail=1; done; [ $fail -eq 0 ] || xisserve --question --title="Remove metadata" --text="Metadata could not be removed from some files." --button=OK:1 >/dev/null' sh %F

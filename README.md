@@ -134,7 +134,9 @@ your rules.
 
 **[kiview](kiview/)** -- image and document viewer.
 
-**[kizip](kizip/)** -- archive manager (skeleton, 0.0.1).
+**[kizip](kizip/)** -- archive manager.
+
+**[extras](extras/)** -- data files for other tools.
 
 Planned, not started yet:
 
@@ -158,7 +160,9 @@ make install
 ```
 
 Either group can also be built or installed on its own, whatever `./configure`
-chose: `make core`, `make base`, `make install-core`, `make install-base`.
+chose: `make core`, `make base`, `make install-core`, `make install-base`,
+`make install-kim` (the extras' file actions; a plain `make install`
+includes them with the base).
 Base applications that don't have code yet are skipped.
 
 Each component also builds on its own, skipping `./configure`:

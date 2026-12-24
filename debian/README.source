@@ -1,13 +1,20 @@
 kidesktop Debian packaging
 ==========================
 
-Two binary packages from one build of the top-level Makefile:
+Four binary packages from one build of the top-level Makefile:
 
-    kidesktop-core   the desktop (session, WM, compositor, panel, settings...);
-                     Provides/Conflicts/Replaces the old single "kidesktop"
-    kidesktop-base   the applications (kiterm, kifiles, ...); depends on the core
+    kidesktop-core    the desktop (session, WM, compositor, panel, settings...);
+                      Provides/Conflicts/Replaces the old single "kidesktop"
+    kidesktop-base    the applications (kiterm, kifiles, ...); depends on the core
+    kidesktop-kim     kifiles service menus that call other people's tools
+                      (convert, remove metadata); only .desktop files, the
+                      tools are Recommends, Architecture: all
+    kidesktop-extras  metapackage over the optional set: kim today, the
+                      optional programs (kiremote and friends) as they
+                      grow; no files, Architecture: all
 
-`make install-core` / `make install-base` fill each package's directory.
+`make install-core` / `make install-base` / `make install-kim` fill each
+package's directory.
 
 debian/changelog is not kept in git: scripts/build-deb.sh writes it for
 each build, with the version taken from the git tag (v1.2.3 -> 1.2.3, or
@@ -15,4 +22,4 @@ each build, with the version taken from the git tag (v1.2.3 -> 1.2.3, or
 (~ubuntu22.04, ~debian12) so the per-distro builds of one release can
 sit side by side in a release's assets.
 
-    make deb            # -> dist/kidesktop-core_*.deb, kidesktop-base_*.deb
+    make deb            # -> dist/kidesktop-{core,base,kim,extras}_*.deb

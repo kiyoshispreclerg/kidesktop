@@ -135,7 +135,9 @@ clientes -- permitindo, perguntando, negando ou matando conforme as suas regras.
 
 **[kiview](kiview/)** -- visualizador de imagens e documentos.
 
-**[kizip](kizip/)** -- gerenciador de arquivos compactados (esqueleto, 0.0.1).
+**[kizip](kizip/)** -- gerenciador de arquivos compactados.
+
+**[extras](extras/)** -- arquivos de dados para outras ferramentas.
 
 Planejados, ainda sem código:
 
@@ -160,7 +162,9 @@ em `config.mk`:
 
 Cada grupo também pode ser compilado ou instalado sozinho, seja qual for a
 escolha do `./configure`: `make core`, `make base`, `make install-core`,
-`make install-base`. Apps do base que ainda não têm código são ignorados.
+`make install-base`, `make install-kim` (as ações de arquivo dos extras;
+um `make install` comum inclui elas junto do base). Apps do base que
+ainda não têm código são ignorados.
 
 Cada componente também compila sozinho, pulando o `./configure`:
 

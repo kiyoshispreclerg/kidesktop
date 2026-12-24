@@ -1,7 +1,8 @@
 #!/usr/bin/make -f
-# kidesktop-core and kidesktop-base both come from the top-level Makefile,
-# which builds every component (see ../Makefile) and installs each group
-# into its own package.
+# kidesktop-core, kidesktop-base and kidesktop-kim all come from the
+# top-level Makefile, which builds every component (see ../Makefile) and
+# installs each group into its own package. kidesktop-extras is a
+# metapackage over them and the optional programs; it has no files.
 
 export DEB_BUILD_MAINT_OPTIONS = hardening=+all
 
@@ -19,6 +20,7 @@ override_dh_auto_build:
 override_dh_auto_install:
 	$(MAKE) install-core PREFIX=/usr DESTDIR=$(CURDIR)/debian/kidesktop-core
 	$(MAKE) install-base PREFIX=/usr DESTDIR=$(CURDIR)/debian/kidesktop-base
+	$(MAKE) install-kim PREFIX=/usr DESTDIR=$(CURDIR)/debian/kidesktop-kim
 
 # kishot's libav plugin is optional (dlopen()ed, kishot falls back to the
 # ffmpeg command or only takes screenshots): its libraries go to Recommends,

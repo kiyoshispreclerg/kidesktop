@@ -1,8 +1,9 @@
 # KiDesktop - build every component
 #
-# Two groups, matching the two packages (see README, "Building"):
-#   core  the desktop itself: session, WM, compositor, panel, launcher, settings...
-#   base  the everyday applications: kiterm, kifiles and the ones coming
+# Three groups, matching the three packages (see README, "Building"):
+#   core    the desktop itself: session, WM, compositor, panel, launcher, settings...
+#   base    the everyday applications: kiterm, kifiles and the ones coming
+#   extras  no programs, only data files for other people's tools (extras/)
 # ./configure picks which groups a plain `make` builds (--core-only /
 # --with-base) and records it in config.mk; without it, both are built.
 CORE_COMPONENTS = kisession kiwm kicomp xispanel xisserve xisback \
@@ -18,8 +19,8 @@ HAVE_VTE := $(shell pkg-config --exists vte 2>/dev/null && echo y)
 base_ready = $(foreach c,$(BASE_COMPONENTS),$(if $(wildcard $(c)/Makefile),$(c)))
 BASE_BUILD = $(if $(HAVE_VTE),$(base_ready),$(filter-out kiterm,$(base_ready)))
 
-COMPONENTS = $(CORE_COMPONENTS) $(BASE_COMPONENTS)
-BUILD_COMPONENTS = $(CORE_COMPONENTS) $(if $(filter 1,$(WITH_BASE)),$(BASE_BUILD))
+COMPONENTS = $(CORE_COMPONENTS) $(BASE_COMPONENTS) extras
+BUILD_COMPONENTS = $(CORE_COMPONENTS) $(if $(filter 1,$(WITH_BASE)),$(BASE_BUILD) extras)
 
 # Full-suite build/install checks the shared dependencies first (see
 # ./configure). Building a single component directly, e.g.
@@ -38,6 +39,11 @@ core install-core base install-base:
 		$(MAKE) -C $$c $(if $(filter install-%,$@),install) || exit 1; \
 	done
 
+# The kim package on its own (the .deb rules use this; a plain
+# `make install` above includes the extras with the base).
+install-kim:
+	$(MAKE) -C extras install
+
 uninstall clean:
 	@for c in $(COMPONENTS); do \
 		[ -f $$c/Makefile ] || continue; \
@@ -53,9 +59,9 @@ check-deps:
 lint:
 	@./scripts/lint.sh
 
-# kidesktop-core and kidesktop-base, as <name>_<version>_<arch>.deb for this distro, into dist/ (see
-# debian/README.source).
+# kidesktop-core, kidesktop-base, kidesktop-kim and kidesktop-extras, as
+# <name>_<version>_<arch>.deb for this distro, into dist/ (see debian/README.source).
 deb:
 	@./scripts/build-deb.sh
 
-.PHONY: all install uninstall clean check-deps lint deb core install-core base install-base $(COMPONENTS)
+.PHONY: all install uninstall clean check-deps lint deb core install-core base install-base install-kim $(COMPONENTS)

@@ -1,0 +1,33 @@
+# kifiles service menu (kidesktop-kim): convert audio with ffmpeg.
+# Same shape as ki-convert-image.desktop: a small sh loop in Exec, the
+# result next to the original and never overwriting, failures in a dialog.
+# Tags are kept (they are the point of a music file); cover art is not.
+# Video is deliberately absent: a conversion there takes minutes and a
+# service menu has no progress to show. TryExec hides this without ffmpeg.
+[Desktop Entry]
+Type=Service
+MimeType=audio/*;
+Actions=Mp3;Ogg;Flac;Wav;
+X-KDE-Submenu=Convert to
+X-KDE-Submenu[pt_BR]=Converter para
+TryExec=ffmpeg
+
+[Desktop Action Mp3]
+Name=MP3
+Icon=audio-x-generic
+Exec=sh -c 'fail=0; for f do dir=${f%%/*}; name=${f##*/}; stem=${name%%.*}; [ -n "$stem" ] && [ "$stem" != "$name" ] || stem=$name; out=$dir/$stem.mp3; n=1; while [ -e "$out" ]; do out="$dir/$stem ($n).mp3"; n=$((n+1)); done; ffmpeg -nostdin -v error -n -i "$f" -vn -map 0:a:0 -q:a 2 "$out" || { rm -f "$out"; fail=1; }; done; [ $fail -eq 0 ] || xisserve --question --title=Convert --text="Some files could not be converted." --button=OK:1 >/dev/null' sh %F
+
+[Desktop Action Ogg]
+Name=Ogg Vorbis
+Icon=audio-x-generic
+Exec=sh -c 'fail=0; for f do dir=${f%%/*}; name=${f##*/}; stem=${name%%.*}; [ -n "$stem" ] && [ "$stem" != "$name" ] || stem=$name; out=$dir/$stem.ogg; n=1; while [ -e "$out" ]; do out="$dir/$stem ($n).ogg"; n=$((n+1)); done; ffmpeg -nostdin -v error -n -i "$f" -vn -map 0:a:0 -q:a 5 "$out" || { rm -f "$out"; fail=1; }; done; [ $fail -eq 0 ] || xisserve --question --title=Convert --text="Some files could not be converted." --button=OK:1 >/dev/null' sh %F
+
+[Desktop Action Flac]
+Name=FLAC
+Icon=audio-x-generic
+Exec=sh -c 'fail=0; for f do dir=${f%%/*}; name=${f##*/}; stem=${name%%.*}; [ -n "$stem" ] && [ "$stem" != "$name" ] || stem=$name; out=$dir/$stem.flac; n=1; while [ -e "$out" ]; do out="$dir/$stem ($n).flac"; n=$((n+1)); done; ffmpeg -nostdin -v error -n -i "$f" -vn -map 0:a:0 "$out" || { rm -f "$out"; fail=1; }; done; [ $fail -eq 0 ] || xisserve --question --title=Convert --text="Some files could not be converted." --button=OK:1 >/dev/null' sh %F
+
+[Desktop Action Wav]
+Name=WAV
+Icon=audio-x-generic
+Exec=sh -c 'fail=0; for f do dir=${f%%/*}; name=${f##*/}; stem=${name%%.*}; [ -n "$stem" ] && [ "$stem" != "$name" ] || stem=$name; out=$dir/$stem.wav; n=1; while [ -e "$out" ]; do out="$dir/$stem ($n).wav"; n=$((n+1)); done; ffmpeg -nostdin -v error -n -i "$f" -vn -map 0:a:0 "$out" || { rm -f "$out"; fail=1; }; done; [ $fail -eq 0 ] || xisserve --question --title=Convert --text="Some files could not be converted." --button=OK:1 >/dev/null' sh %F

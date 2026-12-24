@@ -1,5 +1,6 @@
 #!/bin/sh
-# build-deb.sh - builds the kidesktop-core and kidesktop-base .debs into dist/ for the distro it runs on (see
+# build-deb.sh - builds the kidesktop-core, kidesktop-base, kidesktop-kim and kidesktop-extras
+# .debs into dist/ for the distro it runs on (see
 # debian/README.source). Needs debhelper, dpkg-dev and the Build-Depends of
 # debian/control installed.
 #
@@ -45,9 +46,10 @@ dpkg-buildpackage -b -us -uc
 
 mkdir -p dist
 arch=$(dpkg --print-architecture)
-for pkg in kidesktop-core kidesktop-base; do
-	mv "../${pkg}_${version}_${arch}.deb" dist/
-	rm -f "../${pkg}-dbgsym_${version}_${arch}.ddeb" "../${pkg}-dbgsym_${version}_${arch}.deb"
-	echo "build-deb: dist/${pkg}_${version}_${arch}.deb"
+for pkg_arch in "kidesktop-core $arch" "kidesktop-base $arch" "kidesktop-kim all" "kidesktop-extras all"; do
+	set -- $pkg_arch
+	mv "../$1_${version}_$2.deb" dist/
+	rm -f "../$1-dbgsym_${version}_$2.ddeb" "../$1-dbgsym_${version}_$2.deb"
+	echo "build-deb: dist/$1_${version}_$2.deb"
 done
 rm -f "../kidesktop_${version}_${arch}.buildinfo" "../kidesktop_${version}_${arch}.changes"

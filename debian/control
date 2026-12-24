@@ -140,3 +140,32 @@ Description: KiDesktop applications: terminal, file manager and more
  .
  More applications (document viewer, text editor, paint) are planned for
  this package.
+
+Package: kidesktop-kim
+Architecture: all
+Depends: ${misc:Depends},
+         kidesktop-base (= ${binary:Version})
+Recommends: imagemagick,
+            ffmpeg,
+            libimage-exiftool-perl
+Description: KiDesktop file actions: convert files, remove metadata
+ Right-click actions for the kifiles file manager, in the spirit of the
+ old KDE kim. This package is only .desktop service menus; the work is
+ done by the recommended tools, and an action hides itself when its tool
+ is not installed, so nothing here is a hard dependency.
+ .
+  * Convert to PNG, JPEG, WebP or GIF (ImageMagick; converted images
+    carry no metadata)
+  * Convert to MP3, Ogg Vorbis, FLAC or WAV (ffmpeg)
+  * Remove metadata from images, audio, video and PDFs (exiftool; asks
+    first, keeps orientation and color profile)
+
+Package: kidesktop-extras
+Architecture: all
+Depends: ${misc:Depends},
+         kidesktop-kim (= ${binary:Version})
+Description: KiDesktop optional extras (metapackage)
+ Everything optional around the KiDesktop environment in one install:
+ today the kim file actions, and as optional programs grow (kiremote
+ and friends) this package will pull those in too. It has no files of
+ its own; installing it is never required for the desktop to work.

@@ -1,0 +1,35 @@
+# kifiles service menu (kidesktop-kim): convert images with ImageMagick.
+# No helper program: the Exec line is a small sh loop. The result sits next
+# to the original and never overwrites ("photo (1).png" if taken); EXIF
+# orientation is baked in and metadata is stripped, so a converted photo
+# does not carry its GPS along. Failures are reported in a dialog, since a
+# service menu has no terminal. TryExec hides the menu without ImageMagick.
+# The %% in ${f%%/*} is a literal % for the shell: in an Exec line a bare
+# % starts a field code and would be eaten before sh ever sees it.
+[Desktop Entry]
+Type=Service
+MimeType=image/*;
+Actions=Png;Jpeg;Webp;Gif;
+X-KDE-Submenu=Convert to
+X-KDE-Submenu[pt_BR]=Converter para
+TryExec=convert
+
+[Desktop Action Png]
+Name=PNG
+Icon=image-x-generic
+Exec=sh -c 'fail=0; for f do dir=${f%%/*}; name=${f##*/}; stem=${name%%.*}; [ -n "$stem" ] && [ "$stem" != "$name" ] || stem=$name; out=$dir/$stem.png; n=1; while [ -e "$out" ]; do out="$dir/$stem ($n).png"; n=$((n+1)); done; convert -- "$f" -auto-orient -strip "$out" || { rm -f "$out"; fail=1; }; done; [ $fail -eq 0 ] || xisserve --question --title=Convert --text="Some files could not be converted." --button=OK:1 >/dev/null' sh %F
+
+[Desktop Action Jpeg]
+Name=JPEG
+Icon=image-x-generic
+Exec=sh -c 'fail=0; for f do dir=${f%%/*}; name=${f##*/}; stem=${name%%.*}; [ -n "$stem" ] && [ "$stem" != "$name" ] || stem=$name; out=$dir/$stem.jpg; n=1; while [ -e "$out" ]; do out="$dir/$stem ($n).jpg"; n=$((n+1)); done; convert -- "$f" -auto-orient -strip -background white -flatten -quality 90 "$out" || { rm -f "$out"; fail=1; }; done; [ $fail -eq 0 ] || xisserve --question --title=Convert --text="Some files could not be converted." --button=OK:1 >/dev/null' sh %F
+
+[Desktop Action Webp]
+Name=WebP
+Icon=image-x-generic
+Exec=sh -c 'fail=0; for f do dir=${f%%/*}; name=${f##*/}; stem=${name%%.*}; [ -n "$stem" ] && [ "$stem" != "$name" ] || stem=$name; out=$dir/$stem.webp; n=1; while [ -e "$out" ]; do out="$dir/$stem ($n).webp"; n=$((n+1)); done; convert -- "$f" -auto-orient -strip -quality 90 "$out" || { rm -f "$out"; fail=1; }; done; [ $fail -eq 0 ] || xisserve --question --title=Convert --text="Some files could not be converted." --button=OK:1 >/dev/null' sh %F
+
+[Desktop Action Gif]
+Name=GIF
+Icon=image-x-generic
+Exec=sh -c 'fail=0; for f do dir=${f%%/*}; name=${f##*/}; stem=${name%%.*}; [ -n "$stem" ] && [ "$stem" != "$name" ] || stem=$name; out=$dir/$stem.gif; n=1; while [ -e "$out" ]; do out="$dir/$stem ($n).gif"; n=$((n+1)); done; convert -- "$f" -auto-orient -strip "$out" || { rm -f "$out"; fail=1; }; done; [ $fail -eq 0 ] || xisserve --question --title=Convert --text="Some files could not be converted." --button=OK:1 >/dev/null' sh %F
