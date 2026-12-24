@@ -166,6 +166,7 @@ static void update_actions(KfApp *app)
     gtk_action_set_sensitive(act(app, "Delete"), sel > 0);
     gtk_action_set_sensitive(act(app, "Cut"), sel > 0 && !trash);
     gtk_action_set_sensitive(act(app, "Copy"), sel > 0);
+    gtk_action_set_sensitive(act(app, "Duplicate"), sel > 0 && !trash);
     gtk_action_set_sensitive(act(app, "CopyPath"), sel > 0);
     gtk_action_set_sensitive(act(app, "Paste"), !trash);
     gtk_action_set_sensitive(act(app, "NewFolder"), !trash);
@@ -506,6 +507,18 @@ static void a_copy(GtkAction *a, gpointer d)
     (void)a;
     GList *sel = kf_pane_selected(active(d));
     kf_clip_set(d, sel, FALSE);
+    kf_files_free(sel);
+}
+
+/* Copying onto the same folder already names the result "name (copy)",
+ * selects it when it lands and records it for undo, so duplicate is
+ * just that transfer without the clipboard round trip. */
+static void a_duplicate(GtkAction *a, gpointer d)
+{
+    (void)a;
+    GList *sel = kf_pane_selected(active(d));
+    if (sel)
+        kf_ops_transfer(d, sel, active(d)->dir, FALSE);
     kf_files_free(sel);
 }
 
@@ -1369,6 +1382,7 @@ void kf_app_popup_context(KfApp *app, KfPane *p, GdkEventButton *ev, gboolean on
         } else {
             add_action_item(app, menu, "Cut");
             add_action_item(app, menu, "Copy");
+            add_action_item(app, menu, "Duplicate");
             if (one_dir)
                 gtk_menu_shell_append(GTK_MENU_SHELL(menu), gtk_action_create_menu_item(act(app, "PasteInto")));
             add_sep(menu);
@@ -1518,6 +1532,7 @@ static const GtkActionEntry kEntries[] = {
     { "Copy", GTK_STOCK_COPY, NULL, "<control>C", NULL, G_CALLBACK(a_copy) },
     { "Paste", GTK_STOCK_PASTE, NULL, "<control>V", NULL, G_CALLBACK(a_paste) },
     { "PasteInto", GTK_STOCK_PASTE, N_("Paste Into _Folder"), NULL, NULL, G_CALLBACK(a_paste_into) },
+    { "Duplicate", NULL, N_("D_uplicate"), "<control><shift>D", N_("Copy the selected items next to the originals"), G_CALLBACK(a_duplicate) },
     { "CopyPath", NULL, N_("Copy _Path"), "<control><shift>C", NULL, G_CALLBACK(a_copy_path) },
     { "SelectAll", GTK_STOCK_SELECT_ALL, NULL, "<control>A", NULL, G_CALLBACK(a_select_all) },
     { "InvertSel", NULL, N_("_Invert Selection"), "<control><shift>A", NULL, G_CALLBACK(a_invert) },
@@ -1579,7 +1594,7 @@ static const char *kUI =
 "  </menu>"
 "  <menu action='EditMenu'>"
 "   <menuitem action='Undo'/><separator/>"
-"   <menuitem action='Cut'/><menuitem action='Copy'/><menuitem action='Paste'/><menuitem action='CopyPath'/><separator/>"
+"   <menuitem action='Cut'/><menuitem action='Copy'/><menuitem action='Paste'/><menuitem action='Duplicate'/><menuitem action='CopyPath'/><separator/>"
 "   <menuitem action='SelectAll'/><menuitem action='InvertSel'/><menuitem action='Filter'/><menuitem action='Find'/>"
 "  </menu>"
 "  <menu action='ViewMenu'>"
