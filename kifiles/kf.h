@@ -7,10 +7,21 @@
 #include <gio/gio.h>
 #include "../shared/xis_sound.h"
 
-#define KIFILES_VERSION "0.1.39"
+#define KIFILES_VERSION "0.1.40"
 
 typedef enum { KF_VIEW_ICONS, KF_VIEW_LIST } KfViewMode;
-typedef enum { KF_SORT_NAME, KF_SORT_SIZE, KF_SORT_MTIME, KF_SORT_TYPE, KF_SORT_EXT, KF_SORT_N } KfSortKey;
+typedef enum { KF_SORT_NAME, KF_SORT_SIZE, KF_SORT_MTIME, KF_SORT_TYPE, KF_SORT_EXT,
+               KF_SORT_CREATED, KF_SORT_ACCESSED, KF_SORT_OWNER, KF_SORT_PERMISSIONS,
+               KF_SORT_LINKTARGET, KF_SORT_N } KfSortKey;
+
+/* One registry of file details, shown as list-view columns and/or as
+ * fainter lines under the name in icon view. The config stores a bitmask
+ * of these for each of the two places. */
+typedef enum {
+    KF_DETAIL_SIZE, KF_DETAIL_MTIME, KF_DETAIL_TYPE, KF_DETAIL_EXT,
+    KF_DETAIL_CREATED, KF_DETAIL_ACCESSED, KF_DETAIL_OWNER,
+    KF_DETAIL_PERMISSIONS, KF_DETAIL_LINKTARGET, KF_DETAIL_N
+} KfDetail;
 
 typedef struct {
     int view;                   /* KfViewMode */
@@ -25,6 +36,8 @@ typedef struct {
     gboolean hover;             /* highlight the item under the pointer */
     gboolean drop_menu;         /* ask Move/Copy/Link/Cancel after a drop instead of acting at once */
     gboolean launch_fx;         /* zoom+fade over the icon of a file being opened (needs a compositor) */
+    guint list_cols;            /* KfDetail bitmask: columns shown in list view */
+    guint icon_details;         /* KfDetail bitmask: lines under the name in icon view */
     int win_w, win_h, places_w;
     char **tabs;                /* saved session, NULL-terminated: per tab "URI" or "URI URI" (split view) */
     int cur_tab;                /* index into tabs of the tab that was shown */
@@ -50,6 +63,10 @@ enum {
     KF_COL_THSTATE,     /* KfThumbState */
     KF_COL_SYMLINK,     /* shown with an italic name, as in Dolphin */
     KF_COL_LINKTARGET,  /* where the symlink points, as written in it */
+    KF_COL_CREATED,     /* gint64, 0 when unknown */
+    KF_COL_ACCESSED,    /* gint64, 0 when unknown */
+    KF_COL_OWNER,       /* owner user name, "" when unknown */
+    KF_COL_MODE,        /* unix mode bits, 0 when unknown */
     KF_N_COLS
 };
 
@@ -125,6 +142,7 @@ struct KfApp {
     GtkWidget *main_paned, *places, *panes_box;
     GtkWidget *status_left, *status_free, *free_bar, *zoom_scale;
     GtkWidget *view_toggle_icons, *view_toggle_list;
+    GtkWidget *columns_button;  /* toolbar Columns menu button */
     KfTab *tab;                 /* current tab */
     KfPane *active;             /* active pane of the current tab */
     GQueue *undo;               /* KfUndo* (kf_ops.c) */
@@ -133,6 +151,9 @@ struct KfApp {
     gboolean quitting;          /* window closed, waiting for the jobs to finish */
     gboolean updating_ui;       /* suppress action callbacks while syncing */
     GHashTable *cut_uris;       /* URIs on our clipboard waiting to be moved (kf_clip.c), NULL if none */
+    GtkWidget *col_checks[KF_DETAIL_N];   /* View > List Columns check items */
+    GtkWidget *icon_checks[KF_DETAIL_N];  /* View > Icon Details check items */
+    GtkWidget *toolbar_checks[KF_DETAIL_N]; /* Columns button check items (current mode) */
 };
 
 /* kf_config.c */
@@ -165,6 +186,10 @@ gboolean kf_pane_can_up(KfPane *p);
 void kf_pane_reload(KfPane *p);
 void kf_pane_set_view(KfPane *p, KfViewMode m);
 void kf_pane_apply_sort(KfPane *p);
+const char *kf_detail_label(int detail);   /* translated column/detail name */
+void kf_pane_apply_columns(KfPane *p);     /* list column visibility from the config */
+void kf_pane_apply_icon_details(KfPane *p);
+char *kf_pane_icon_markup(KfPane *p, GtkTreeModel *m, GtkTreeIter *it);  /* name + detail lines */
 void kf_pane_apply_filter(KfPane *p);
 void kf_pane_apply_zoom(KfPane *p);
 GList *kf_pane_selected(KfPane *p);             /* GList<GFile*>, free with kf_files_free() */
@@ -284,7 +309,8 @@ int kf_actions_add_to_menu(KfApp *app, KfPane *p, GtkWidget *menu, GList *sel);
 void kf_app_message(KfApp *app, GtkMessageType type, const char *primary, const char *secondary);
 GFile *kf_app_dir(KfApp *app);                              /* active pane's folder */
 void kf_app_zoom_step(KfApp *app, int dir);                /* +1 bigger icons, -1 smaller */
-void kf_app_sort_by(KfApp *app, KfSortKey key);            /* same key flips the direction */
+void kf_app_sort_by(KfApp *app, KfSortKey key);
+void kf_app_popup_columns_menu(KfApp *app, GdkEventButton *ev);
 void kf_app_status_free(KfApp *app, guint64 free_b, guint64 total_b);
 GList *kf_app_panes(KfApp *app);                            /* every tab's panes; g_list_free() */
 void kf_app_setup_pane(KfApp *app, KfPane *p);              /* view/sort from the settings */

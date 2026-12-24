@@ -94,8 +94,13 @@ static void layout(KfPane *p, GtkWidget *w)
         int pw = 0, tw = 0;
         if (pix_on)
             cell_size(p->icon_pix_r, w, "pixbuf", m, &it, KF_COL_ICON, &pw, &ph[i]);
-        if (txt_on)
-            cell_size(p->icon_text_r, w, "text", m, &it, KF_COL_NAME, &tw, &th[i]);
+        if (txt_on) {
+            /* Measure what is painted: name plus the detail lines. */
+            char *markup = kf_pane_icon_markup(p, m, &it);
+            g_object_set(p->icon_text_r, "markup", markup, NULL);
+            g_free(markup);
+            gtk_cell_renderer_get_size(p->icon_text_r, w, NULL, NULL, NULL, &tw, &th[i]);
+        }
         item_w = MAX(item_w, MAX(pw, tw) + 2 * pad);
     }
 

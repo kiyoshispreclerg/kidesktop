@@ -650,6 +650,73 @@ static void a_folders_first(GtkToggleAction *a, gpointer d)
     each_pane(app, kf_pane_apply_sort);
 }
 
+/* ---- list columns / icon details ------------------------------------------ */
+
+static void sync_detail_checks(KfApp *app)
+{
+    app->updating_ui = TRUE;
+    for (int d = 0; d < KF_DETAIL_N; d++) {
+        if (app->col_checks[d])
+            gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(app->col_checks[d]),
+                                           (app->cfg.list_cols & (1u << d)) != 0);
+        if (app->icon_checks[d])
+            gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(app->icon_checks[d]),
+                                           (app->cfg.icon_details & (1u << d)) != 0);
+        if (app->toolbar_checks[d]) {
+            guint mask = app->cfg.view == KF_VIEW_ICONS ? app->cfg.icon_details : app->cfg.list_cols;
+            gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(app->toolbar_checks[d]),
+                                           (mask & (1u << d)) != 0);
+        }
+    }
+    app->updating_ui = FALSE;
+}
+
+static void on_detail_toggled(GtkCheckMenuItem *mi, gpointer d)
+{
+    KfApp *app = d;
+    if (app->updating_ui)
+        return;
+    int detail = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(mi), "kf-detail"));
+    gboolean icon = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(mi), "kf-icon"));
+    guint *mask = icon ? &app->cfg.icon_details : &app->cfg.list_cols;
+    if (gtk_check_menu_item_get_active(mi))
+        *mask |= 1u << detail;
+    else
+        *mask &= ~(1u << detail);
+    each_pane(app, icon ? kf_pane_apply_icon_details : kf_pane_apply_columns);
+    sync_detail_checks(app);
+}
+
+static GtkWidget *build_detail_menu(KfApp *app, gboolean icon, gboolean store_checks)
+{
+    GtkWidget *menu = gtk_menu_new();
+    guint mask = icon ? app->cfg.icon_details : app->cfg.list_cols;
+    for (int d = 0; d < KF_DETAIL_N; d++) {
+        GtkWidget *mi = gtk_check_menu_item_new_with_label(kf_detail_label(d));
+        gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(mi), (mask & (1u << d)) != 0);
+        g_object_set_data(G_OBJECT(mi), "kf-detail", GINT_TO_POINTER(d));
+        g_object_set_data(G_OBJECT(mi), "kf-icon", GINT_TO_POINTER(icon));
+        g_signal_connect(mi, "toggled", G_CALLBACK(on_detail_toggled), app);
+        gtk_menu_shell_append(GTK_MENU_SHELL(menu), mi);
+        gtk_widget_show(mi);
+        if (store_checks == 1)
+            (icon ? app->icon_checks : app->col_checks)[d] = mi;
+        else if (store_checks == 2)
+            app->toolbar_checks[d] = mi;
+    }
+    /* Show the items, not the menu: a popup menu shown by hand never gets
+     * the pointer grab, so its items cannot be clicked. gtk_menu_popup()
+     * (or the submenu mechanism) shows the menu itself. */
+    return menu;
+}
+
+void kf_app_popup_columns_menu(KfApp *app, GdkEventButton *ev)
+{
+    GtkWidget *menu = build_detail_menu(app, FALSE, 0);
+    g_signal_connect(menu, "hide", G_CALLBACK(gtk_widget_destroy), NULL);
+    gtk_menu_popup(GTK_MENU(menu), NULL, NULL, NULL, NULL, ev->button, ev->time);
+}
+
 static void a_hidden(GtkToggleAction *a, gpointer d)
 {
     KfApp *app = d;
@@ -696,6 +763,8 @@ static void apply_view(KfApp *app)
         kf_pane_focus_view(active(app));
 }
 
+static GtkWidget *build_columns_menu(KfApp *app);
+
 static void a_view_changed(GtkRadioAction *a, GtkRadioAction *cur, gpointer d)
 {
     (void)a;
@@ -703,6 +772,8 @@ static void a_view_changed(GtkRadioAction *a, GtkRadioAction *cur, gpointer d)
     if (app->updating_ui)
         return;
     app->cfg.view = gtk_radio_action_get_current_value(cur);
+    if (app->columns_button)
+        gtk_menu_tool_button_set_menu(GTK_MENU_TOOL_BUTTON(app->columns_button), build_columns_menu(app));
     apply_view(app);
 }
 
@@ -1494,12 +1565,65 @@ static gboolean on_key_press(GtkWidget *win, GdkEventKey *ev, gpointer d)
     return FALSE;
 }
 
-static void on_sort_button(GtkToolButton *b, gpointer d)
+/* The Columns toolbar button drops the same checklist as View > List
+ * Columns / Icon Details, for whichever view mode is showing. It is a
+ * GtkMenuToolButton: a plain gtk_menu_popup() from a tool button's
+ * "clicked" handler never gets the pointer grab in GTK2, so the menu
+ * shows but its items cannot be clicked. The Sort button had the same
+ * latent bug and is a menu tool button too. */
+/* Clicking the body of a menu tool button drops its menu too, not just
+ * the arrow: the body has no other job. The arrow is a toggle button
+ * nested inside the tool item; flipping it is what opens the menu. */
+static GtkToggleButton *find_arrow_toggle(GtkWidget *w)
 {
-    (void)b;
-    KfApp *app = d;
-    GtkWidget *m = gtk_ui_manager_get_widget(app->ui, "/SortPopup");
-    gtk_menu_popup(GTK_MENU(m), NULL, NULL, NULL, NULL, 1, gtk_get_current_event_time());
+    if (GTK_IS_TOGGLE_BUTTON(w))
+        return GTK_TOGGLE_BUTTON(w);
+    if (GTK_IS_CONTAINER(w)) {
+        GList *children = gtk_container_get_children(GTK_CONTAINER(w));
+        GtkToggleButton *found = NULL;
+        for (GList *l = children; l && !found; l = l->next)
+            found = find_arrow_toggle(l->data);
+        g_list_free(children);
+        return found;
+    }
+    return NULL;
+}
+
+static void on_menu_button_clicked(GtkToolButton *b, gpointer d)
+{
+    (void)d;
+    GtkToggleButton *arrow = find_arrow_toggle(GTK_WIDGET(b));
+    if (arrow)
+        gtk_toggle_button_set_active(arrow, !gtk_toggle_button_get_active(arrow));
+}
+
+/* One button, not two: the arrow half of the menu tool button is hidden
+ * and clicking the body drops the menu, flipping the hidden toggle.
+ * (A plain tool button with gtk_menu_popup() from "clicked" shows the
+ * menu without the pointer grab, so its items cannot be clicked.) */
+static void menu_button_glue(GtkToolItem *item)
+{
+    GtkToggleButton *arrow = find_arrow_toggle(GTK_WIDGET(item));
+    if (arrow) {
+        /* no-show-all, or the main window's show_all brings it back */
+        gtk_widget_set_no_show_all(GTK_WIDGET(arrow), TRUE);
+        gtk_widget_hide(GTK_WIDGET(arrow));
+    }
+    g_signal_connect(item, "clicked", G_CALLBACK(on_menu_button_clicked), NULL);
+}
+
+static GtkWidget *build_columns_menu(KfApp *app)
+{
+    gboolean icon = app->cfg.view == KF_VIEW_ICONS;
+    GtkWidget *menu = build_detail_menu(app, icon, 2);
+    GtkWidget *head = gtk_menu_item_new_with_label(icon ? _("Icon details shown:") : _("List columns shown:"));
+    gtk_widget_set_sensitive(head, FALSE);
+    GtkWidget *sep = gtk_separator_menu_item_new();
+    gtk_menu_shell_prepend(GTK_MENU_SHELL(menu), sep);
+    gtk_menu_shell_prepend(GTK_MENU_SHELL(menu), head);
+    gtk_widget_show(head);
+    gtk_widget_show(sep);
+    return menu;
 }
 
 static const GtkActionEntry kEntries[] = {
@@ -1579,6 +1703,9 @@ static const GtkRadioActionEntry kSortRadio[] = {
     { "SortMtime", NULL, N_("By _Modified"), NULL, NULL, KF_SORT_MTIME },
     { "SortType", NULL, N_("By _Type"), NULL, NULL, KF_SORT_TYPE },
     { "SortExt", NULL, N_("By _Extension"), NULL, NULL, KF_SORT_EXT },
+    { "SortCreated", NULL, N_("By _Created"), NULL, NULL, KF_SORT_CREATED },
+    { "SortAccessed", NULL, N_("By _Accessed"), NULL, NULL, KF_SORT_ACCESSED },
+    { "SortOwner", NULL, N_("By _Owner"), NULL, NULL, KF_SORT_OWNER },
 };
 
 static const char *kUI =
@@ -1601,7 +1728,8 @@ static const char *kUI =
 "   <menuitem action='ViewIcons'/><menuitem action='ViewList'/><separator/>"
 "   <menu action='SortMenu'>"
 "    <menuitem action='SortName'/><menuitem action='SortSize'/><menuitem action='SortMtime'/>"
-"    <menuitem action='SortType'/><menuitem action='SortExt'/><separator/>"
+"    <menuitem action='SortType'/><menuitem action='SortExt'/><menuitem action='SortCreated'/>"
+"    <menuitem action='SortAccessed'/><menuitem action='SortOwner'/><separator/>"
 "    <menuitem action='SortDesc'/><menuitem action='FoldersFirst'/>"
 "   </menu>"
 "   <menuitem action='ShowHidden'/><menuitem action='Thumbnails'/><menuitem action='HoverHighlight'/><menuitem action='DropMenu'/><separator/>"
@@ -1623,7 +1751,8 @@ static const char *kUI =
 " </toolbar>"
 " <popup name='SortPopup'>"
 "  <menuitem action='SortName'/><menuitem action='SortSize'/><menuitem action='SortMtime'/>"
-"  <menuitem action='SortType'/><menuitem action='SortExt'/><separator/>"
+"  <menuitem action='SortType'/><menuitem action='SortExt'/><menuitem action='SortCreated'/>"
+"  <menuitem action='SortAccessed'/><menuitem action='SortOwner'/><separator/>"
 "  <menuitem action='SortDesc'/><menuitem action='FoldersFirst'/>"
 " </popup>"
 "</ui>";
@@ -1659,6 +1788,20 @@ static void build_ui(KfApp *app, GtkWidget *vbox, GtkWidget *body)
     gtk_window_add_accel_group(GTK_WINDOW(app->win), gtk_ui_manager_get_accel_group(app->ui));
     gtk_box_pack_start(GTK_BOX(vbox), gtk_ui_manager_get_widget(app->ui, "/MenuBar"), FALSE, FALSE, 0);
 
+    /* View > List Columns / Icon Details, built from the detail registry. */
+    GtkWidget *view_item = gtk_ui_manager_get_widget(app->ui, "/MenuBar/ViewMenu");
+    GtkWidget *view_menu = view_item ? gtk_menu_item_get_submenu(GTK_MENU_ITEM(view_item)) : NULL;
+    if (view_menu) {
+        gtk_menu_shell_append(GTK_MENU_SHELL(view_menu), gtk_separator_menu_item_new());
+        GtkWidget *cols = gtk_menu_item_new_with_mnemonic(_("List _Columns"));
+        gtk_menu_item_set_submenu(GTK_MENU_ITEM(cols), build_detail_menu(app, FALSE, 1));
+        gtk_menu_shell_append(GTK_MENU_SHELL(view_menu), cols);
+        GtkWidget *icons = gtk_menu_item_new_with_mnemonic(_("Icon _Details"));
+        gtk_menu_item_set_submenu(GTK_MENU_ITEM(icons), build_detail_menu(app, TRUE, 1));
+        gtk_menu_shell_append(GTK_MENU_SHELL(view_menu), icons);
+        gtk_widget_show_all(view_menu);
+    }
+
     /* The extra accelerators nothing displays: Ctrl+1/2 for the view buttons,
      * Backspace for "up". Registered on the same group. */
     GtkAccelGroup *ag = gtk_ui_manager_get_accel_group(app->ui);
@@ -1672,9 +1815,10 @@ static void build_ui(KfApp *app, GtkWidget *vbox, GtkWidget *body)
     gtk_toolbar_set_style(GTK_TOOLBAR(tb), GTK_TOOLBAR_BOTH_HORIZ);   /* only "important" items keep a label */
     gtk_toolbar_set_icon_size(GTK_TOOLBAR(tb), GTK_ICON_SIZE_SMALL_TOOLBAR);
 
-    /* view mode + sort buttons next to the stock ones */
-    GtkToolItem *sep = gtk_separator_tool_item_new();
-    gtk_toolbar_insert(GTK_TOOLBAR(tb), sep, 5);
+    /* View mode buttons, then the Sort and Columns dropdowns, next to the
+     * stock ones. The UI toolbar's own separator (after Reload) is the one
+     * before the view buttons; one more goes between them and the
+     * dropdowns. Inserting at 5 pushes New Folder / Split View after. */
     GtkToolItem *vi = gtk_radio_tool_button_new(NULL);
     GtkIconTheme *th = gtk_icon_theme_get_default();
     /* A theme without these icons gets a text button instead of a broken image. */
@@ -1694,18 +1838,34 @@ static void build_ui(KfApp *app, GtkWidget *vbox, GtkWidget *body)
         gtk_tool_item_set_is_important(vl, TRUE);
     }
     gtk_widget_set_tooltip_text(GTK_WIDGET(vl), _("List (Ctrl+2)"));
-    gtk_toolbar_insert(GTK_TOOLBAR(tb), vi, 6);
-    gtk_toolbar_insert(GTK_TOOLBAR(tb), vl, 7);
+    gtk_toolbar_insert(GTK_TOOLBAR(tb), vi, 5);
+    gtk_toolbar_insert(GTK_TOOLBAR(tb), vl, 6);
     app->view_toggle_icons = GTK_WIDGET(vi);
     app->view_toggle_list = GTK_WIDGET(vl);
-    GtkToolItem *sortb = gtk_tool_button_new(NULL, _("Sort"));
+    GtkToolItem *sep2 = gtk_separator_tool_item_new();
+    gtk_toolbar_insert(GTK_TOOLBAR(tb), sep2, 7);
+    GtkToolItem *sortb = gtk_menu_tool_button_new(NULL, _("Sort"));
     if (gtk_icon_theme_has_icon(th, "view-sort-ascending"))
         gtk_tool_button_set_icon_name(GTK_TOOL_BUTTON(sortb), "view-sort-ascending");
     else
         gtk_tool_item_set_is_important(sortb, TRUE);
     gtk_widget_set_tooltip_text(GTK_WIDGET(sortb), _("Sort by..."));
-    g_signal_connect(sortb, "clicked", G_CALLBACK(on_sort_button), app);
+    gtk_menu_tool_button_set_menu(GTK_MENU_TOOL_BUTTON(sortb),
+                                  gtk_ui_manager_get_widget(app->ui, "/SortPopup"));
+    menu_button_glue(sortb);
     gtk_toolbar_insert(GTK_TOOLBAR(tb), sortb, 8);
+    GtkToolItem *colb = gtk_menu_tool_button_new(NULL, _("Columns"));
+    const char *colicon = gtk_icon_theme_has_icon(th, "view-column") ? "view-column"
+                        : gtk_icon_theme_has_icon(th, "view-list-details") ? "view-list-details" : NULL;
+    if (colicon)
+        gtk_tool_button_set_icon_name(GTK_TOOL_BUTTON(colb), colicon);
+    else
+        gtk_tool_item_set_is_important(colb, TRUE);
+    gtk_widget_set_tooltip_text(GTK_WIDGET(colb), _("Columns / details shown..."));
+    gtk_menu_tool_button_set_menu(GTK_MENU_TOOL_BUTTON(colb), build_columns_menu(app));
+    app->columns_button = GTK_WIDGET(colb);
+    menu_button_glue(colb);
+    gtk_toolbar_insert(GTK_TOOLBAR(tb), colb, 9);
     /* Bound to the menu's Thumbnails action, so both stay in step. */
     GtkToolItem *thb = gtk_toggle_tool_button_new();
     gtk_activatable_set_use_action_appearance(GTK_ACTIVATABLE(thb), FALSE);   /* keep its own icon */
@@ -1718,7 +1878,7 @@ static void build_ui(KfApp *app, GtkWidget *vbox, GtkWidget *body)
     else
         gtk_tool_item_set_is_important(thb, TRUE);
     gtk_widget_set_tooltip_text(GTK_WIDGET(thb), _("Show or hide thumbnails"));
-    gtk_toolbar_insert(GTK_TOOLBAR(tb), thb, 9);
+    gtk_toolbar_insert(GTK_TOOLBAR(tb), thb, 10);
     gtk_box_pack_start(GTK_BOX(body), tb, FALSE, FALSE, 0);
 }
 

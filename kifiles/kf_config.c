@@ -18,6 +18,8 @@ void kf_config_defaults(KfConfig *c)
     c->hover = TRUE;
     c->drop_menu = TRUE;
     c->launch_fx = TRUE;
+    c->list_cols = (1u << KF_DETAIL_SIZE) | (1u << KF_DETAIL_MTIME) | (1u << KF_DETAIL_TYPE);
+    c->icon_details = 1u << KF_DETAIL_SIZE;
     c->win_w = 1000;
     c->win_h = 640;
     c->places_w = 210;
@@ -31,7 +33,35 @@ static char *config_path(void)
     return g_build_filename(g_get_home_dir(), ".config", "kifiles.conf", NULL);
 }
 
-static const char *const kSortNames[] = { "name", "size", "modified", "type", "extension" };
+static const char *const kSortNames[] = { "name", "size", "modified", "type", "extension",
+                                          "created", "accessed", "owner", "permissions", "link-target" };
+/* In KfDetail order. */
+static const char *const kDetailNames[] = { "size", "modified", "type", "extension", "created",
+                                            "accessed", "owner", "permissions", "link-target" };
+
+/* "size,modified,type" -> bitmask; an empty value means none. */
+static guint parse_details(const char *v)
+{
+    guint mask = 0;
+    char **parts = g_strsplit(v, ",", -1);
+    for (int i = 0; parts[i]; i++) {
+        char *name = g_strstrip(parts[i]);
+        for (int d = 0; d < KF_DETAIL_N; d++)
+            if (!g_ascii_strcasecmp(kDetailNames[d], name))
+                mask |= 1u << d;
+    }
+    g_strfreev(parts);
+    return mask;
+}
+
+static char *format_details(guint mask)
+{
+    GString *s = g_string_new(NULL);
+    for (int d = 0; d < KF_DETAIL_N; d++)
+        if (mask & (1u << d))
+            g_string_append_printf(s, "%s%s", s->len ? "," : "", kDetailNames[d]);
+    return g_string_free(s, FALSE);
+}
 
 static gboolean truth(const char *v)
 {
@@ -72,6 +102,8 @@ void kf_config_load(KfConfig *c)
         else if (!strcmp(k, "hover_highlight")) c->hover = truth(v);
         else if (!strcmp(k, "drop_menu")) c->drop_menu = truth(v);
         else if (!strcmp(k, "launch_feedback")) c->launch_fx = truth(v);
+        else if (!strcmp(k, "list_columns")) c->list_cols = parse_details(v);
+        else if (!strcmp(k, "icon_details")) c->icon_details = parse_details(v);
         else if (!strcmp(k, "window_width")) c->win_w = CLAMP(atoi(v), 300, 10000);
         else if (!strcmp(k, "window_height")) c->win_h = CLAMP(atoi(v), 200, 10000);
         else if (!strcmp(k, "places_width")) c->places_w = CLAMP(atoi(v), 80, 600);
@@ -101,6 +133,10 @@ void kf_config_save(const KfConfig *c)
             c->view == KF_VIEW_LIST ? "list" : "icons", c->zoom, kSortNames[CLAMP(c->sort, 0, KF_SORT_N - 1)],
             c->sort_desc, c->folders_first, c->show_hidden);
     fprintf(f, "hover_highlight=%d\ndrop_menu=%d\nlaunch_feedback=%d\n", c->hover, c->drop_menu, c->launch_fx);
+    char *lc = format_details(c->list_cols), *id = format_details(c->icon_details);
+    fprintf(f, "list_columns=%s\nicon_details=%s\n", lc, id);
+    g_free(lc);
+    g_free(id);
     fprintf(f, "thumbnails=%d\nsplit=%d\nshow_places=%d\nwindow_width=%d\nwindow_height=%d\nplaces_width=%d\n",
             c->thumbnails, c->split, c->show_places, c->win_w, c->win_h, c->places_w);
     if (c->tabs && c->tabs[0]) {

@@ -4,8 +4,14 @@ File manager for KiDesktop: GTK2 + GIO (no other dependencies; GVfs and udisks2
 are used when installed).
 
 - Icon and list views (symlinks show an italic name, as in Dolphin), zoom slider (16-256 px) or Ctrl+mouse wheel, sort by name / size / modified /
-  type / extension (ascending or descending, folders first optional); in the
-  list the column headers sort too
+  type / extension / created / accessed / owner (ascending or descending,
+  folders first optional); in the list the column headers sort too.
+  Which columns the list shows (size, modified, type, extension, created,
+  accessed, owner, permissions, link target) is chosen in View > List
+  Columns or by right-clicking a column header; View > Icon Details picks
+  which of the same details appear as smaller, fainter lines under the
+  name in icon view, as in XP's Explorer. Both are saved in the config
+  (`list_columns=`, `icon_details=`)
 - Breadcrumb location bar (click the empty part, or `Ctrl+L`, to type a path;
   folders complete as you type), back / forward / up (history remembers
   each folder's selection and scroll position), mouse buttons 8 and 9
