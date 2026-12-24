@@ -1431,6 +1431,56 @@ static gboolean on_view_scroll(GtkWidget *w, GdkEventScroll *ev, gpointer data)
     return TRUE;
 }
 
+/* Left/right at a row's end wraps to the neighbouring row, like reading
+ * order: from the first column to the last item of the row above, and
+ * from the last column to the first item of the row below. GtkIconView
+ * stops at the row edge, so only that case is handled here; everything
+ * else keeps the view's own key handling. */
+static gboolean on_icon_key(GtkWidget *w, GdkEventKey *ev, gpointer data)
+{
+    KfPane *p = data;
+    if (ev->keyval != GDK_KEY_Left && ev->keyval != GDK_KEY_Right &&
+        ev->keyval != GDK_KEY_KP_Left && ev->keyval != GDK_KEY_KP_Right)
+        return FALSE;
+    if (ev->state & (GDK_MOD1_MASK | GDK_SUPER_MASK | GDK_META_MASK))
+        return FALSE;
+    GtkIconView *iv = GTK_ICON_VIEW(w);
+    GtkTreePath *cur = NULL;
+    gtk_icon_view_get_cursor(iv, &cur, NULL);
+    if (!cur)
+        return FALSE;
+    int index = gtk_tree_path_get_indices(cur)[0];
+    int col = gtk_icon_view_get_item_column(iv, cur);
+    int n = gtk_tree_model_iter_n_children(p->sort, NULL);
+    /* In a right-to-left layout the first column is on the right. */
+    gboolean forward = (ev->keyval == GDK_KEY_Right || ev->keyval == GDK_KEY_KP_Right);
+    if (gtk_widget_get_direction(w) == GTK_TEXT_DIR_RTL)
+        forward = !forward;
+    int target = -1;
+    if (!forward && col == 0 && index > 0) {
+        target = index - 1;
+    } else if (forward && index + 1 < n) {
+        /* Wrap only at the end of a full row: the next item starts a row. */
+        GtkTreePath *next = gtk_tree_path_new_from_indices(index + 1, -1);
+        if (gtk_icon_view_get_item_column(iv, next) == 0)
+            target = index + 1;
+        gtk_tree_path_free(next);
+    }
+    gtk_tree_path_free(cur);
+    if (target < 0)
+        return FALSE;
+    GtkTreePath *path = gtk_tree_path_new_from_indices(target, -1);
+    if (!(ev->state & GDK_CONTROL_MASK)) {
+        if (!(ev->state & GDK_SHIFT_MASK))
+            gtk_icon_view_unselect_all(iv);
+        gtk_icon_view_select_path(iv, path);
+    }
+    gtk_icon_view_set_cursor(iv, path, NULL, FALSE);
+    gtk_icon_view_scroll_to_path(iv, path, FALSE, 0, 0);
+    gtk_tree_path_free(path);
+    return TRUE;
+}
+
 static gboolean on_view_focus(GtkWidget *w, GdkEventFocus *ev, gpointer data)
 {
     (void)w; (void)ev;
@@ -1623,6 +1673,7 @@ KfPane *kf_pane_new(KfApp *app)
     g_signal_connect(iv, "button-press-event", G_CALLBACK(on_view_button), p);
     g_signal_connect(iv, "focus-in-event", G_CALLBACK(on_view_focus), p);
     g_signal_connect(iv, "scroll-event", G_CALLBACK(on_view_scroll), p);
+    g_signal_connect(iv, "key-press-event", G_CALLBACK(on_icon_key), p);
     p->sw_icons = gtk_scrolled_window_new(NULL, NULL);
     gtk_widget_set_name(p->sw_icons, "kifiles-view-sw");
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(p->sw_icons), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
