@@ -284,7 +284,7 @@ static void destroy_popup(void)
 
 void tooltip_close(void)
 {
-    peek_set(None);
+    peek_end();
     destroy_popup();
     g_panel = NULL;
     g_widget = NULL;
@@ -1878,7 +1878,7 @@ int tooltip_handle_event(const XEvent *ev)
         return 1;
     }
     if (ev->type == LeaveNotify && ev->xcrossing.window == g_popup->win) {
-        peek_set(None);
+        peek_end();
         if (g_hover_btn != -1) {
             g_hover_btn = -1;
             paint_popup();

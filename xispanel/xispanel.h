@@ -1423,11 +1423,15 @@ int tooltip_handle_event(const XEvent *ev); /* 1 if `ev` belonged to the tooltip
 /* ---- window peek (peek.c) ----
  *
  * Publishes _KICOMP_PEEK on the root while the pointer is on a window's
- * thumbnail, so the compositor can fade everything else out. peek_set(None)
- * ends it. peek_tick()/peek_next_wake_ms() drive the first-peek delay and
- * the once-a-second renewal; tooltip_tick()/tooltip_next_wake_ms() call
- * them, so the main loop needs nothing of its own. */
+ * thumbnail, so the compositor can fade everything else out.
+ * peek_set(None) is the pointer between thumbnails, still in the popup
+ * (a short grace holds the peek); peek_end() is the hover over for
+ * real. peek_tick()/peek_next_wake_ms() drive the first-peek delay,
+ * the grace and the once-a-second renewal; tooltip_tick()/
+ * tooltip_next_wake_ms() call them, so the main loop needs nothing of
+ * its own. */
 void peek_set(Window win);
+void peek_end(void);
 void peek_tick(uint64_t now);
 uint64_t peek_next_wake_ms(void); /* 0 = nothing pending */
 

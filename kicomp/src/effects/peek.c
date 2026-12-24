@@ -16,8 +16,8 @@
  *
  * What it draws, per window, is one opacity ramp: the hovered window
  * stays (or comes) to 1, the others of its output go to 0, and a window
- * that is minimized (stowed) is brought in from its kept picture, but
- * only when it belongs to the desktop its output is showing now. Moving
+ * that is minimized or on another desktop (stowed) is brought in from
+ * its kept picture, where it was when it left. Moving
  * from one thumbnail to the next retargets every ramp from where it is,
  * so the windows cross-fade instead of snapping. Windows are removed from
  * the scene once they are fully transparent, so a peek costs less to draw
@@ -37,7 +37,6 @@
 #include "../animation.h"
 #include "../output.h"
 #include "../window.h"
-#include "../desktop.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -294,32 +293,17 @@ bool peek_shows_stowed(const CompWindow *w)
     return ramp_find(fx->data, w) != NULL;
 }
 
-/* A window can only be peeked where it could be seen now: drawn, or
- * minimized on the desktop its output is showing. */
+/* A window can be peeked wherever its picture is: drawn now, or kept
+ * (stowed) from when it was minimized or left with its desktop. The
+ * kept picture is frozen where the window was, which is what a peek
+ * of another desktop shows -- the window as it sits there, not a
+ * live view of it. No kept picture (keep_hidden_contents off, or a
+ * window that was never on a showing desktop) is nothing to show. */
 static bool peekable(const CompWindow *w)
 {
     if (w->input_only || w->wm_layer[0])
         return false;
-    if (w->mapped)
-        return true;
-    if (!w->stowed)
-        return false;
-
-    int desk, out_index;
-    if (!desktop_of_window(w, &desk, &out_index))
-        return false;
-    if (desk == COMP_DESKTOP_ALL)
-        return true;
-
-    const CompOutput *o = NULL;
-    if (out_index >= 0) {
-        for (int i = 0; i < comp.output_count; i++)
-            if (desktop_output_index(&comp.outputs[i]) == out_index)
-                o = &comp.outputs[i];
-    }
-    if (!o)
-        o = output_of(w);
-    return o && desktop_current_for_output(o) == desk;
+    return w->mapped || w->stowed;
 }
 
 void peek_request(xcb_window_t id)
