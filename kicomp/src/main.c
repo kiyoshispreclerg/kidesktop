@@ -31,7 +31,7 @@
 
 #define _GNU_SOURCE             /* ppoll */
 
-#define KICOMP_VERSION "0.4.18"
+#define KICOMP_VERSION "0.4.19"
 
 #include "../../shared/xis_i18n.h"
 
@@ -786,15 +786,6 @@ static void paint_dirty_outputs(double now)
 
         output_painted(o);
         painted = true;
-
-        /* A paint that went ahead with a resize still waiting --
-         * the cap ran out, or other damage forced it -- starts the
-         * deferral clock again, so a long drag coalesces in cap-
-         * sized bursts instead of deferring once and then painting
-         * every step. */
-        for (CompWindow *w = comp.stack; w; w = w->next)
-            if (!w->content_ready)
-                w->resize_wait_since = now;
     }
 
     if (painted)

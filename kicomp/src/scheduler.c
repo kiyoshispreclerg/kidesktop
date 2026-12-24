@@ -133,7 +133,7 @@ double scheduler_resize_defer_until(CompOutput *o, double now)
     int n_held = 0;
     double deadline = 0;
     for (CompWindow *w = comp.stack; w; w = w->next) {
-        if (w->content_ready || !w->mapped)
+        if (w->content_ready || !w->mapped || w->held || w->stowed)
             continue;
         if (now - w->resize_wait_since >= RESIZE_DEFER_CAP_MS)
             return 0;               /* waited long enough: paint */
