@@ -1,9 +1,6 @@
-/* kf_jobview.c - shows a running operation's progress through the desktop's
- * job server (org.kde.JobViewServerV2: xispanel's jobviewd.c, plasmashell)
- * instead of kifiles' own dialog, the way Dolphin does. kf_ops.c falls back
- * to its dialog when there's no server, or when it goes away mid-job. */
-#include "kf.h"
-#include "../shared/xis_i18n.h"
+/* xis_jobview.c - see xis_jobview.h. */
+#include "xis_jobview.h"
+#include "xis_i18n.h"
 #include <string.h>
 
 #define SERVER_NAME "org.kde.JobViewServer"
@@ -16,12 +13,12 @@
 #define CAP_KILLABLE 0x1
 #define CAP_SUSPENDABLE 0x2
 
-struct KfJobView {
+struct XisJobView {
     int refs;                           /* the owner + each update in flight */
     GDBusConnection *bus;
     char *path;
     guint sub;
-    KfJobViewSignal on_signal;
+    XisJobViewSignal on_signal;
     gpointer data;
     gboolean lost;
     gint64 last_update;
@@ -37,30 +34,31 @@ static void on_view_signal(GDBusConnection *c, const char *sender, const char *p
                            const char *member, GVariant *params, gpointer data)
 {
     (void)c; (void)sender; (void)path; (void)iface; (void)params;
-    KfJobView *v = data;
+    XisJobView *v = data;
     if (!v->on_signal)
         return;
     if (!strcmp(member, "cancelRequested"))
-        v->on_signal(KF_JOBVIEW_CANCEL, v->data);
+        v->on_signal(XIS_JOBVIEW_CANCEL, v->data);
     else if (!strcmp(member, "suspendRequested"))
-        v->on_signal(KF_JOBVIEW_SUSPEND, v->data);
+        v->on_signal(XIS_JOBVIEW_SUSPEND, v->data);
     else if (!strcmp(member, "resumeRequested"))
-        v->on_signal(KF_JOBVIEW_RESUME, v->data);
+        v->on_signal(XIS_JOBVIEW_RESUME, v->data);
 }
 
-KfJobView *kf_jobview_new(const char *title, KfJobViewSignal on_signal, gpointer data)
+XisJobView *xis_jobview_new(const char *app_name, const char *app_icon, const char *title,
+                            XisJobViewSignal on_signal, gpointer data)
 {
     GDBusConnection *bus = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, NULL);
     if (!bus)
         return NULL;
     GVariantBuilder hints;
     g_variant_builder_init(&hints, G_VARIANT_TYPE("a{sv}"));
-    g_variant_builder_add(&hints, "{sv}", "application-display-name", g_variant_new_string("kifiles"));
-    g_variant_builder_add(&hints, "{sv}", "application-icon-name", g_variant_new_string("system-file-manager"));
+    g_variant_builder_add(&hints, "{sv}", "application-display-name", g_variant_new_string(app_name));
+    g_variant_builder_add(&hints, "{sv}", "application-icon-name", g_variant_new_string(app_icon));
     /* No auto-start: kuiserver's .service file would otherwise pop up a
      * second, unrelated progress window. */
     GVariant *ret = g_dbus_connection_call_sync(bus, SERVER_NAME, SERVER_PATH, SERVER_IFACE, "requestView",
-                                                g_variant_new("(sia{sv})", "kifiles", CAP_KILLABLE | CAP_SUSPENDABLE,
+                                                g_variant_new("(sia{sv})", app_name, CAP_KILLABLE | CAP_SUSPENDABLE,
                                                               &hints),
                                                 G_VARIANT_TYPE("(o)"), G_DBUS_CALL_FLAGS_NO_AUTO_START, 1000, NULL,
                                                 NULL);
@@ -68,7 +66,7 @@ KfJobView *kf_jobview_new(const char *title, KfJobViewSignal on_signal, gpointer
         g_object_unref(bus);
         return NULL;
     }
-    KfJobView *v = g_new0(KfJobView, 1);
+    XisJobView *v = g_new0(XisJobView, 1);
     v->refs = 1;
     v->bus = bus;
     g_variant_get(ret, "(o)", &v->path);
@@ -87,7 +85,7 @@ KfJobView *kf_jobview_new(const char *title, KfJobViewSignal on_signal, gpointer
     return v;
 }
 
-static void unref(KfJobView *v)
+static void unref(XisJobView *v)
 {
     if (--v->refs > 0)
         return;
@@ -99,11 +97,11 @@ static void unref(KfJobView *v)
 }
 
 /* An update the server didn't take means it went away (xispanel
- * restarted, say): kf_ops.c then brings its own dialog up. Each update
+ * restarted, say): the caller then brings its own dialog up. Each update
  * holds a reference, so a reply arriving after the job ended is harmless. */
 static void on_update_reply(GObject *src, GAsyncResult *res, gpointer data)
 {
-    KfJobView *v = data;
+    XisJobView *v = data;
     GVariant *ret = g_dbus_connection_call_finish(G_DBUS_CONNECTION(src), res, NULL);
     if (ret)
         g_variant_unref(ret);
@@ -112,7 +110,7 @@ static void on_update_reply(GObject *src, GAsyncResult *res, gpointer data)
     unref(v);
 }
 
-void kf_jobview_update(KfJobView *v, const char *info, int percent, guint64 done, guint64 total, gboolean bytes,
+void xis_jobview_update(XisJobView *v, const char *info, int percent, guint64 done, guint64 total, gboolean bytes,
                        gboolean suspended, const char *source, const char *dest)
 {
     gint64 now = g_get_monotonic_time();
@@ -156,12 +154,12 @@ void kf_jobview_update(KfJobView *v, const char *info, int percent, guint64 done
     v->refs++;
 }
 
-gboolean kf_jobview_lost(KfJobView *v)
+gboolean xis_jobview_lost(XisJobView *v)
 {
     return v->lost;
 }
 
-void kf_jobview_finish(KfJobView *v, guint error, const char *message)
+void xis_jobview_finish(XisJobView *v, guint error, const char *message)
 {
     if (!v->lost) {
         /* Synchronous: the process may be about to exit (window already
@@ -173,10 +171,10 @@ void kf_jobview_finish(KfJobView *v, guint error, const char *message)
         if (ret)
             g_variant_unref(ret);
     }
-    kf_jobview_free(v);
+    xis_jobview_free(v);
 }
 
-void kf_jobview_free(KfJobView *v)
+void xis_jobview_free(XisJobView *v)
 {
     v->on_signal = NULL;                /* the job is gone: no more callbacks into it */
     unref(v);

@@ -53,7 +53,7 @@ typedef struct {
     gint64 started;
     gboolean paused;
     GtkWidget *dialog, *bar, *label, *pause_btn;
-    KfJobView *view;        /* progress shown by the desktop instead of the dialog */
+    XisJobView *view;        /* progress shown by the desktop instead of the dialog */
     char *src_desc, *dst_desc;  /* folders named in the view */
     GFile *dest_dir;
     gboolean empty_trash;   /* a delete job that is "Empty Trash" */
@@ -561,13 +561,13 @@ static void on_job_response(GtkDialog *d, gint response, gpointer data)
         job_cancel(j);
 }
 
-static void on_view_request(KfJobViewRequest what, gpointer data)
+static void on_view_request(XisJobViewRequest what, gpointer data)
 {
     Job *j = data;
-    if (what == KF_JOBVIEW_CANCEL)
+    if (what == XIS_JOBVIEW_CANCEL)
         job_cancel(j);
     else
-        job_set_paused(j, what == KF_JOBVIEW_SUSPEND);
+        job_set_paused(j, what == XIS_JOBVIEW_SUSPEND);
 }
 
 static void ask_space(Job *j)
@@ -730,14 +730,14 @@ static gboolean job_poll(gpointer data)
      * when the server goes away mid-job. */
     gint64 elapsed = g_get_monotonic_time() - j->started;
     if (!j->dialog && !j->view && (elapsed > 600 * 1000 || j->app->quitting)) {
-        j->view = kf_jobview_new(job_title(j), on_view_request, j);
+        j->view = xis_jobview_new("kifiles", "system-file-manager", job_title(j), on_view_request, j);
         if (j->view)
             describe_job(j);
         else
             create_dialog(j);
     }
-    if (j->view && kf_jobview_lost(j->view)) {
-        kf_jobview_free(j->view);
+    if (j->view && xis_jobview_lost(j->view)) {
+        xis_jobview_free(j->view);
         j->view = NULL;
         create_dialog(j);
     }
@@ -748,7 +748,7 @@ static gboolean job_poll(gpointer data)
     g_mutex_unlock(&j->lock);
     if (j->view) {
         int percent = prep || total == 0 ? -1 : (int)MIN(done * 100 / total, 100);
-        kf_jobview_update(j->view, cur, percent, done, total, j->type == JOB_COPY || j->type == JOB_MOVE, paused,
+        xis_jobview_update(j->view, cur, percent, done, total, j->type == JOB_COPY || j->type == JOB_MOVE, paused,
                           j->src_desc, j->dst_desc);
     }
     if (j->dialog) {
@@ -821,7 +821,7 @@ static void job_done(Job *j)
         /* KJob's codes: 1 = cancelled by the user (no notification), 100 =
          * the app's own error. */
         gboolean cancelled = g_cancellable_is_cancelled(j->cancel);
-        kf_jobview_finish(j->view, cancelled ? 1 : j->errors ? 100 : 0,
+        xis_jobview_finish(j->view, cancelled ? 1 : j->errors ? 100 : 0,
                           j->errors ? _("Some items could not be processed") : NULL);
         j->view = NULL;
     }
