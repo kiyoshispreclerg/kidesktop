@@ -209,6 +209,8 @@ static void update_title(KfApp *app)
     g_free(title);
 }
 
+static void sync_view_ui(KfApp *app);
+
 static void set_active(KfApp *app, KfPane *p)
 {
     if (app->active == p)
@@ -226,6 +228,7 @@ static void set_active(KfApp *app, KfPane *p)
     refresh_free(app);
     if (p->dir)
         kf_places_set_current(app->places, p->dir);
+    sync_view_ui(app);
 }
 
 void kf_app_pane_changed(KfApp *app, KfPane *p, KfChange what)
@@ -243,6 +246,7 @@ void kf_app_pane_changed(KfApp *app, KfPane *p, KfChange what)
         return;
     switch (what) {
     case KF_CHANGE_DIR:
+        sync_view_ui(app);
         update_title(app);
         if (p->dir)
             kf_places_set_current(app->places, p->dir);
@@ -604,11 +608,46 @@ static void each_pane(KfApp *app, void (*fn)(KfPane *))
     g_list_free(panes);
 }
 
+/* View settings live per pane (the folder's effective settings). A
+ * change in global mode updates the global defaults and every pane;
+ * with per-folder settings on it touches only the active pane's folder
+ * and is saved in that folder's .kf.conf. */
+static KfViewSettings *cur_vs(KfApp *app)
+{
+    return active(app) ? &active(app)->vs : NULL;
+}
+
+static void settings_changed(KfApp *app, void (*fn)(KfPane *))
+{
+    if (app->cfg.per_folder) {
+        KfPane *p = active(app);
+        if (!p)
+            return;
+        if (p->dir)
+            kf_folder_settings_save(p->dir, &p->vs);
+        if (fn)
+            fn(p);
+    } else {
+        if (cur_vs(app))
+            kf_view_to_config(cur_vs(app), &app->cfg);
+        GList *panes = kf_app_panes(app);
+        for (GList *l = panes; l; l = l->next) {
+            KfPane *p = l->data;
+            p->vs = kf_view_from_config(&app->cfg);
+            if (fn)
+                fn(p);
+        }
+        g_list_free(panes);
+    }
+}
+
 static void sync_sort_actions(KfApp *app)
 {
+    if (!cur_vs(app))
+        return;
     app->updating_ui = TRUE;
-    gtk_radio_action_set_current_value(GTK_RADIO_ACTION(act(app, "SortName")), app->cfg.sort);
-    sync_toggle(app, "SortDesc", app->cfg.sort_desc);
+    gtk_radio_action_set_current_value(GTK_RADIO_ACTION(act(app, "SortName")), cur_vs(app)->sort);
+    sync_toggle(app, "SortDesc", cur_vs(app)->sort_desc);
     app->updating_ui = FALSE;
 }
 
@@ -618,20 +657,24 @@ static void a_sort_changed(GtkRadioAction *a, GtkRadioAction *cur, gpointer d)
     KfApp *app = d;
     if (app->updating_ui)
         return;
-    app->cfg.sort = gtk_radio_action_get_current_value(cur);
-    each_pane(app, kf_pane_apply_sort);
+    if (!cur_vs(app))
+        return;
+    cur_vs(app)->sort = gtk_radio_action_get_current_value(cur);
+    settings_changed(app, kf_pane_apply_sort);
 }
 
 void kf_app_sort_by(KfApp *app, KfSortKey key)
 {
-    if (app->cfg.sort == (int)key)
-        app->cfg.sort_desc = !app->cfg.sort_desc;
+    if (!cur_vs(app))
+        return;
+    if (cur_vs(app)->sort == (int)key)
+        cur_vs(app)->sort_desc = !cur_vs(app)->sort_desc;
     else {
-        app->cfg.sort = key;
-        app->cfg.sort_desc = FALSE;
+        cur_vs(app)->sort = key;
+        cur_vs(app)->sort_desc = FALSE;
     }
     sync_sort_actions(app);
-    each_pane(app, kf_pane_apply_sort);
+    settings_changed(app, kf_pane_apply_sort);
 }
 
 static void a_sort_desc(GtkToggleAction *a, gpointer d)
@@ -639,15 +682,19 @@ static void a_sort_desc(GtkToggleAction *a, gpointer d)
     KfApp *app = d;
     if (app->updating_ui)
         return;
-    app->cfg.sort_desc = gtk_toggle_action_get_active(a);
-    each_pane(app, kf_pane_apply_sort);
+    if (!cur_vs(app))
+        return;
+    cur_vs(app)->sort_desc = gtk_toggle_action_get_active(a);
+    settings_changed(app, kf_pane_apply_sort);
 }
 
 static void a_folders_first(GtkToggleAction *a, gpointer d)
 {
     KfApp *app = d;
-    app->cfg.folders_first = gtk_toggle_action_get_active(a);
-    each_pane(app, kf_pane_apply_sort);
+    if (app->updating_ui || !cur_vs(app))
+        return;
+    cur_vs(app)->folders_first = gtk_toggle_action_get_active(a);
+    settings_changed(app, kf_pane_apply_sort);
 }
 
 /* ---- list columns / icon details ------------------------------------------ */
@@ -658,12 +705,12 @@ static void sync_detail_checks(KfApp *app)
     for (int d = 0; d < KF_DETAIL_N; d++) {
         if (app->col_checks[d])
             gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(app->col_checks[d]),
-                                           (app->cfg.list_cols & (1u << d)) != 0);
+                                           (cur_vs(app) && (cur_vs(app)->list_cols & (1u << d))) != 0);
         if (app->icon_checks[d])
             gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(app->icon_checks[d]),
-                                           (app->cfg.icon_details & (1u << d)) != 0);
+                                           (cur_vs(app) && (cur_vs(app)->icon_details & (1u << d))) != 0);
         if (app->toolbar_checks[d]) {
-            guint mask = app->cfg.view == KF_VIEW_ICONS ? app->cfg.icon_details : app->cfg.list_cols;
+            guint mask = !cur_vs(app) ? 0 : cur_vs(app)->view == KF_VIEW_ICONS ? cur_vs(app)->icon_details : cur_vs(app)->list_cols;
             gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(app->toolbar_checks[d]),
                                            (mask & (1u << d)) != 0);
         }
@@ -678,19 +725,21 @@ static void on_detail_toggled(GtkCheckMenuItem *mi, gpointer d)
         return;
     int detail = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(mi), "kf-detail"));
     gboolean icon = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(mi), "kf-icon"));
-    guint *mask = icon ? &app->cfg.icon_details : &app->cfg.list_cols;
+    if (!cur_vs(app))
+        return;
+    guint *mask = icon ? &cur_vs(app)->icon_details : &cur_vs(app)->list_cols;
     if (gtk_check_menu_item_get_active(mi))
         *mask |= 1u << detail;
     else
         *mask &= ~(1u << detail);
-    each_pane(app, icon ? kf_pane_apply_icon_details : kf_pane_apply_columns);
+    settings_changed(app, icon ? kf_pane_apply_icon_details : kf_pane_apply_columns);
     sync_detail_checks(app);
 }
 
 static GtkWidget *build_detail_menu(KfApp *app, gboolean icon, gboolean store_checks)
 {
     GtkWidget *menu = gtk_menu_new();
-    guint mask = icon ? app->cfg.icon_details : app->cfg.list_cols;
+    guint mask = !cur_vs(app) ? 0 : icon ? cur_vs(app)->icon_details : cur_vs(app)->list_cols;
     for (int d = 0; d < KF_DETAIL_N; d++) {
         GtkWidget *mi = gtk_check_menu_item_new_with_label(kf_detail_label(d));
         gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(mi), (mask & (1u << d)) != 0);
@@ -720,8 +769,10 @@ void kf_app_popup_columns_menu(KfApp *app, GdkEventButton *ev)
 static void a_hidden(GtkToggleAction *a, gpointer d)
 {
     KfApp *app = d;
-    app->cfg.show_hidden = gtk_toggle_action_get_active(a);
-    each_pane(app, kf_pane_apply_filter);
+    if (app->updating_ui || !cur_vs(app))
+        return;
+    cur_vs(app)->show_hidden = gtk_toggle_action_get_active(a);
+    settings_changed(app, kf_pane_apply_filter);
 }
 
 static void a_hover(GtkToggleAction *a, gpointer d)
@@ -739,28 +790,21 @@ static void a_drop_menu(GtkToggleAction *a, gpointer d)
 static void a_thumbs(GtkToggleAction *a, gpointer d)
 {
     KfApp *app = d;
-    app->cfg.thumbnails = gtk_toggle_action_get_active(a);
-    if (app->cfg.thumbnails) {
-        each_pane(app, kf_pane_request_thumbs);
-    } else {
-        each_pane(app, kf_pane_drop_thumbs);
+    if (app->updating_ui || !cur_vs(app))
+        return;
+    cur_vs(app)->thumbnails = gtk_toggle_action_get_active(a);
+    settings_changed(app, cur_vs(app)->thumbnails ? kf_pane_request_thumbs : kf_pane_drop_thumbs);
+    if (!cur_vs(app)->thumbnails)
         kf_thumbs_trim_soon();
-    }
 }
 
-static void pane_view(KfPane *p) { kf_pane_set_view(p, p->app->cfg.view); }
+static void pane_view(KfPane *p) { kf_pane_set_view(p, p->vs.view); }
 
 void kf_app_setup_pane(KfApp *app, KfPane *p)
 {
-    kf_pane_set_view(p, app->cfg.view);
+    p->vs = kf_view_from_config(&app->cfg);
+    kf_pane_set_view(p, p->vs.view);
     kf_pane_apply_sort(p);
-}
-
-static void apply_view(KfApp *app)
-{
-    each_pane(app, pane_view);
-    if (active(app))
-        kf_pane_focus_view(active(app));
 }
 
 static GtkWidget *build_columns_menu(KfApp *app);
@@ -771,10 +815,14 @@ static void a_view_changed(GtkRadioAction *a, GtkRadioAction *cur, gpointer d)
     KfApp *app = d;
     if (app->updating_ui)
         return;
-    app->cfg.view = gtk_radio_action_get_current_value(cur);
+    if (!cur_vs(app))
+        return;
+    cur_vs(app)->view = gtk_radio_action_get_current_value(cur);
     if (app->columns_button)
         gtk_menu_tool_button_set_menu(GTK_MENU_TOOL_BUTTON(app->columns_button), build_columns_menu(app));
-    apply_view(app);
+    settings_changed(app, pane_view);
+    if (active(app))
+        kf_pane_focus_view(active(app));
 }
 
 static void a_view_icons(GtkAction *a, gpointer d)
@@ -881,7 +929,7 @@ static void a_split(GtkToggleAction *a, gpointer d)
 
 static void zoom_tooltip(KfApp *app)
 {
-    char *tip = g_strdup_printf(_("Icon size: %d px (Ctrl+Plus / Ctrl+Minus)"), app->cfg.zoom);
+    char *tip = g_strdup_printf(_("Icon size: %d px (Ctrl+Plus / Ctrl+Minus)"), (cur_vs(app) ? cur_vs(app)->zoom : app->cfg.zoom));
     gtk_widget_set_tooltip_text(app->zoom_scale, tip);
     g_free(tip);
 }
@@ -891,25 +939,27 @@ static const int kZoomSteps[] = { 16, 24, 32, 48, 64, 80, 96, 128, 160, 192, 256
 static void set_zoom(KfApp *app, int z)
 {
     z = CLAMP(z, KF_ZOOM_MIN, KF_ZOOM_MAX);
-    if (z == app->cfg.zoom)
+    if (z == (cur_vs(app) ? cur_vs(app)->zoom : app->cfg.zoom))
         return;
-    app->cfg.zoom = z;
+    if (!cur_vs(app))
+        return;
+    cur_vs(app)->zoom = z;
     zoom_tooltip(app);
     gtk_range_set_value(GTK_RANGE(app->zoom_scale), z);
-    each_pane(app, kf_pane_apply_zoom);
+    settings_changed(app, kf_pane_apply_zoom);
 }
 
 void kf_app_zoom_step(KfApp *app, int dir)
 {
     if (dir > 0) {
         for (guint i = 0; i < G_N_ELEMENTS(kZoomSteps); i++)
-            if (kZoomSteps[i] > app->cfg.zoom) {
+            if (kZoomSteps[i] > (cur_vs(app) ? cur_vs(app)->zoom : app->cfg.zoom)) {
                 set_zoom(app, kZoomSteps[i]);
                 return;
             }
     } else {
         for (int i = G_N_ELEMENTS(kZoomSteps) - 1; i >= 0; i--)
-            if (kZoomSteps[i] < app->cfg.zoom) {
+            if (kZoomSteps[i] < (cur_vs(app) ? cur_vs(app)->zoom : app->cfg.zoom)) {
                 set_zoom(app, kZoomSteps[i]);
                 return;
             }
@@ -928,7 +978,7 @@ static gboolean zoom_apply(gpointer d)
 {
     KfApp *app = d;
     zoom_timer = 0;
-    each_pane(app, kf_pane_apply_zoom);
+    settings_changed(app, kf_pane_apply_zoom);
     return FALSE;
 }
 
@@ -936,13 +986,58 @@ static void on_zoom_scale(GtkRange *r, gpointer d)
 {
     KfApp *app = d;
     int v = (int)gtk_range_get_value(r);
-    if (v == app->cfg.zoom)
+    if (v == (cur_vs(app) ? cur_vs(app)->zoom : app->cfg.zoom))
         return;
-    app->cfg.zoom = v;
+    if (!cur_vs(app))
+        return;
+    cur_vs(app)->zoom = v;
     zoom_tooltip(app);
     if (zoom_timer)
         g_source_remove(zoom_timer);
     zoom_timer = g_timeout_add(90, zoom_apply, app);   /* coalesce while dragging */
+}
+
+/* The menus/toolbar always show the active pane's effective settings. */
+static void sync_view_ui(KfApp *app)
+{
+    if (!cur_vs(app) || !app->win)
+        return;
+    KfViewSettings *vs = cur_vs(app);
+    app->updating_ui = TRUE;
+    gtk_radio_action_set_current_value(GTK_RADIO_ACTION(act(app, "ViewIcons")), vs->view);
+    sync_toggle(app, "ShowHidden", vs->show_hidden);
+    sync_toggle(app, "Thumbnails", vs->thumbnails);
+    sync_toggle(app, "FoldersFirst", vs->folders_first);
+    sync_toggle(app, "PerFolder", app->cfg.per_folder);
+    app->updating_ui = FALSE;
+    sync_sort_actions(app);
+    sync_detail_checks(app);
+    if (app->columns_button)
+        gtk_menu_tool_button_set_menu(GTK_MENU_TOOL_BUTTON(app->columns_button), build_columns_menu(app));
+    if (app->zoom_scale) {
+        gtk_range_set_value(GTK_RANGE(app->zoom_scale), vs->zoom);
+        zoom_tooltip(app);
+    }
+}
+
+static void a_per_folder(GtkToggleAction *a, gpointer d)
+{
+    KfApp *app = d;
+    if (app->updating_ui)
+        return;
+    app->cfg.per_folder = gtk_toggle_action_get_active(a);
+    /* Every open pane re-reads its folder: with the option on, a folder
+     * with a .kf.conf adopts it at once; off, all back to the global. */
+    GList *panes = kf_app_panes(app);
+    for (GList *l = panes; l; l = l->next) {
+        KfPane *p = l->data;
+        p->vs = kf_view_from_config(&app->cfg);
+        if (app->cfg.per_folder && p->dir)
+            kf_folder_settings_load(p->dir, &p->vs);
+        kf_pane_apply_settings(p);
+    }
+    g_list_free(panes);
+    sync_view_ui(app);
 }
 
 static void a_about(GtkAction *a, gpointer d)
@@ -1689,6 +1784,7 @@ static const GtkToggleActionEntry kToggles[] = {
     { "Split", GTK_STOCK_DND_MULTIPLE, N_("S_plit View"), "F3", N_("Show two folders side by side"), G_CALLBACK(a_split), FALSE },
     { "PlacesPanel", NULL, N_("_Places Panel"), "F9", NULL, G_CALLBACK(a_places_toggle), TRUE },
     { "HoverHighlight", NULL, N_("Highlight Item Under _Pointer"), NULL, NULL, G_CALLBACK(a_hover), TRUE },
+    { "PerFolder", NULL, N_("_Save View Settings per Folder"), NULL, N_("Each folder remembers its own view mode, zoom, sorting, columns and thumbnails in a hidden .kf.conf inside it; folders without one use the global settings"), G_CALLBACK(a_per_folder), FALSE },
     { "DropMenu", NULL, N_("_Ask What to Do on Drop"), NULL, N_("After a drag and drop, ask whether to move, copy or link instead of acting at once (hold Ctrl/Shift to skip the menu)"), G_CALLBACK(a_drop_menu), TRUE },
 };
 
@@ -1732,7 +1828,7 @@ static const char *kUI =
 "    <menuitem action='SortAccessed'/><menuitem action='SortOwner'/><separator/>"
 "    <menuitem action='SortDesc'/><menuitem action='FoldersFirst'/>"
 "   </menu>"
-"   <menuitem action='ShowHidden'/><menuitem action='Thumbnails'/><menuitem action='HoverHighlight'/><menuitem action='DropMenu'/><separator/>"
+"   <menuitem action='ShowHidden'/><menuitem action='Thumbnails'/><menuitem action='PerFolder'/><menuitem action='HoverHighlight'/><menuitem action='DropMenu'/><separator/>"
 "   <menuitem action='Split'/><menuitem action='PlacesPanel'/><separator/>"
 "   <menuitem action='ZoomIn'/><menuitem action='ZoomOut'/><menuitem action='ZoomReset'/><separator/>"
 "   <menuitem action='Reload'/>"
@@ -2000,7 +2096,7 @@ int main(int argc, char **argv)
     app->zoom_scale = gtk_hscale_new_with_range(KF_ZOOM_MIN, KF_ZOOM_MAX, 8);
     gtk_scale_set_draw_value(GTK_SCALE(app->zoom_scale), FALSE);
     gtk_widget_set_size_request(app->zoom_scale, 90, -1);
-    gtk_range_set_value(GTK_RANGE(app->zoom_scale), app->cfg.zoom);
+    gtk_range_set_value(GTK_RANGE(app->zoom_scale), (cur_vs(app) ? cur_vs(app)->zoom : app->cfg.zoom));
     zoom_tooltip(app);
     g_signal_connect(app->zoom_scale, "value-changed", G_CALLBACK(on_zoom_scale), app);
     gtk_box_pack_start(GTK_BOX(sb), app->zoom_scale, FALSE, FALSE, 0);
@@ -2024,6 +2120,7 @@ int main(int argc, char **argv)
     sync_toggle(app, "PlacesPanel", app->cfg.show_places);
     sync_toggle(app, "HoverHighlight", app->cfg.hover);
     sync_toggle(app, "DropMenu", app->cfg.drop_menu);
+    sync_toggle(app, "PerFolder", app->cfg.per_folder);
     sync_sort_actions(app);
     gtk_toggle_tool_button_set_active(GTK_TOGGLE_TOOL_BUTTON(app->cfg.view == KF_VIEW_LIST ? app->view_toggle_list : app->view_toggle_icons), TRUE);
     app->updating_ui = FALSE;

@@ -33,7 +33,7 @@ void kf_files_free(GList *files)
 /* The list view keeps rows compact: small icons that still grow with zoom. */
 static int list_icon_px(KfPane *p)
 {
-    int z = p->app->cfg.zoom;
+    int z = p->vs.zoom;
     if (z <= 32)
         return z;
     int px = z / 2;
@@ -42,7 +42,7 @@ static int list_icon_px(KfPane *p)
 
 static int cur_icon_px(KfPane *p)
 {
-    return p->view == KF_VIEW_LIST ? list_icon_px(p) : p->app->cfg.zoom;
+    return p->view == KF_VIEW_LIST ? list_icon_px(p) : p->vs.zoom;
 }
 
 /* ---- sorting / filtering ------------------------------------------------ */
@@ -50,7 +50,7 @@ static int cur_icon_px(KfPane *p)
 static gint sort_cb(GtkTreeModel *m, GtkTreeIter *a, GtkTreeIter *b, gpointer data)
 {
     KfPane *p = data;
-    const KfConfig *c = &p->app->cfg;
+    const KfViewSettings *c = &p->vs;
     gboolean da = FALSE, db = FALSE;
     gtk_tree_model_get(m, a, KF_COL_ISDIR, &da, -1);
     gtk_tree_model_get(m, b, KF_COL_ISDIR, &db, -1);
@@ -137,7 +137,7 @@ static gint sort_cb(GtkTreeModel *m, GtkTreeIter *a, GtkTreeIter *b, gpointer da
 
 static void update_sort_indicators(KfPane *p)
 {
-    const KfConfig *c = &p->app->cfg;
+    const KfViewSettings *c = &p->vs;
     GList *cols = gtk_tree_view_get_columns(GTK_TREE_VIEW(p->treeview));
     for (GList *l = cols; l; l = l->next) {
         int key = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(l->data), "kf-sort"));
@@ -320,7 +320,7 @@ char *kf_pane_icon_markup(KfPane *p, GtkTreeModel *m, GtkTreeIter *it)
     g_free(esc);
     g_free(name);
     for (int d = 0; d < KF_DETAIL_N; d++) {
-        if (!(p->app->cfg.icon_details & (1u << d)))
+        if (!(p->vs.icon_details & (1u << d)))
             continue;
         char *txt = detail_text(d, m, it);
         if (*txt) {
@@ -362,7 +362,7 @@ static gboolean visible_cb(GtkTreeModel *m, GtkTreeIter *it, gpointer data)
     KfPane *p = data;
     gboolean hidden = FALSE;
     gtk_tree_model_get(m, it, KF_COL_HIDDEN, &hidden, -1);
-    if (hidden && !p->app->cfg.show_hidden)
+    if (hidden && !p->vs.show_hidden)
         return FALSE;
     if (p->filter_text && *p->filter_text) {
         char *name = NULL;
@@ -897,6 +897,12 @@ static void navigate_internal(KfPane *p, GFile *dir, gboolean push_history, GFil
     if (p->dir)
         g_object_unref(p->dir);
     p->dir = g_object_ref(dir);
+    /* Effective settings: the folder's own .kf.conf when per-folder
+     * settings are on and it has one, else the global defaults. */
+    p->vs = kf_view_from_config(&p->app->cfg);
+    if (p->app->cfg.per_folder)
+        kf_folder_settings_load(dir, &p->vs);
+    kf_pane_apply_settings(p);
     kf_pane_show_filter(p, FALSE);
     kf_crumbs_set_location(p->crumbs, dir);
     load_start(p);
@@ -1217,7 +1223,7 @@ static void on_thumb(GFile *file, GdkPixbuf *pb, gpointer data)
     KfPane *p = data;
     char *name = g_file_get_basename(file);
     GtkTreeIter it;
-    if (!p->app->cfg.thumbnails) {
+    if (!p->vs.thumbnails) {
         if (row_iter(p, name, &it))
             gtk_list_store_set(p->store, &it, KF_COL_THSTATE, KF_TH_NONE, -1);
     } else if (row_iter(p, name, &it)) {
@@ -1263,7 +1269,7 @@ static gboolean thumbs_idle_cb(gpointer data)
 {
     KfPane *p = data;
     p->thumbs_idle = 0;
-    if (!p->app->cfg.thumbnails || p->loading || !p->cancel)
+    if (!p->vs.thumbnails || p->loading || !p->cancel)
         return FALSE;
 
     /* Only rows near the visible part: scrolling requests more. */
@@ -1294,7 +1300,7 @@ static gboolean thumbs_idle_cb(gpointer data)
     gtk_tree_path_free(start);
     gtk_tree_path_free(end);
 
-    int px = p->app->cfg.zoom <= 128 ? 128 : 256;
+    int px = p->vs.zoom <= 128 ? 128 : 256;
 
     /* Thumbnails of rows far from the view go back to the theme icon, so a
      * long folder scrolled to the end doesn't keep one image per file. */
@@ -1371,7 +1377,7 @@ static void on_scrolled(GtkAdjustment *adj, gpointer data)
 
 void kf_pane_apply_zoom(KfPane *p)
 {
-    int z = p->app->cfg.zoom;
+    int z = p->vs.zoom;
     int px = cur_icon_px(p);
 
     int item_w = z + 40;
@@ -1675,7 +1681,7 @@ static void add_detail_col(KfPane *p, int detail)
     gtk_tree_view_column_set_sizing(col, GTK_TREE_VIEW_COLUMN_FIXED);
     gtk_tree_view_column_set_fixed_width(col, kDetails[detail].width);
     gtk_tree_view_column_set_clickable(col, TRUE);
-    gtk_tree_view_column_set_visible(col, (p->app->cfg.list_cols & (1u << detail)) != 0);
+    gtk_tree_view_column_set_visible(col, (p->vs.list_cols & (1u << detail)) != 0);
     g_object_set_data(G_OBJECT(col), "kf-sort", GINT_TO_POINTER(kDetails[detail].sort));
     g_object_set_data(G_OBJECT(col), "kf-detail", GINT_TO_POINTER(detail));
     g_signal_connect(col, "clicked", G_CALLBACK(on_col_clicked), p);
@@ -1691,7 +1697,7 @@ void kf_pane_apply_columns(KfPane *p)
     for (GList *l = cols; l; l = l->next) {
         int d = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(l->data), "kf-detail"));
         if (d >= 0)
-            gtk_tree_view_column_set_visible(l->data, (p->app->cfg.list_cols & (1u << d)) != 0);
+            gtk_tree_view_column_set_visible(l->data, (p->vs.list_cols & (1u << d)) != 0);
     }
     g_list_free(cols);
 }
@@ -1701,6 +1707,20 @@ void kf_pane_apply_icon_details(KfPane *p)
     p->hl_valid = FALSE;        /* the hover layout measures the text */
     gtk_widget_queue_resize(p->iconview);   /* row heights follow the detail lines */
     kf_hover_refresh(p);
+}
+
+void kf_pane_apply_settings(KfPane *p)
+{
+    kf_pane_set_view(p, p->vs.view);
+    kf_pane_apply_sort(p);
+    kf_pane_apply_columns(p);
+    kf_pane_apply_icon_details(p);
+    kf_pane_apply_filter(p);
+    kf_pane_apply_zoom(p);
+    if (p->vs.thumbnails)
+        kf_pane_request_thumbs(p);
+    else
+        kf_pane_drop_thumbs(p);
 }
 
 static void on_msg_response(GtkInfoBar *bar, gint resp, gpointer data)

@@ -80,7 +80,15 @@ kifiles; see [SERVICEMENUS.md](SERVICEMENUS.md) and [examples/](examples/).
 
 `~/.config/kifiles.conf` (flat `key=value`, written on exit; `view` is the default view mode for every folder): `view`, `zoom`,
 `sort`, `sort_desc`, `folders_first`, `show_hidden`, `thumbnails`, `split`,
-`show_places`, `drop_menu`, `window_width`, `window_height`, `places_width`.
+`show_places`, `drop_menu`, `per_folder`, `window_width`, `window_height`,
+`places_width`.
+
+`per_folder` (default off, View > Save View Settings per Folder): each folder
+remembers its own view mode, zoom, sorting, columns/details, hidden files and
+thumbnails in a hidden `.kf.conf` inside it. A folder starts from the global
+settings above and the file is only written when something is changed in that
+folder -- merely visiting creates nothing. With the option off, changes update
+the global settings as before.
 
 `drop_menu` (default on, View menu): after a drag and drop kifiles asks Move /
 Copy / Create Link / Cancel, as Dolphin does. Holding Ctrl/Shift skips the menu

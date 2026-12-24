@@ -104,6 +104,7 @@ void kf_config_load(KfConfig *c)
         else if (!strcmp(k, "launch_feedback")) c->launch_fx = truth(v);
         else if (!strcmp(k, "list_columns")) c->list_cols = parse_details(v);
         else if (!strcmp(k, "icon_details")) c->icon_details = parse_details(v);
+        else if (!strcmp(k, "per_folder")) c->per_folder = truth(v);
         else if (!strcmp(k, "window_width")) c->win_w = CLAMP(atoi(v), 300, 10000);
         else if (!strcmp(k, "window_height")) c->win_h = CLAMP(atoi(v), 200, 10000);
         else if (!strcmp(k, "places_width")) c->places_w = CLAMP(atoi(v), 80, 600);
@@ -137,6 +138,7 @@ void kf_config_save(const KfConfig *c)
     fprintf(f, "list_columns=%s\nicon_details=%s\n", lc, id);
     g_free(lc);
     g_free(id);
+    fprintf(f, "per_folder=%d\n", c->per_folder);
     fprintf(f, "thumbnails=%d\nsplit=%d\nshow_places=%d\nwindow_width=%d\nwindow_height=%d\nplaces_width=%d\n",
             c->thumbnails, c->split, c->show_places, c->win_w, c->win_h, c->places_w);
     if (c->tabs && c->tabs[0]) {
@@ -144,6 +146,100 @@ void kf_config_save(const KfConfig *c)
             fprintf(f, "tab=%s\n", c->tabs[i]);
         fprintf(f, "current_tab=%d\n", c->cur_tab);
     }
+    xis_write_commit(f, tmp, path, xis_check_conf_clean);
+    g_free(path);
+}
+
+KfViewSettings kf_view_from_config(const KfConfig *c)
+{
+    KfViewSettings vs = { c->view, c->zoom, c->sort, c->sort_desc, c->folders_first,
+                          c->show_hidden, c->thumbnails, c->list_cols, c->icon_details };
+    return vs;
+}
+
+void kf_view_to_config(const KfViewSettings *vs, KfConfig *c)
+{
+    c->view = vs->view;
+    c->zoom = vs->zoom;
+    c->sort = vs->sort;
+    c->sort_desc = vs->sort_desc;
+    c->folders_first = vs->folders_first;
+    c->show_hidden = vs->show_hidden;
+    c->thumbnails = vs->thumbnails;
+    c->list_cols = vs->list_cols;
+    c->icon_details = vs->icon_details;
+}
+
+/* The folder's own view settings, in a hidden .kf.conf inside it -- the
+ * same flat key=value format as the global config, only the view keys.
+ * Written only when the user changes something in that folder with
+ * per-folder settings on; merely visiting never creates the file. */
+static char *folder_conf_path(GFile *dir)
+{
+    char *path = g_file_get_path(dir);   /* NULL for trash://, network, ... */
+    if (!path)
+        return NULL;
+    char *conf = g_build_filename(path, ".kf.conf", NULL);
+    g_free(path);
+    return conf;
+}
+
+gboolean kf_folder_settings_load(GFile *dir, KfViewSettings *vs)
+{
+    char *path = folder_conf_path(dir);
+    if (!path)
+        return FALSE;
+    FILE *f = xis_fopen_read(path, xis_check_usable);
+    g_free(path);
+    if (!f)
+        return FALSE;
+    char line[8192];
+    while (fgets(line, sizeof(line), f)) {
+        char *s = g_strstrip(line);
+        char *eq = strchr(s, '=');
+        if (!*s || *s == '#' || !eq)
+            continue;
+        *eq = 0;
+        char *k = g_strstrip(s), *v = g_strstrip(eq + 1);
+        if (!strcmp(k, "view")) vs->view = !g_ascii_strcasecmp(v, "list") ? KF_VIEW_LIST : KF_VIEW_ICONS;
+        else if (!strcmp(k, "zoom")) vs->zoom = CLAMP(atoi(v), KF_ZOOM_MIN, KF_ZOOM_MAX);
+        else if (!strcmp(k, "sort")) {
+            for (int i = 0; i < KF_SORT_N; i++)
+                if (!g_ascii_strcasecmp(kSortNames[i], v))
+                    vs->sort = i;
+        }
+        else if (!strcmp(k, "sort_desc")) vs->sort_desc = truth(v);
+        else if (!strcmp(k, "folders_first")) vs->folders_first = truth(v);
+        else if (!strcmp(k, "show_hidden")) vs->show_hidden = truth(v);
+        else if (!strcmp(k, "thumbnails")) vs->thumbnails = truth(v);
+        else if (!strcmp(k, "list_columns")) vs->list_cols = parse_details(v);
+        else if (!strcmp(k, "icon_details")) vs->icon_details = parse_details(v);
+    }
+    fclose(f);
+    return TRUE;
+}
+
+void kf_folder_settings_save(GFile *dir, const KfViewSettings *vs)
+{
+    char *path = folder_conf_path(dir);
+    if (!path)
+        return;
+    char tmp[4096];
+    xis_write_tmpname(path, tmp, sizeof(tmp));
+    FILE *f = xis_write_open(tmp, path);
+    if (!f) {   /* read-only folder: the change just does not stick */
+        g_free(path);
+        return;
+    }
+    fprintf(f, "# kifiles view settings for this folder\n");
+    fprintf(f, "view=%s\nzoom=%d\nsort=%s\nsort_desc=%d\nfolders_first=%d\nshow_hidden=%d\nthumbnails=%d\n",
+            vs->view == KF_VIEW_LIST ? "list" : "icons", vs->zoom,
+            kSortNames[CLAMP(vs->sort, 0, KF_SORT_N - 1)], vs->sort_desc,
+            vs->folders_first, vs->show_hidden, vs->thumbnails);
+    char *lc = format_details(vs->list_cols), *id = format_details(vs->icon_details);
+    fprintf(f, "list_columns=%s\nicon_details=%s\n", lc, id);
+    g_free(lc);
+    g_free(id);
     xis_write_commit(f, tmp, path, xis_check_conf_clean);
     g_free(path);
 }

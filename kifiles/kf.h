@@ -8,7 +8,7 @@
 #include "../shared/xis_sound.h"
 #include "../shared/xis_jobview.h"
 
-#define KIFILES_VERSION "0.1.40"
+#define KIFILES_VERSION "0.1.41"
 
 typedef enum { KF_VIEW_ICONS, KF_VIEW_LIST } KfViewMode;
 typedef enum { KF_SORT_NAME, KF_SORT_SIZE, KF_SORT_MTIME, KF_SORT_TYPE, KF_SORT_EXT,
@@ -23,6 +23,21 @@ typedef enum {
     KF_DETAIL_CREATED, KF_DETAIL_ACCESSED, KF_DETAIL_OWNER,
     KF_DETAIL_PERMISSIONS, KF_DETAIL_LINKTARGET, KF_DETAIL_N
 } KfDetail;
+
+/* The view settings a folder can have its own copy of (.kf.conf inside
+ * it), when "save view settings per folder" is on. The global config
+ * holds the defaults every folder starts from. */
+typedef struct {
+    int view;                   /* KfViewMode */
+    int zoom;
+    int sort;                   /* KfSortKey */
+    gboolean sort_desc;
+    gboolean folders_first;
+    gboolean show_hidden;
+    gboolean thumbnails;
+    guint list_cols;
+    guint icon_details;
+} KfViewSettings;
 
 typedef struct {
     int view;                   /* KfViewMode */
@@ -39,6 +54,7 @@ typedef struct {
     gboolean launch_fx;         /* zoom+fade over the icon of a file being opened (needs a compositor) */
     guint list_cols;            /* KfDetail bitmask: columns shown in list view */
     guint icon_details;         /* KfDetail bitmask: lines under the name in icon view */
+    gboolean per_folder;        /* save/load view settings per folder (.kf.conf) */
     int win_w, win_h, places_w;
     char **tabs;                /* saved session, NULL-terminated: per tab "URI" or "URI URI" (split view) */
     int cur_tab;                /* index into tabs of the tab that was shown */
@@ -111,6 +127,7 @@ struct KfPane {
     gboolean pending_focus;     /* focus the view when the load finishes (history restore) */
     guint scroll_idle;
     int view;                   /* KfViewMode currently shown */
+    KfViewSettings vs;          /* effective view settings for this pane's folder */
     GdkRectangle hover_rect;    /* item under the pointer, in view bin-window coordinates */
     gboolean hover_has;
     /* icon view's layout as GTK computes it (kf_hover.c), redone when !hl_valid */
@@ -161,6 +178,12 @@ struct KfApp {
 void kf_config_defaults(KfConfig *c);
 void kf_config_load(KfConfig *c);
 void kf_config_save(const KfConfig *c);
+KfViewSettings kf_view_from_config(const KfConfig *c);
+void kf_view_to_config(const KfViewSettings *vs, KfConfig *c);
+/* Per-folder .kf.conf: load returns FALSE when there is none (or the
+ * folder is not local), leaving *vs as the global defaults. */
+gboolean kf_folder_settings_load(GFile *dir, KfViewSettings *vs);
+void kf_folder_settings_save(GFile *dir, const KfViewSettings *vs);
 
 /* kf_icons.c */
 GdkPixbuf *kf_icon_lookup(const char *icon_str, int size);
@@ -193,6 +216,7 @@ void kf_pane_apply_icon_details(KfPane *p);
 char *kf_pane_icon_markup(KfPane *p, GtkTreeModel *m, GtkTreeIter *it);  /* name + detail lines */
 void kf_pane_apply_filter(KfPane *p);
 void kf_pane_apply_zoom(KfPane *p);
+void kf_pane_apply_settings(KfPane *p);   /* view, sort, columns, details, filter, zoom, thumbs */
 GList *kf_pane_selected(KfPane *p);             /* GList<GFile*>, free with kf_files_free() */
 guint kf_pane_selection_count(KfPane *p);
 void kf_pane_select_all(KfPane *p);
