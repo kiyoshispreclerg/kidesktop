@@ -346,7 +346,7 @@ static void toggle_inactive_frame_cb(GtkWidget *widget, gpointer data)
  * written to disk -- see write_opts()) because a schema form for ~19
  * modules looked like too much for what this tab used to be. This table
  * is that schema: every key each module actually reads, transcribed from
- * kicomp/README.md's own "## Configuration" reference (the authoritative
+ * kicomp/CONFIGURATION.md's own reference (the authoritative
  * list -- keep this in sync with it, not the other way around), so the
  * "Adicionar/editar efeito" dialog below can offer a real widget per key
  * instead of asking the user to type "radius=12 opacity=0.8" by hand.
@@ -1009,7 +1009,7 @@ static void save_efeitos_cb(GtkWidget *widget, gpointer data)
     fprintf(out, "# kicomp configuration -- effects/renderer settings written by kiconf.\n");
     fprintf(out, "# [output:...] sections (per-monitor scale) are kept as they were.\n");
     fprintf(out, "# [hotcorners*] sections are the hot corners table.\n");
-    fprintf(out, "# See kicomp/README.md for the full key/section reference.\n\n");
+    fprintf(out, "# See kicomp/CONFIGURATION.md for the full key/section reference.\n\n");
     fprintf(out, "effects=%d\n", gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(g_effects_chk)));
     fprintf_double(out, "animation_duration", gtk_spin_button_get_value(GTK_SPIN_BUTTON(g_anim_spin)), 1);
     fprintf(out, "renderer=%s\n", combo_text(g_renderer_combo, RENDERER_OPTS));

@@ -2,7 +2,8 @@
  * kicomp - XiS compositor for kiwm
  *
  * kiwm's optional compositor. Every effect and renderer described in
- * README.md is implemented; current work is bug-fixing.
+ * README.md and CONFIGURATION.md is implemented; current work is
+ * bug-fixing.
  *
  * Summary:
  *   - Capability detection at runtime for Composite/Damage/XFixes/Render/
@@ -23,7 +24,6 @@
  *     frame clock driving it. Durations are time, never frames, and
  *     every one of them is a multiple of a single number in kicomp.conf.
  *
- * The one effect still missing is blur (see README.md's "Known gaps").
  * This version learns everything from plain X events, so kiwm needs no
  * changes at all to be composited, and killing kicomp returns the
  * session to the uncomposited path.
