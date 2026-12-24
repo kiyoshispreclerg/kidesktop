@@ -3,6 +3,7 @@ BINDIR := $(PREFIX)/bin
 LOCALEDIR := $(PREFIX)/share/locale
 DATADIR := $(PREFIX)/share
 TABSDIR := $(DATADIR)/kiconf/tabs
+TEMPLATESDIR := $(DATADIR)/kiconf/templates
 # Independent of PREFIX like kisession's XSESSIONSDIR: these are the
 # standard freedesktop locations app launchers scan, regardless of where
 # the binary itself gets installed.
@@ -119,6 +120,7 @@ install: kiconf xiskeycapture mo
 	rm -f kiconf.desktop
 	install -Dm644 kiconf.svg $(DESTDIR)$(ICONDIR)/kiconf.svg
 	install -d $(DESTDIR)$(TABSDIR)
+	install -Dm644 templates/*.conf -t $(DESTDIR)$(TEMPLATESDIR)
 	$(UPDATE_CACHES)
 
 uninstall:
@@ -128,6 +130,7 @@ uninstall:
 	done
 	rm -f $(DESTDIR)$(DESKTOPDIR)/kiconf.desktop
 	rm -f $(DESTDIR)$(ICONDIR)/kiconf.svg
+	rm -f $(DESTDIR)$(TEMPLATESDIR)/Kiyoshi.conf $(DESTDIR)$(TEMPLATESDIR)/Discreto.conf
 	$(UPDATE_CACHES)
 
 clean:

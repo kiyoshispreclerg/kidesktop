@@ -27,7 +27,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include "../../shared/xis_safefile.h"
-#include "effect_templates.h"
 
 #define KICOMP_CONF "kicomp.conf"
 #define MAX_EFFECTS 128
@@ -137,7 +136,7 @@ static EffectRow *find_or_add_row(EffectRow *rows, int *n, const char *name, con
 /* One pass over a kicomp.conf: fills `g`/`sh` from the global/[shadow]
  * keys and `rows` from every [effect:...] section, starting from the
  * defaults -- so a key the file doesn't say keeps its default, which is
- * also what makes a template (effect_templates.h) a complete
+ * also what makes a template (templates/NAME.conf) a complete
  * replacement rather than a merge. [output:...] sections are skipped
  * here (see file doc comment) -- they're carried over verbatim by
  * copy_output_sections() at save time instead. */
@@ -358,13 +357,96 @@ static void sync_single_drawable_warn(void);
 
 /* ---- templates ("Modelos") ---------------------------------------------
  *
- * A template is a whole kicomp.conf (effect_templates.h), so applying
+ * A template is a whole kicomp.conf in a plain text file, so applying
  * one replaces everything this tab edits -- globals, shadow, the
  * effect list and the hot corners -- not just the list it was picked
  * from. It only fills the tab in: nothing reaches the file until
  * Aplicar, which is also what makes backing out free (close without
  * applying). [output:...] sections are not a template's to replace and
- * keep being carried over at save time, as always. */
+ * keep being carried over at save time, as always.
+ *
+ * Templates live outside the binary, one NAME.conf per template, the
+ * name being what the menu shows: shipped in DATADIR/kiconf/templates,
+ * and the user's own in ~/.local/share/kiconf/templates, which win
+ * over a shipped template of the same name -- the same arrangement as
+ * kitheme's presets. The directory is scanned and the file read every
+ * time the menu opens, so adding or editing a template needs no
+ * restart, let alone a recompile. KICONF_TEMPLATES overrides the
+ * search, for testing. */
+
+#ifndef DATADIR
+#define DATADIR "/usr/local/share"
+#endif
+
+typedef struct {
+    char *name;   /* file name without .conf, as the menu shows it */
+    char *path;   /* the file that won precedence */
+} EffectTemplate;
+
+static int template_cmp(const void *a, const void *b)
+{
+    return strcmp(((const EffectTemplate *)a)->name,
+                  ((const EffectTemplate *)b)->name);
+}
+
+/* Every template on offer, sorted by name; free with templates_free. */
+static EffectTemplate *templates_scan(int *n_out)
+{
+    char dirs[4][PATH_MAX];
+    int nd = 0;
+    const char *env = getenv("KICONF_TEMPLATES");
+    if (env && *env)
+        snprintf(dirs[nd++], PATH_MAX, "%s", env);
+    const char *xdg = getenv("XDG_DATA_HOME"), *home = getenv("HOME");
+    if (xdg && *xdg)
+        snprintf(dirs[nd++], PATH_MAX, "%s/kiconf/templates", xdg);
+    else if (home && *home)
+        snprintf(dirs[nd++], PATH_MAX, "%s/.local/share/kiconf/templates", home);
+    snprintf(dirs[nd++], PATH_MAX, "%s/kiconf/templates", DATADIR);
+    snprintf(dirs[nd++], PATH_MAX, "/usr/share/kiconf/templates");
+
+    EffectTemplate *list = NULL;
+    int n = 0, cap = 0;
+    for (int i = 0; i < nd; i++) {
+        GDir *d = g_dir_open(dirs[i], 0, NULL);
+        if (!d)
+            continue;
+        const char *f;
+        while ((f = g_dir_read_name(d))) {
+            size_t len = strlen(f);
+            if (len < 6 || f[0] == '.' || strcmp(f + len - 5, ".conf"))
+                continue;
+            char *name = g_strndup(f, len - 5);
+            int dup = 0;
+            for (int j = 0; j < n; j++)
+                dup |= !strcmp(list[j].name, name);
+            if (dup) {   /* an earlier directory already offered it */
+                g_free(name);
+                continue;
+            }
+            if (n == cap) {
+                cap = cap ? cap * 2 : 8;
+                list = g_realloc(list, (size_t)cap * sizeof(*list));
+            }
+            list[n].name = name;
+            list[n].path = g_build_filename(dirs[i], f, NULL);
+            n++;
+        }
+        g_dir_close(d);
+    }
+    qsort(list, (size_t)n, sizeof(*list), template_cmp);
+    *n_out = n;
+    return list;
+}
+
+static void templates_free(EffectTemplate *list, int n)
+{
+    for (int i = 0; i < n; i++) {
+        g_free(list[i].name);
+        g_free(list[i].path);
+    }
+    g_free(list);
+}
 
 static void set_combo(GtkWidget *combo, const char *const *options, const char *value)
 {
@@ -385,94 +467,56 @@ static void set_color(GtkWidget *btn, const char *hex)
     gtk_color_button_set_color(GTK_COLOR_BUTTON(btn), &c);
 }
 
-/* What a template's text carries, beyond its effects: the parts of the
- * tab it would also replace, for the confirmation to name them. */
-static void template_touches(const char *conf, int *globals, int *shadow, int *corners)
+static void apply_template(const char *name, const char *path)
 {
-    *globals = *shadow = *corners = 0;
-    int section = 0;   /* 0 global, 1 other */
-    for (const char *p = conf; *p; ) {
-        const char *eol = strchr(p, '\n');
-        size_t len = eol ? (size_t)(eol - p) : strlen(p);
-        char line[512];
-        if (len >= sizeof(line))
-            len = sizeof(line) - 1;
-        memcpy(line, p, len);
-        line[len] = '\0';
-        char *l = trim(line);
-        if (*l == '[') {
-            section = 1;
-            if (!strncmp(l, "[shadow]", 8))
-                *shadow = 1;
-            else if (!strncmp(l, "[hotcorners", 11))
-                *corners = 1;
-        } else if (*l && *l != '#' && section == 0 && strchr(l, '=')) {
-            *globals = 1;
-        }
-        if (!eol)
-            break;
-        p = eol + 1;
-    }
-}
+    gchar *conf = NULL;
+    if (!g_file_get_contents(path, &conf, NULL, NULL))
+        return;
 
-static void apply_template(const EffectTemplate *t)
-{
     KicompGlobals g;
     ShadowConfig sh;
     EffectRow rows[MAX_EFFECTS];
     int n_rows;
-    FILE *f = fmemopen((void *)t->conf, strlen(t->conf), "r");
-    if (!f)
+    FILE *f = fmemopen(conf, strlen(conf), "r");
+    if (!f) {
+        g_free(conf);
         return;
+    }
     parse_kicomp_conf(f, &g, &sh, rows, &n_rows);
     fclose(f);
 
-    int touches_globals, touches_shadow, touches_corners;
-    template_touches(t->conf, &touches_globals, &touches_shadow, &touches_corners);
     int n_current = gtk_tree_model_iter_n_children(GTK_TREE_MODEL(g_fx_store), NULL);
 
-    /* Ask first when there is something to lose: effects already in
-     * the list, or a template that reaches past the list into the
-     * globals, the shadow or the hot corners. */
-    if (n_current > 0 || touches_globals || touches_shadow || touches_corners) {
-        char also[256] = "";
-        if (touches_globals)
-            strcat(also, _("as configuracoes gerais, "));
-        if (touches_shadow)
-            strcat(also, _("a sombra, "));
-        if (touches_corners)
-            strcat(also, _("os cantos ativos, "));
-        if (*also)
-            also[strlen(also) - 2] = '\0';
-
+    /* Ask first: applying replaces the list and, a template being a
+     * complete config, the globals, the shadow and the hot corners
+     * too -- a section the template doesn't carry resets to defaults,
+     * it doesn't keep the user's. */
+    {
         GtkWidget *dlg = gtk_message_dialog_new(NULL, GTK_DIALOG_MODAL,
             GTK_MESSAGE_WARNING, GTK_BUTTONS_NONE,
-            _("Aplicar o modelo \"%s\"?"), t->name);
-        if (n_current == 1 && *also)
+            _("Aplicar o modelo \"%s\"?"), name);
+        if (n_current == 1)
             gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(dlg),
-                _("Ele substitui o efeito da lista e tambem %s. "
-                  "Nada e gravado ate clicar em Aplicar."), also);
-        else if (n_current > 0 && *also)
-            gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(dlg),
-                _("Ele substitui os %d efeitos da lista e tambem %s. "
-                  "Nada e gravado ate clicar em Aplicar."), n_current, also);
-        else if (n_current == 1)
-            gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(dlg),
-                "%s", _("Ele substitui o efeito da lista. "
+                "%s", _("Ele substitui o efeito da lista e tambem as "
+                        "configuracoes gerais, a sombra e os cantos ativos. "
                         "Nada e gravado ate clicar em Aplicar."));
         else if (n_current > 0)
             gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(dlg),
-                _("Ele substitui os %d efeitos da lista. "
+                _("Ele substitui os %d efeitos da lista e tambem as "
+                  "configuracoes gerais, a sombra e os cantos ativos. "
                   "Nada e gravado ate clicar em Aplicar."), n_current);
         else
             gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(dlg),
-                _("Ele tambem substitui %s. "
-                  "Nada e gravado ate clicar em Aplicar."), also);
+                "%s", _("Ele substitui as configuracoes gerais, a sombra "
+                        "e os cantos ativos. "
+                        "Nada e gravado ate clicar em Aplicar."));
         dialog_add_answers(dlg, GTK_BUTTONS_YES_NO);
         int resp = gtk_dialog_run(GTK_DIALOG(dlg));
         gtk_widget_destroy(dlg);
-        if (resp != GTK_RESPONSE_YES)
+        if (resp != GTK_RESPONSE_YES) {
+            g_free(conf);
             return;
+        }
     }
 
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(g_effects_chk), g.effects);
@@ -519,25 +563,39 @@ static void apply_template(const EffectTemplate *t)
                             COL_FX_ENABLED, rows[i].enabled, COL_FX_OPTS, rows[i].opts, -1);
     }
 
-    corners_apply_template(t->conf);
+    corners_apply_template(conf);
+    g_free(conf);
 }
 
 static void template_item_cb(GtkWidget *item, gpointer data)
 {
-    (void)item;
-    apply_template(&EFFECT_TEMPLATES[GPOINTER_TO_INT(data)]);
+    (void)data;
+    apply_template(g_object_get_data(G_OBJECT(item), "template-name"),
+                   g_object_get_data(G_OBJECT(item), "template-path"));
 }
 
 static void templates_button_cb(GtkWidget *widget, gpointer data)
 {
     (void)widget;
     (void)data;
+    int n;
+    EffectTemplate *templates = templates_scan(&n);
     GtkWidget *menu = gtk_menu_new();
-    for (int i = 0; i < N_EFFECT_TEMPLATES; i++) {
-        GtkWidget *mi = gtk_menu_item_new_with_label(EFFECT_TEMPLATES[i].name);
-        g_signal_connect(mi, "activate", G_CALLBACK(template_item_cb), GINT_TO_POINTER(i));
+    for (int i = 0; i < n; i++) {
+        GtkWidget *mi = gtk_menu_item_new_with_label(templates[i].name);
+        g_object_set_data_full(G_OBJECT(mi), "template-name",
+                               g_strdup(templates[i].name), g_free);
+        g_object_set_data_full(G_OBJECT(mi), "template-path",
+                               g_strdup(templates[i].path), g_free);
+        g_signal_connect(mi, "activate", G_CALLBACK(template_item_cb), NULL);
         gtk_menu_shell_append(GTK_MENU_SHELL(menu), mi);
     }
+    if (n == 0) {
+        GtkWidget *mi = gtk_menu_item_new_with_label(_("(nenhum modelo encontrado)"));
+        gtk_widget_set_sensitive(mi, FALSE);
+        gtk_menu_shell_append(GTK_MENU_SHELL(menu), mi);
+    }
+    templates_free(templates, n);
     gtk_widget_show_all(menu);
     g_signal_connect(menu, "selection-done", G_CALLBACK(gtk_widget_destroy), NULL);
     gtk_menu_popup(GTK_MENU(menu), NULL, NULL, NULL, NULL, 0,

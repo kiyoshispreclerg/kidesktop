@@ -159,8 +159,8 @@ static void load_conf(int *delay, int *size)
     fclose(f);
 }
 
-/* Replaces the whole frame with a template's [hotcorners*] sections
- * (effect_templates.h): every cell back to "(padrao)" and the spins to
+/* Replaces the whole frame with a template's [hotcorners*] sections:
+ * every cell back to "(padrao)" and the spins to
  * their defaults first, so a corner the template doesn't mention ends
  * up off rather than keeping whatever the user had. */
 void corners_apply_template(const char *conf)
