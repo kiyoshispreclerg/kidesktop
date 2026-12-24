@@ -7,7 +7,7 @@
 #include <gio/gio.h>
 #include "../shared/xis_sound.h"
 
-#define KIFILES_VERSION "0.1.36"
+#define KIFILES_VERSION "0.1.37"
 
 typedef enum { KF_VIEW_ICONS, KF_VIEW_LIST } KfViewMode;
 typedef enum { KF_SORT_NAME, KF_SORT_SIZE, KF_SORT_MTIME, KF_SORT_TYPE, KF_SORT_EXT, KF_SORT_N } KfSortKey;
@@ -75,7 +75,7 @@ struct KfPane {
     GtkCellRenderer *icon_text_r, *icon_pix_r, *list_pix_r;
 
     GFile *dir;
-    GList *back, *fwd;          /* GFile* */
+    GList *back, *fwd;          /* KfHistoryEntry* (kf_pane.c): folder, selection, scroll */
     GtkListStore *store;
     GtkTreeModel *filter;       /* GtkTreeModelFilter */
     GtkTreeModel *sort;         /* GtkTreeModelSort */
@@ -90,6 +90,7 @@ struct KfPane {
     guint stats_idle;
     guint sel_idle;
     double pending_scroll;      /* vertical offset to restore once the folder has loaded (0 = none) */
+    gboolean pending_focus;     /* focus the view when the load finishes (history restore) */
     guint scroll_idle;
     int view;                   /* KfViewMode currently shown */
     GdkRectangle hover_rect;    /* item under the pointer, in view bin-window coordinates */

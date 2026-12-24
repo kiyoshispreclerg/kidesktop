@@ -305,6 +305,7 @@ static void fill_row(KfPane *p, GtkTreeIter *it, GFile *child, GFileInfo *info)
 }
 
 static void queue_stats(KfPane *p);
+static GList *selected_paths(KfPane *p);
 
 static void apply_pending_select(KfPane *p, const char *name)
 {
@@ -419,6 +420,28 @@ static void load_finished(KfPane *p)
 {
     p->loading = FALSE;
     kf_pane_apply_sort(p);
+    /* Put the keyboard cursor on the restored selection, so arrow keys
+     * continue from it. Setting the cursor can collapse a multiple
+     * selection to that row, so the selection is re-applied after it. */
+    GList *sel = selected_paths(p);
+    if (sel) {
+        if (p->view == KF_VIEW_ICONS) {
+            GtkIconView *iv = GTK_ICON_VIEW(p->iconview);
+            gtk_icon_view_set_cursor(iv, sel->data, NULL, FALSE);
+            for (GList *l = sel; l; l = l->next)
+                gtk_icon_view_select_path(iv, l->data);
+        } else {
+            GtkTreeView *tv = GTK_TREE_VIEW(p->treeview);
+            gtk_tree_view_set_cursor(tv, sel->data, NULL, FALSE);
+            for (GList *l = sel; l; l = l->next)
+                gtk_tree_selection_select_path(gtk_tree_view_get_selection(tv), l->data);
+        }
+        g_list_free_full(sel, (GDestroyNotify)gtk_tree_path_free);
+    }
+    if (p->pending_focus) {
+        p->pending_focus = FALSE;
+        kf_pane_focus_view(p);
+    }
     if (p->pending_scroll > 0)
         schedule_scroll(p);
     if (gtk_tree_model_iter_n_children(p->sort, NULL) == 0 && !gtk_widget_get_visible(p->msg_bar))
@@ -645,14 +668,50 @@ static void load_start(KfPane *p)
 
 /* ---- navigation --------------------------------------------------------- */
 
-static void history_push(GList **list, GFile *f)
+/* One history step: the folder as it was left, so going back or forward
+ * lands on the same selection at the same scroll position. */
+typedef struct {
+    GFile *dir;
+    GList *sel;                 /* basenames */
+    double scroll;
+} KfHistoryEntry;
+
+static void history_entry_free(gpointer data)
 {
-    if (*list && g_file_equal((*list)->data, f))
+    KfHistoryEntry *e = data;
+    g_object_unref(e->dir);
+    g_list_free_full(e->sel, g_free);
+    g_free(e);
+}
+
+static void history_list_free(GList *list)
+{
+    g_list_free_full(list, history_entry_free);
+}
+
+/* Remember the pane's current folder, selection and scroll. */
+static void history_push(GList **list, KfPane *p)
+{
+    if (!p->dir)
         return;
-    *list = g_list_prepend(*list, g_object_ref(f));
+    KfHistoryEntry *e;
+    if (*list && g_file_equal(((KfHistoryEntry *)(*list)->data)->dir, p->dir)) {
+        e = (*list)->data;      /* same folder again: refresh its state */
+        g_list_free_full(e->sel, g_free);
+        e->sel = NULL;
+    } else {
+        e = g_new0(KfHistoryEntry, 1);
+        e->dir = g_object_ref(p->dir);
+        *list = g_list_prepend(*list, e);
+    }
+    GList *sel = kf_pane_selected(p);
+    for (GList *l = sel; l; l = l->next)
+        e->sel = g_list_append(e->sel, g_file_get_basename(l->data));
+    kf_files_free(sel);
+    e->scroll = kf_pane_get_scroll(p);
     if (g_list_length(*list) > 100) {
         GList *last = g_list_last(*list);
-        g_object_unref(last->data);
+        history_entry_free(last->data);
         *list = g_list_delete_link(*list, last);
     }
 }
@@ -662,7 +721,8 @@ static void history_push(GList **list, GFile *f)
  * and startup/split-view navigations (push_history FALSE) are silent. */
 static const char *nav_sound;
 
-void kf_pane_navigate(KfPane *p, GFile *dir, gboolean push_history, GFile *select_after)
+static void navigate_internal(KfPane *p, GFile *dir, gboolean push_history, GFile *select_after,
+                              KfHistoryEntry *restore)
 {
     const char *snd = nav_sound ? nav_sound : (push_history ? "folder-open" : NULL);
     nav_sound = NULL;
@@ -673,14 +733,19 @@ void kf_pane_navigate(KfPane *p, GFile *dir, gboolean push_history, GFile *selec
         return;
     }
     if (push_history && p->dir) {
-        history_push(&p->back, p->dir);
-        kf_files_free(p->fwd);
+        history_push(&p->back, p);
+        history_list_free(p->fwd);
         p->fwd = NULL;
     }
-    p->pending_scroll = 0;
+    p->pending_scroll = restore ? restore->scroll : 0;
+    p->pending_focus = restore != NULL;
     g_list_free_full(p->pending_select, g_free);
     p->pending_select = NULL;
-    if (select_after)
+    if (restore && restore->sel) {
+        /* The selection as it was left wins over select_after. */
+        for (GList *l = restore->sel; l; l = l->next)
+            p->pending_select = g_list_append(p->pending_select, g_strdup(l->data));
+    } else if (select_after)
         p->pending_select = g_list_append(NULL, g_file_get_basename(select_after));
     if (p->dir)
         g_object_unref(p->dir);
@@ -691,30 +756,36 @@ void kf_pane_navigate(KfPane *p, GFile *dir, gboolean push_history, GFile *selec
     kf_app_pane_changed(p->app, p, KF_CHANGE_DIR);
 }
 
+void kf_pane_navigate(KfPane *p, GFile *dir, gboolean push_history, GFile *select_after)
+{
+    navigate_internal(p, dir, push_history, select_after, NULL);
+}
+
 void kf_pane_go_back(KfPane *p)
 {
     if (!p->back)
         return;
-    GFile *to = p->back->data;
+    KfHistoryEntry *to = p->back->data;
     p->back = g_list_delete_link(p->back, p->back);
     GFile *from = g_object_ref(p->dir);
-    history_push(&p->fwd, from);
+    history_push(&p->fwd, p);
     nav_sound = "folder-back";
-    kf_pane_navigate(p, to, FALSE, from);
+    /* With no remembered selection, the folder we came from is selected. */
+    navigate_internal(p, to->dir, FALSE, from, to);
     g_object_unref(from);
-    g_object_unref(to);
+    history_entry_free(to);
 }
 
 void kf_pane_go_forward(KfPane *p)
 {
     if (!p->fwd)
         return;
-    GFile *to = p->fwd->data;
+    KfHistoryEntry *to = p->fwd->data;
     p->fwd = g_list_delete_link(p->fwd, p->fwd);
-    history_push(&p->back, p->dir);
+    history_push(&p->back, p);
     nav_sound = "folder-forward";
-    kf_pane_navigate(p, to, FALSE, NULL);
-    g_object_unref(to);
+    navigate_internal(p, to->dir, FALSE, NULL, to);
+    history_entry_free(to);
 }
 
 void kf_pane_go_up(KfPane *p)
@@ -1655,8 +1726,8 @@ void kf_pane_destroy(KfPane *p)
         g_source_remove(p->thumbs_idle);
     if (p->stats_idle)
         g_source_remove(p->stats_idle);
-    kf_files_free(p->back);
-    kf_files_free(p->fwd);
+    history_list_free(p->back);
+    history_list_free(p->fwd);
     g_list_free_full(p->pending_select, g_free);
     g_free(p->filter_text);
     kf_typeahead_free(p);

@@ -7,7 +7,8 @@ are used when installed).
   type / extension (ascending or descending, folders first optional); in the
   list the column headers sort too
 - Breadcrumb location bar (click the empty part, or `Ctrl+L`, to type a path;
-  folders complete as you type), back / forward / up, mouse buttons 8 and 9
+  folders complete as you type), back / forward / up (history remembers
+  each folder's selection and scroll position), mouse buttons 8 and 9
 - Tabs (`Ctrl+T` new, `Ctrl+W` close, `Ctrl+Tab` / `Ctrl+PgDn` and
   `Ctrl+Shift+Tab` / `Ctrl+PgUp` to switch), between the menu bar and the
   toolbar. Drag to reorder; middle click closes. The tab menu has new tab,
