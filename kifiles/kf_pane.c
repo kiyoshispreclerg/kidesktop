@@ -1058,6 +1058,15 @@ static gboolean thumbs_idle_cb(gpointer data)
     if (!have || !start || !end) {
         if (start) gtk_tree_path_free(start);
         if (end) gtk_tree_path_free(end);
+        /* No visible range yet: the pane is in a background tab, or the
+         * window has not been laid out since it was shown. Giving up here
+         * left such a folder without thumbnails until the user scrolled;
+         * the map/size-allocate hooks in kf_pane_new() ask again when the
+         * pane is shown, and while it is mapped but still unlaid-out this
+         * retries. An empty folder has no range either, so don't spin. */
+        GtkWidget *view = p->view == KF_VIEW_ICONS ? p->iconview : p->treeview;
+        if (gtk_widget_get_mapped(view) && gtk_tree_model_iter_n_children(p->sort, NULL) > 0)
+            kf_pane_request_thumbs(p);
         return FALSE;
     }
     int i0 = gtk_tree_path_get_indices(start)[0], i1 = gtk_tree_path_get_indices(end)[0];
@@ -1550,6 +1559,11 @@ KfPane *kf_pane_new(KfApp *app)
     gtk_container_add(GTK_CONTAINER(p->sw_icons), p->iconview);
     g_signal_connect(gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(p->sw_icons)), "value-changed",
                      G_CALLBACK(on_scrolled), p);
+    /* A pane shown after its folder loaded (a restored background tab, the
+     * window's first map) never got a visible range when load_finished()
+     * asked, so ask again when it is mapped and when it grows. */
+    g_signal_connect_swapped(p->sw_icons, "map", G_CALLBACK(kf_pane_request_thumbs), p);
+    g_signal_connect_swapped(p->sw_icons, "size-allocate", G_CALLBACK(kf_pane_request_thumbs), p);
 
     /* list view */
     p->treeview = gtk_tree_view_new_with_model(p->sort);
@@ -1587,6 +1601,8 @@ KfPane *kf_pane_new(KfApp *app)
     gtk_container_add(GTK_CONTAINER(p->sw_list), p->treeview);
     g_signal_connect(gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(p->sw_list)), "value-changed",
                      G_CALLBACK(on_scrolled), p);
+    g_signal_connect_swapped(p->sw_list, "map", G_CALLBACK(kf_pane_request_thumbs), p);
+    g_signal_connect_swapped(p->sw_list, "size-allocate", G_CALLBACK(kf_pane_request_thumbs), p);
 
     /* The scrolled windows are shown/hidden by kf_pane_set_view(); show_all
      * must not touch them, so their children are shown here by hand. */
