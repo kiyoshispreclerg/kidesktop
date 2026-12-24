@@ -116,6 +116,7 @@ static void apply_builtin_defaults(void)
     comp.density_enabled = true;
 
     comp.keep_stowed = true;
+    comp.resize_hold = true;
     comp.live_windows = COMP_LIVE_DESKTOP;
     comp.claim_ms = 500.0;
     comp.show_stowed_output = COMP_NO_OUTPUT;
@@ -378,6 +379,13 @@ static void config_pass(FILE *f, bool instances_pass)
                 comp.claim_ms = 0.0;
         } else if (strcmp(key, "keep_hidden_contents") == 0) {
             comp.keep_stowed = atoi(val) != 0;
+        } else if (strcmp(key, "resize_behavior") == 0) {
+            if (strcmp(val, "hold") == 0)
+                comp.resize_hold = true;
+            else if (strcmp(val, "stretch") == 0)
+                comp.resize_hold = false;
+            else
+                fprintf(stderr, "kicomp: config: unknown resize_behavior '%s'\n", val);
         } else if (strcmp(key, "live_windows") == 0) {
             int live = comp_live_windows_parse(val);
             if (live < 0)

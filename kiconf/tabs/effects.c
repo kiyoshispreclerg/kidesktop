@@ -41,6 +41,7 @@ typedef struct {
     int keep_hidden_contents;
     int density;
     char live_windows[16];
+    char resize_behavior[16]; /* hold | stretch */
     /* capture_censor: off | hide | fill (a colour, "black" included) */
     char capture_mode[8];
     char capture_color[16];
@@ -82,6 +83,7 @@ static void globals_defaults(KicompGlobals *g)
     g->keep_hidden_contents = 1;
     g->density = 1;
     snprintf(g->live_windows, sizeof(g->live_windows), "desktop");
+    snprintf(g->resize_behavior, sizeof(g->resize_behavior), "hold");
     snprintf(g->capture_mode, sizeof(g->capture_mode), "off");
     snprintf(g->capture_color, sizeof(g->capture_color), "#000000");
     g->capture_sessions = 2;
@@ -236,6 +238,7 @@ static void parse_kicomp_conf(FILE *f, KicompGlobals *g, ShadowConfig *sh,
             else if (!strcmp(key, "claim_ms")) g->claim_ms = g_ascii_strtod(val, NULL);
             else if (!strcmp(key, "keep_hidden_contents")) g->keep_hidden_contents = atoi(val) != 0;
             else if (!strcmp(key, "live_windows")) SETS(live_windows);
+            else if (!strcmp(key, "resize_behavior")) SETS(resize_behavior);
             else if (!strcmp(key, "capture_sessions")) g->capture_sessions = atoi(val);
             else if (!strcmp(key, "capture_censor")) {
                 if (!strcmp(val, "off") || !strcmp(val, "hide")) {
@@ -311,6 +314,7 @@ static GtkWidget *g_effects_chk, *g_anim_spin, *g_renderer_combo, *g_presenter_c
 static GtkWidget *g_single_drawable_warn;
 static GtkWidget *g_single_drawable_chk, *g_skip_wm_layers_chk, *g_unredirect_chk, *g_unredirect_hotkey_entry;
 static GtkWidget *g_claim_spin, *g_keep_hidden_chk, *g_live_windows_combo, *g_density_chk;
+static GtkWidget *g_resize_combo;
 static GtkWidget *g_sh_enabled_chk, *g_sh_windows_entry, *g_sh_passive_entry, *g_sh_nomax_entry, *g_sh_radius_spin, *g_sh_opacity_spin;
 static GtkWidget *g_sh_offx_spin, *g_sh_offy_spin, *g_sh_color_btn;
 static GtkWidget *g_sh_custom_i_chk, *g_sh_radius_i_spin, *g_sh_opacity_i_spin;
@@ -331,6 +335,9 @@ static void refresh_status(void)
 static const char *const RENDERER_OPTS[] = {"auto", "xrender", "glx", "egl", NULL};
 static const char *const PRESENTER_OPTS[] = {"auto", "present", "copy", NULL};
 static const char *const LIVE_WINDOWS_OPTS[] = {"desktop", "active", "all", NULL};
+/* Labels, not values: the conf holds hold|stretch, in this order. */
+static const char *const RESIZE_OPTS[] = {"Manter tamanho antigo", "Esticar imagem", NULL};
+static const char *const RESIZE_VALUES[] = {"hold", "stretch", NULL};
 static const char *const CAPTURE_OPTS[] = {"off", "hide", "fill", NULL};
 static GtkWidget *g_capture_combo, *g_capture_color_btn, *g_capture_sessions_spin;
 
@@ -550,6 +557,8 @@ static void apply_template(const char *name, const char *path)
     gtk_spin_button_set_value(GTK_SPIN_BUTTON(g_claim_spin), g.claim_ms);
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(g_keep_hidden_chk), g.keep_hidden_contents);
     set_combo(g_live_windows_combo, LIVE_WINDOWS_OPTS, g.live_windows);
+    gtk_combo_box_set_active(GTK_COMBO_BOX(g_resize_combo),
+                             !strcmp(g.resize_behavior, "stretch") ? 1 : 0);
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(g_density_chk), g.density);
     set_combo(g_capture_combo, CAPTURE_OPTS, g.capture_mode);
     set_color(g_capture_color_btn, g.capture_color);
@@ -1428,6 +1437,8 @@ static void write_tab_conf(FILE *out)
     fprintf_double(out, "claim_ms", gtk_spin_button_get_value(GTK_SPIN_BUTTON(g_claim_spin)), 1);
     fprintf(out, "keep_hidden_contents=%d\n", gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(g_keep_hidden_chk)));
     fprintf(out, "live_windows=%s\n", combo_text(g_live_windows_combo, LIVE_WINDOWS_OPTS));
+    fprintf(out, "resize_behavior=%s\n",
+            RESIZE_VALUES[gtk_combo_box_get_active(GTK_COMBO_BOX(g_resize_combo)) == 1 ? 1 : 0]);
     {
         const char *cm = combo_text(g_capture_combo, CAPTURE_OPTS);
         if (!strcmp(cm, "fill")) {
@@ -1531,7 +1542,7 @@ GtkWidget *build_effects_tab(void)
     gtk_box_pack_start(GTK_BOX(content), top_row, FALSE, FALSE, 0);
 
     /* Geral */
-    GtkWidget *general_table = gtk_table_new(15, 2, FALSE);
+    GtkWidget *general_table = gtk_table_new(16, 2, FALSE);
     g_effects_chk = gtk_check_button_new();
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(g_effects_chk), g.effects);
     labeled_row(general_table, 0, _("Efeitos habilitados:"), g_effects_chk);
@@ -1610,6 +1621,11 @@ GtkWidget *build_effects_tab(void)
     labeled_row(general_table, 14, _("Atalho unredirect:"), g_unredirect_hotkey_entry);
     gtk_widget_set_tooltip_text(g_unredirect_hotkey_entry,
         _("Liga/desliga o unredirect de tela cheia na hora. Vazio = sem atalho."));
+    g_resize_combo = make_options_combo(RESIZE_OPTS,
+                                        !strcmp(g.resize_behavior, "stretch") ? RESIZE_OPTS[1] : RESIZE_OPTS[0]);
+    labeled_row(general_table, 15, _("Ao redimensionar:"), g_resize_combo);
+    gtk_widget_set_tooltip_text(g_resize_combo,
+        _("Enquanto o cliente nao redesenha no tamanho novo: manter a janela no tamanho antigo (padrao) ou esticar a imagem antiga pro tamanho novo."));
     gtk_box_pack_start(GTK_BOX(top_row), frame_with(_("Geral"), general_table), TRUE, TRUE, 0);
 
     /* Sombra -- focused fields directly in the frame, unfocused override

@@ -33,6 +33,12 @@ capture_sessions   = 2     # recorders served at once
 keep_hidden_contents = 1   # keep the last picture of a window the WM put
                            # away (minimized, another desktop), so effects
                            # like expo can draw it. One pixmap each
+resize_behavior    = hold  # hold | stretch: while a resized window's
+                           # client has not painted the new size yet,
+                           # hold keeps drawing it at the old size and
+                           # steps when the content lands; stretch
+                           # scales the old picture to the new size in
+                           # the meantime
 live_windows       = desktop  # desktop | active | all: which windows on the
                            # desktops you are *not* looking at keep drawing
                            # all the time — the windows themselves, not a

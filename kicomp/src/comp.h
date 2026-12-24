@@ -872,6 +872,15 @@ typedef struct KiComp {
 
     bool keep_stowed;
 
+    /* kicomp.conf's resize_behavior= (default hold): what a window
+     * being resized looks like while its client has not painted the
+     * new size yet (comp.h's content_ready). Hold keeps drawing it
+     * at the size its contents actually are -- the stash rectangle
+     * -- and it steps to the new size when the content arrives, so
+     * nothing is ever stretched; stretch draws the old contents
+     * scaled to the new geometry in the meantime. */
+    bool resize_hold;
+
     /* kicomp.conf's live_windows= (default desktop): which windows on
      * the desktops nobody is showing are kept *drawing*, all the time,
      * rather than only while an effect that shows them is open.

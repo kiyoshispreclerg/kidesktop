@@ -10,6 +10,7 @@
 #include "window.h"
 #include "effect.h"
 #include "region.h"
+#include "renderer.h"
 
 #include <string.h>
 
@@ -93,6 +94,21 @@ void scene_build(CompScene *s, CompOutput *o)
             continue;
 
         CompRect geom = window_rect(w);
+
+        /* Resized but not repainted yet (content_ready): the picture
+         * that exists is the stash, at the size it was. Holding
+         * (resize_behavior=hold, the default) draws the window at
+         * that size and steps when the content lands, instead of
+         * stretching the old picture over the new geometry for the
+         * frames in between. A mesh effect overrides the node
+         * anyway; this is the plain path. */
+        if (comp.resize_hold && !w->content_ready &&
+            renderer_window_has_stash(w)) {
+            CompRect was = renderer_window_stash_rect(w);
+            if (was.w > 0 && was.h > 0)
+                geom = was;
+        }
+
         CompRect vis;
         if (!rect_intersect(&geom, &o->rect, &vis)) {
             /* Off this output -- unless something is animating, in which
