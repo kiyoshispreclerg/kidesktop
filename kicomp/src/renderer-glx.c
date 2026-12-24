@@ -24,7 +24,7 @@
  * as a texture, with no copy and no readback. That extension is the whole
  * reason a GL compositor is practical on X11, and it is checked for at
  * startup rather than assumed (section 17/30) -- without it this backend
- * declines to start and kicomp falls back to XRender.
+ * declines to start and kicomp falls back to the next one.
  *
  * GLX needs an Xlib Display, and kicomp is an XCB program. Rather than
  * mixing event queues -- which is a known way to end up with a
@@ -383,6 +383,25 @@ static bool glx_start(void)
                               : "full repaint every frame (no buffer age)",
               have_oml_sync ? "vblank counter (OML sync control)"
                             : "no vblank counter");
+    return true;
+}
+
+/* For main.c to decide before any output exists, the GLX twin of
+ * renderer_egl_available(): can this platform start at all? Failing
+ * here falls back cleanly; failing at the first output's init would
+ * leave the outputs without a renderer. `require_direct` is the auto
+ * probe's rule -- an indirect context is GL by software through the
+ * server, slower than the XRender it would replace, so auto passes it
+ * over; naming glx outright still takes it, as it always has. */
+bool renderer_glx_available(bool require_direct)
+{
+    if (!glx_start())
+        return false;
+    if (require_direct && !glXIsDirect(dpy, context)) {
+        fprintf(stderr, "kicomp: glx: indirect context only; "
+                        "auto leaves software GL to xrender\n");
+        return false;
+    }
     return true;
 }
 

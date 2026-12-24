@@ -146,6 +146,11 @@ const CompRenderer *renderer_egl(void);
  * the EGL extensions it needs) -- asked before choosing it, so the
  * fallback happens before any output is created. */
 bool renderer_egl_available(void);
+/* The same question for GLX (a display connection, framebuffer configs,
+ * texture-from-pixmap, a context). `require_direct` also refuses an
+ * indirect, software context: that is the auto probe's rule, since
+ * XRender draws faster than GL through the server. */
+bool renderer_glx_available(bool require_direct);
 
 /* Chosen once at startup, in main.c. */
 extern const CompRenderer *renderer;

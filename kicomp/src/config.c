@@ -118,9 +118,10 @@ static void apply_builtin_defaults(void)
     comp.claim_ms = 500.0;
     comp.show_stowed_output = COMP_NO_OUTPUT;
 
-    /* "auto" means "whatever capability detection picks", which is what
-     * anyone who hasn't got a reason to care should leave it as. Naming
-     * a backend is for testing one against the other. */
+    /* "auto" means "whatever capability detection picks" -- egl, then
+     * glx, then xrender, first that starts (main.c's backends_choose) --
+     * which is what anyone who hasn't got a reason to care should leave
+     * it as. Naming a backend is for testing one against the other. */
     snprintf(comp.renderer_name, sizeof(comp.renderer_name), "auto");
     snprintf(comp.presenter_name, sizeof(comp.presenter_name), "auto");
 }

@@ -240,14 +240,13 @@ static bool egl_start(void)
     start_failed = true;
 
     if (!comp.caps.dri3) {
-        fprintf(stderr, "kicomp: egl: no DRI3; the egl renderer needs it "
-                        "(falling back to xrender)\n");
+        fprintf(stderr, "kicomp: egl: no DRI3; the egl renderer needs it\n");
         return false;
     }
 
     drm_fd = dri3_open_device();
     if (drm_fd < 0) {
-        fprintf(stderr, "kicomp: egl: DRI3Open failed (falling back to xrender)\n");
+        fprintf(stderr, "kicomp: egl: DRI3Open failed\n");
         return false;
     }
 
@@ -293,7 +292,7 @@ static bool egl_start(void)
     };
     for (size_t i = 0; i < sizeof(need) / sizeof(need[0]); i++) {
         if (!epoxy_has_egl_extension(egl_display, need[i])) {
-            fprintf(stderr, "kicomp: egl: no %s (falling back to xrender)\n",
+            fprintf(stderr, "kicomp: egl: no %s\n",
                     need[i]);
             return false;
         }
@@ -340,12 +339,12 @@ static bool egl_start(void)
     }
 
     if (!epoxy_has_gl_extension("GL_OES_EGL_image")) {
-        fprintf(stderr, "kicomp: egl: no GL_OES_EGL_image (falling back to xrender)\n");
+        fprintf(stderr, "kicomp: egl: no GL_OES_EGL_image\n");
         return false;
     }
     if (epoxy_gl_version() < 30 &&
         !epoxy_has_gl_extension("GL_ARB_framebuffer_object")) {
-        fprintf(stderr, "kicomp: egl: no framebuffer objects (falling back to xrender)\n");
+        fprintf(stderr, "kicomp: egl: no framebuffer objects\n");
         return false;
     }
 
@@ -715,7 +714,7 @@ static const GlPlatform egl_platform = {
 };
 
 /* For main.c to decide before any output exists: can this platform
- * start at all? Failing here falls back to XRender cleanly; failing
+ * start at all? Failing here falls back cleanly; failing
  * at the first output's init would leave the outputs without a
  * renderer. */
 bool renderer_egl_available(void)

@@ -1180,6 +1180,79 @@ static void shutdown_compositor(void)
     xcb_disconnect(comp.conn);
 }
 
+/* The renderer and the presenter, by name or by probing.
+ *
+ * `auto` -- the default, and what a config that names nothing gets --
+ * tries the renderers in order of preference, egl then glx then
+ * xrender, and takes the first that starts. Naming one is a deliberate
+ * choice: it is tried alone, and xrender, the one backend that needs
+ * nothing but the server, is what a name that cannot start falls back
+ * to.
+ *
+ * Probing happens before the selection is claimed and any window is
+ * redirected: a driver that dies while starting takes down a process
+ * the desktop has not noticed yet, not the compositor mid-session. */
+static void backends_choose(void)
+{
+    bool want_glx = (strcmp(comp.renderer_name, "glx") == 0);
+    bool want_egl = (strcmp(comp.renderer_name, "egl") == 0);
+    bool want_auto = (strcmp(comp.renderer_name, "auto") == 0);
+    if (!want_glx && !want_egl && !want_auto &&
+        strcmp(comp.renderer_name, "xrender"))
+        fprintf(stderr, "kicomp: no renderer named '%s'; using xrender\n",
+                comp.renderer_name);
+
+    if (want_auto) {
+        want_egl = renderer_egl_available();
+        if (!want_egl)
+            want_glx = renderer_glx_available(true);
+    } else if (want_egl && !renderer_egl_available()) {
+        /* Said why already. */
+        want_egl = false;
+    } else if (want_glx && !renderer_glx_available(false)) {
+        want_glx = false;
+    }
+
+    renderer = want_glx ? renderer_glx()
+             : want_egl ? renderer_egl()
+             : renderer_xrender();
+
+    /* Presenter: capability decides, name overrides. `auto` takes Present
+     * when the server has it -- a frame that lands at vblank instead of
+     * whenever the copy happens to reach the scanout is strictly better,
+     * and it is the only one of the two that can say when the frame
+     * actually appeared. `copy` is the fallback and the way to compare
+     * the two.
+     *
+     * The EGL renderer's frames are pixmaps like XRender's -- GBM
+     * buffers the server knows through DRI3 -- so the same two X
+     * presenters serve it, and Present is where they can flip. */
+    if (want_glx) {
+        /* With GL the frame *is* the drawable's back buffer, so the swap
+         * is the presentation -- an X presenter has no pixmap of ours to
+         * copy. The two come as a pair (presenter-glx.c). */
+        if (strcmp(comp.presenter_name, "auto") &&
+            strcmp(comp.presenter_name, "glx"))
+            fprintf(stderr, "kicomp: the glx renderer presents its own frames; "
+                            "ignoring presenter=%s\n", comp.presenter_name);
+        presenter = presenter_glx();
+    } else if (strcmp(comp.presenter_name, "present") == 0) {
+        if (comp.caps.present) {
+            presenter = presenter_present();
+        } else {
+            fprintf(stderr, "kicomp: no Present extension; using copy\n");
+            presenter = presenter_copy();
+        }
+    } else if (strcmp(comp.presenter_name, "copy") == 0) {
+        presenter = presenter_copy();
+    } else {
+        if (strcmp(comp.presenter_name, "auto"))
+            fprintf(stderr, "kicomp: no presenter named '%s'; using auto\n",
+                    comp.presenter_name);
+        presenter = comp.caps.present ? presenter_present() : presenter_copy();
+    }
+}
+
 static void usage(void)
 {
     printf("kicomp " KICOMP_VERSION " - %s\n", _("compositor for kiwm"));
@@ -1291,6 +1364,8 @@ int main(int argc, char **argv)
         return 1;
     }
 
+    backends_choose();
+
     if (!acquire_selection(replace)) {
         xcb_disconnect(comp.conn);
         return 1;
@@ -1333,60 +1408,6 @@ int main(int argc, char **argv)
                                             XCB_COMPOSITE_REDIRECT_MANUAL);
         xcb_disconnect(comp.conn);
         return 1;
-    }
-
-    /* The renderer, by name. `auto` stays on XRender: the GL backends
-     * are the newer ones and the older one is the longest proven, so
-     * they are asked for by name. */
-    bool want_glx = (strcmp(comp.renderer_name, "glx") == 0);
-    bool want_egl = (strcmp(comp.renderer_name, "egl") == 0);
-    if (!want_glx && !want_egl && strcmp(comp.renderer_name, "auto") &&
-        strcmp(comp.renderer_name, "xrender"))
-        fprintf(stderr, "kicomp: no renderer named '%s'; using xrender\n",
-                comp.renderer_name);
-
-    if (want_egl && !renderer_egl_available()) {
-        /* Said why already. */
-        want_egl = false;
-    }
-
-    renderer = want_glx ? renderer_glx()
-             : want_egl ? renderer_egl()
-             : renderer_xrender();
-
-    /* Presenter: capability decides, name overrides. `auto` takes Present
-     * when the server has it -- a frame that lands at vblank instead of
-     * whenever the copy happens to reach the scanout is strictly better,
-     * and it is the only one of the two that can say when the frame
-     * actually appeared. `copy` is the fallback and the way to compare
-     * the two.
-     *
-     * The EGL renderer's frames are pixmaps like XRender's -- GBM
-     * buffers the server knows through DRI3 -- so the same two X
-     * presenters serve it, and Present is where they can flip. */
-    if (want_glx) {
-        /* With GL the frame *is* the drawable's back buffer, so the swap
-         * is the presentation -- an X presenter has no pixmap of ours to
-         * copy. The two come as a pair (presenter-glx.c). */
-        if (strcmp(comp.presenter_name, "auto") &&
-            strcmp(comp.presenter_name, "glx"))
-            fprintf(stderr, "kicomp: the glx renderer presents its own frames; "
-                            "ignoring presenter=%s\n", comp.presenter_name);
-        presenter = presenter_glx();
-    } else if (strcmp(comp.presenter_name, "present") == 0) {
-        if (comp.caps.present) {
-            presenter = presenter_present();
-        } else {
-            fprintf(stderr, "kicomp: no Present extension; using copy\n");
-            presenter = presenter_copy();
-        }
-    } else if (strcmp(comp.presenter_name, "copy") == 0) {
-        presenter = presenter_copy();
-    } else {
-        if (strcmp(comp.presenter_name, "auto"))
-            fprintf(stderr, "kicomp: no presenter named '%s'; using auto\n",
-                    comp.presenter_name);
-        presenter = comp.caps.present ? presenter_present() : presenter_copy();
     }
 
     /* Before the capability line, because it is one of the capabilities
