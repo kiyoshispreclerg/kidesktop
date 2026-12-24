@@ -502,6 +502,12 @@ typedef struct CompWindow {
      * flips back true. */
     bool content_ready;
 
+    /* When content_ready last went false: how long this window has
+     * been waiting for its client to paint a resize. The scheduler
+     * defers a paint whose only damage is that wait, up to a cap
+     * measured from here. */
+    double resize_wait_since;
+
     /* A DamageNotify for this window arrived while its resize was still
      * `pending_geometry` -- not yet classified into the event that says
      * what the resize *was* (window.c's windows_flush_events runs later

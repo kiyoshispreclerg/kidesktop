@@ -45,6 +45,15 @@ void scheduler_tick(double now);
  * animation -- see scheduler.c. */
 bool scheduler_wants_frame(CompOutput *o);
 
+/* A paint whose only damage is a resize still waiting for its client
+ * to paint (resize_behavior=hold) is deferred: the frame on screen
+ * already shows the window at the size its contents are, so painting
+ * again would produce the same picture. Returns the deadline the
+ * deferral ends at -- the cap, after which the paint happens anyway
+ * -- or 0 when this output is not deferring. The client's damage
+ * wakes the loop long before the cap in the common case. */
+double scheduler_resize_defer_until(CompOutput *o, double now);
+
 /* Timeout in ms, fractional, until the earliest output that still owes a
  * frame, or the next animation frame when an effect is running with
  * nothing dirty; -1 when nothing is pending and the compositor can sleep

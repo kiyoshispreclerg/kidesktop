@@ -1,8 +1,12 @@
 /* Per-output frame clocks -- see scheduler.h. */
 #include "scheduler.h"
 #include "effect.h"
+#include "output.h"
 #include "presenter.h"
+#include "region.h"
+#include "renderer.h"
 #include "unredirect.h"
+#include "window.h"
 
 #include <math.h>
 
@@ -103,6 +107,68 @@ bool scheduler_wants_frame(CompOutput *o)
     return true;
 }
 
+/* How long a paint may wait for a resizing client before it happens
+ * anyway: long enough to coalesce a slow client's steps, short
+ * enough that one that never paints costs a lag, not a frozen
+ * window. */
+#define RESIZE_DEFER_CAP_MS 150.0
+
+static bool rect_inside(const CompRect *r, const CompRect *box)
+{
+    return r->x >= box->x && r->y >= box->y &&
+           r->x + r->w <= box->x + box->w &&
+           r->y + r->h <= box->y + box->h;
+}
+
+double scheduler_resize_defer_until(CompOutput *o, double now)
+{
+    if (!comp.resize_hold || effects_active())
+        return 0;
+
+    /* The rectangles a waiting resize could have damaged: where the
+     * window was, where it is going, and a generous margin for its
+     * shadow. Anything outside them is somebody else's damage and
+     * paints now. */
+    CompRect held[16];
+    int n_held = 0;
+    double deadline = 0;
+    for (CompWindow *w = comp.stack; w; w = w->next) {
+        if (w->content_ready || !w->mapped)
+            continue;
+        if (now - w->resize_wait_since >= RESIZE_DEFER_CAP_MS)
+            return 0;               /* waited long enough: paint */
+        if (n_held + 2 > (int)(sizeof held / sizeof held[0]))
+            return 0;
+        CompRect was = renderer_window_stash_rect(w);
+        CompRect is = window_rect(w);
+        const int margin = 64;
+        held[n_held++] = (CompRect){ was.x - margin, was.y - margin,
+                                     was.w + 2 * margin, was.h + 2 * margin };
+        held[n_held++] = (CompRect){ is.x - margin, is.y - margin,
+                                     is.w + 2 * margin, is.h + 2 * margin };
+        double cap = w->resize_wait_since + RESIZE_DEFER_CAP_MS;
+        if (!deadline || cap < deadline)
+            deadline = cap;
+    }
+    if (!n_held)
+        return 0;
+
+    /* The damage itself, not output_paint_region(): a backend
+     * without buffer age paints whole, but that is its repaint
+     * extent, not what changed. */
+    CompRegion region = o->damage;
+    if (region_is_full(&region) || region_is_empty(&region))
+        return 0;
+    for (int i = 0; i < region.count; i++) {
+        bool covered = false;
+        for (int j = 0; j < n_held && !covered; j++)
+            covered = rect_inside(&region.rects[i], &held[j]);
+        if (!covered)
+            return 0;
+    }
+    return deadline;
+}
+
 double scheduler_timeout(double now)
 {
     double earliest = -1.0;
@@ -126,6 +192,13 @@ double scheduler_timeout(double now)
          * again. */
         if (!scheduler_wants_frame(o))
             continue;
+
+        double defer = scheduler_resize_defer_until(o, now);
+        if (defer > now) {
+            if (earliest < 0.0 || defer < earliest)
+                earliest = defer;
+            continue;
+        }
 
         double due = o->next_frame_ms;
         if (due <= now)

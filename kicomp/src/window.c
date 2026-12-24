@@ -1728,8 +1728,10 @@ void window_configure(xcb_window_t id, int x, int y, int w_, int h_, int border,
          * fires this every step, and content_ready is already false for
          * every step after the first, so holding again on those would
          * need a matching extra release that nothing sends. */
-        if (w->content_ready)
+        if (w->content_ready) {
             renderer_stash_hold(w);
+            w->resize_wait_since = comp_now_ms();
+        }
         w->content_ready = false;
     }
 
