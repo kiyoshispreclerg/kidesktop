@@ -383,6 +383,25 @@ typedef struct {
     char *path;   /* the file that won precedence */
 } EffectTemplate;
 
+/* The user's own templates directory, where "Salvar" writes and the
+ * scan looks before the installed one. */
+static int user_templates_dir(char *out, size_t outsz)
+{
+    const char *xdg = getenv("XDG_DATA_HOME"), *home = getenv("HOME");
+    if (xdg && *xdg)
+        snprintf(out, outsz, "%s/kiconf/templates", xdg);
+    else if (home && *home)
+        snprintf(out, outsz, "%s/.local/share/kiconf/templates", home);
+    else
+        return 0;
+    return 1;
+}
+
+/* The tab's whole state as config text (globals, shadow, effects,
+ * hot corners), shared by Aplicar and by saving a template. Defined
+ * with save_efeitos_cb below. */
+static void write_tab_conf(FILE *out);
+
 static int template_cmp(const void *a, const void *b)
 {
     return strcmp(((const EffectTemplate *)a)->name,
@@ -397,11 +416,8 @@ static EffectTemplate *templates_scan(int *n_out)
     const char *env = getenv("KICONF_TEMPLATES");
     if (env && *env)
         snprintf(dirs[nd++], PATH_MAX, "%s", env);
-    const char *xdg = getenv("XDG_DATA_HOME"), *home = getenv("HOME");
-    if (xdg && *xdg)
-        snprintf(dirs[nd++], PATH_MAX, "%s/kiconf/templates", xdg);
-    else if (home && *home)
-        snprintf(dirs[nd++], PATH_MAX, "%s/.local/share/kiconf/templates", home);
+    if (user_templates_dir(dirs[nd], PATH_MAX))
+        nd++;
     snprintf(dirs[nd++], PATH_MAX, "%s/kiconf/templates", DATADIR);
     snprintf(dirs[nd++], PATH_MAX, "/usr/share/kiconf/templates");
 
@@ -600,6 +616,107 @@ static void templates_button_cb(GtkWidget *widget, gpointer data)
     g_signal_connect(menu, "selection-done", G_CALLBACK(gtk_widget_destroy), NULL);
     gtk_menu_popup(GTK_MENU(menu), NULL, NULL, NULL, NULL, 0,
                    gtk_get_current_event_time());
+}
+
+/* "Salvar": the tab's current state as a template of the user's own.
+ * It lands in user_templates_dir, so the next time the Modelos menu
+ * opens it is already there -- and a name matching a shipped template
+ * shadows the shipped one, which is said out loud before writing. */
+static void save_template_cb(GtkWidget *widget, gpointer data)
+{
+    (void)widget;
+    (void)data;
+
+    GtkWidget *dialog = gtk_dialog_new_with_buttons(_("Salvar modelo"), NULL,
+        GTK_DIALOG_MODAL, _("_Cancelar"), GTK_RESPONSE_CANCEL,
+        _("_Salvar"), GTK_RESPONSE_OK, NULL);
+    GtkWidget *content = gtk_dialog_get_content_area(GTK_DIALOG(dialog));
+    GtkWidget *box = gtk_vbox_new(FALSE, 6);
+    gtk_container_set_border_width(GTK_CONTAINER(box), 8);
+    GtkWidget *label = gtk_label_new(
+        _("Nome do modelo (a configuracao atual desta tela):"));
+    gtk_misc_set_alignment(GTK_MISC(label), 0.0, 0.5);
+    gtk_box_pack_start(GTK_BOX(box), label, FALSE, FALSE, 0);
+    GtkWidget *entry = gtk_entry_new();
+    gtk_entry_set_activates_default(GTK_ENTRY(entry), TRUE);
+    gtk_box_pack_start(GTK_BOX(box), entry, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(content), box, FALSE, FALSE, 0);
+    gtk_dialog_set_default_response(GTK_DIALOG(dialog), GTK_RESPONSE_OK);
+    gtk_widget_show_all(dialog);
+    int resp = gtk_dialog_run(GTK_DIALOG(dialog));
+    char *name = g_strdup(trim((char *)gtk_entry_get_text(GTK_ENTRY(entry))));
+    gtk_widget_destroy(dialog);
+    if (resp != GTK_RESPONSE_OK) {
+        g_free(name);
+        return;
+    }
+
+    /* "Meu.conf" is the file for "Meu", not a name with a suffix. */
+    size_t len = strlen(name);
+    if (len > 5 && !strcmp(name + len - 5, ".conf"))
+        name[len - 5] = '\0';
+
+    if (!*name || strlen(name) > 100 || name[0] == '.' || strchr(name, '/')) {
+        GtkWidget *err = gtk_message_dialog_new(NULL, GTK_DIALOG_MODAL,
+            GTK_MESSAGE_ERROR, GTK_BUTTONS_NONE, "%s",
+            _("Nome invalido: use um nome sem barras, que nao comece com ponto."));
+        dialog_add_answers(err, GTK_BUTTONS_OK);
+        gtk_dialog_run(GTK_DIALOG(err));
+        gtk_widget_destroy(err);
+        g_free(name);
+        return;
+    }
+
+    char dir[PATH_MAX], path[PATH_MAX];
+    if (!user_templates_dir(dir, sizeof(dir))) {
+        g_free(name);
+        return;
+    }
+    snprintf(path, sizeof(path), "%.3900s/%.100s.conf", dir, name);
+
+    /* Overwriting the user's own template, or shadowing a shipped
+     * one, both ask first. */
+    int exists = access(path, F_OK) == 0;
+    int shadows = 0;
+    if (!exists) {
+        char shipped[PATH_MAX];
+        snprintf(shipped, sizeof(shipped), "%s/kiconf/templates/%.100s.conf", DATADIR, name);
+        shadows = access(shipped, F_OK) == 0;
+        if (!shadows) {
+            snprintf(shipped, sizeof(shipped), "/usr/share/kiconf/templates/%.100s.conf", name);
+            shadows = access(shipped, F_OK) == 0;
+        }
+    }
+    if (exists || shadows) {
+        GtkWidget *dlg = gtk_message_dialog_new(NULL, GTK_DIALOG_MODAL,
+            GTK_MESSAGE_WARNING, GTK_BUTTONS_NONE,
+            exists ? _("Ja existe um modelo \"%s\". Substituir?")
+                   : _("Ja existe um modelo instalado \"%s\". "
+                       "Salvar o seu por cima dele?"), name);
+        dialog_add_answers(dlg, GTK_BUTTONS_YES_NO);
+        int answer = gtk_dialog_run(GTK_DIALOG(dlg));
+        gtk_widget_destroy(dlg);
+        if (answer != GTK_RESPONSE_YES) {
+            g_free(name);
+            return;
+        }
+    }
+
+    g_mkdir_with_parents(dir, 0755);
+    char tmp[PATH_MAX + 8];
+    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+    FILE *out = xis_write_open(tmp, path);
+    if (!out) {
+        g_warning("kiconf: could not write '%s': %s", tmp, strerror(errno));
+        g_free(name);
+        return;
+    }
+    fprintf(out, "# Modelo \"%s\" do kiconf (aba Efeitos > Modelos), salvo pelo usuario.\n", name);
+    fprintf(out, "# Aplicar substitui gerais, sombra, efeitos e cantos na tela; nada e\n");
+    fprintf(out, "# gravado ate o Aplicar. Referencia: kicomp/CONFIGURATION.md.\n\n");
+    write_tab_conf(out);
+    xis_write_commit(out, tmp, path, xis_check_lines);
+    g_free(name);
 }
 
 /* ---- per-effect option schemas -------------------------------------------
@@ -1273,6 +1390,28 @@ static void save_efeitos_cb(GtkWidget *widget, gpointer data)
     fprintf(out, "# [output:...] sections (per-monitor scale) are kept as they were.\n");
     fprintf(out, "# [hotcorners*] sections are the hot corners table.\n");
     fprintf(out, "# See kicomp/CONFIGURATION.md for the full key/section reference.\n\n");
+    write_tab_conf(out);
+
+    FILE *in = xis_fopen_read(path, xis_check_usable);
+    if (in) {
+        fprintf(out, "\n");
+        copy_output_sections(out, in);
+        fclose(in);
+    }
+
+    int kicomp_ok = xis_write_commit(out, tmp, path, xis_check_lines) == 0;
+    if (launchfx_write() == 0 && kicomp_ok) {
+        kiconf_track_applied(widget);
+    }
+
+    refresh_status();
+}
+
+/* Globals, shadow, effects and hot corners, as the widgets hold them:
+ * everything a template carries and everything Aplicar writes besides
+ * the header and the carried-over [output:...] sections. */
+static void write_tab_conf(FILE *out)
+{
     fprintf(out, "effects=%d\n", gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(g_effects_chk)));
     fprintf_double(out, "animation_duration", gtk_spin_button_get_value(GTK_SPIN_BUTTON(g_anim_spin)), 1);
     fprintf(out, "renderer=%s\n", combo_text(g_renderer_combo, RENDERER_OPTS));
@@ -1346,20 +1485,6 @@ static void save_efeitos_cb(GtkWidget *widget, gpointer data)
     }
 
     corners_write(out);
-
-    FILE *in = xis_fopen_read(path, xis_check_usable);
-    if (in) {
-        fprintf(out, "\n");
-        copy_output_sections(out, in);
-        fclose(in);
-    }
-
-    int kicomp_ok = xis_write_commit(out, tmp, path, xis_check_lines) == 0;
-    if (launchfx_write() == 0 && kicomp_ok) {
-        kiconf_track_applied(widget);
-    }
-
-    refresh_status();
 }
 
 static void restart_kicomp_cb(GtkWidget *widget, gpointer data)
@@ -1577,11 +1702,16 @@ GtkWidget *build_effects_tab(void)
     GtkWidget *fx_templates = gtk_button_new_with_label(_("Modelos"));
     gtk_widget_set_tooltip_text(fx_templates,
         _("Substitui os efeitos (e o resto desta tela) por um modelo pronto"));
+    GtkWidget *fx_save_template = gtk_button_new_with_label(_("Salvar"));
+    gtk_widget_set_tooltip_text(fx_save_template,
+        _("Salva a configuracao atual desta tela como um modelo seu"));
     g_signal_connect(fx_add, "clicked", G_CALLBACK(add_effect_cb), NULL);
     g_signal_connect(fx_rem, "clicked", G_CALLBACK(remove_effect_cb), fx_view);
     g_signal_connect(fx_templates, "clicked", G_CALLBACK(templates_button_cb), NULL);
+    g_signal_connect(fx_save_template, "clicked", G_CALLBACK(save_template_cb), NULL);
     gtk_box_pack_start(GTK_BOX(fx_btnbox), fx_add, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(fx_btnbox), fx_rem, FALSE, FALSE, 0);
+    gtk_box_pack_end(GTK_BOX(fx_btnbox), fx_save_template, FALSE, FALSE, 0);
     gtk_box_pack_end(GTK_BOX(fx_btnbox), fx_templates, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(fx_box), fx_btnbox, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(content), frame_with(_("Efeitos"), fx_box), TRUE, TRUE, 0);
