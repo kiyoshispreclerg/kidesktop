@@ -539,22 +539,14 @@ static void wobbly_update(CompEffect *e, double now)
     if (alpha > 1.0f) alpha = 1.0f;
     build_mesh(d, alpha);
 
-    /* One rect, not two: the old and new bbox overlap by most of their
-     * area, and their union is one rectangle where two would be one plus
-     * the slivers region_add cuts to keep them disjoint -- one scissor
-     * pass for the renderer instead of several. */
-    CompRect damage = {
-        d->covered.x < d->bbox.x ? d->covered.x : d->bbox.x,
-        d->covered.y < d->bbox.y ? d->covered.y : d->bbox.y,
-        0, 0
-    };
-    int x1 = (d->covered.x + d->covered.w > d->bbox.x + d->bbox.w)
-             ? d->covered.x + d->covered.w : d->bbox.x + d->bbox.w;
-    int y1 = (d->covered.y + d->covered.h > d->bbox.y + d->bbox.h)
-             ? d->covered.y + d->covered.h : d->bbox.y + d->bbox.h;
-    damage.w = x1 - damage.x;
-    damage.h = y1 - damage.y;
-    output_damage_rect(&damage);
+    /* Two rects, not their union: moving diagonally, the union's
+     * corners are area the sheet never covered, and every layer of
+     * the repaint -- what is underneath, the shadow, the window,
+     * the buffer-age copy -- fills them anyway. region_add keeps
+     * the pair disjoint, so the renderer pays a scissor pass for
+     * the sliver instead of fill for the corners. */
+    output_damage_rect(&d->covered);
+    output_damage_rect(&d->bbox);
     d->covered = d->bbox;
 }
 
