@@ -22,5 +22,14 @@ msgid "Modified"
 msgstr "Modificado"
 
 #: kizip.c
-msgid "Archive support is not implemented yet (0.0.1 skeleton)."
-msgstr "O suporte a arquivos compactados ainda não foi implementado (esqueleto 0.0.1)."
+msgid "Open a zip archive, or compress files."
+msgstr "Abra um arquivo zip, ou compacte arquivos."
+
+msgid "_Open"
+msgstr "_Abrir"
+
+msgid "_Extract"
+msgstr "_Extrair"
+
+msgid "_Compress"
+msgstr "_Compactar"
