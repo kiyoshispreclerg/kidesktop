@@ -1,0 +1,26 @@
+[Desktop Entry]
+Type=Service
+MimeType=application/zip;
+Actions=Here;Subfolder;To;
+X-KDE-Submenu=Extract
+X-KDE-Submenu[pt_BR]=Extrair
+X-KDE-Priority=TopLevel
+TryExec=kizip
+
+[Desktop Action Here]
+Name=Extract here
+Name[pt_BR]=Extrair aqui
+Icon=kizip
+Exec=kizip --extract-here %F
+
+[Desktop Action Subfolder]
+Name=Extract to a subfolder
+Name[pt_BR]=Extrair para subpasta
+Icon=kizip
+Exec=kizip --extract-subfolder %F
+
+[Desktop Action To]
+Name=Extract to...
+Name[pt_BR]=Extrair para...
+Icon=kizip
+Exec=kizip --extract-to %F

@@ -3,10 +3,13 @@
 Archive manager for KiDesktop (GTK2), in the spirit of KDE's Ark.
 Part of kidesktop-base, next to kifiles.
 
-**0.1.0** is usable for zip archives, over the external `zip`/`unzip`
-tools: open and list, extract (asking the destination, what to do
-about existing files, and the password when there is one), compress
-with a name dialog, progress with cancel.
+Usable for zip archives, over the external `zip`/`unzip` tools: open
+and list, extract (asking the destination, what to do about existing
+files, and the password when there is one), compress with a name
+dialog. Progress goes through the desktop's job server, so it shows
+in the xispanel like a kifiles copy, with a dialog as fallback.
+kizip installs its kifiles service menus (Compress / Extract in the
+right-click menu) into `share/kifiles/actions/`.
 
 ## Command line
 
@@ -21,7 +24,5 @@ so they do not change when the implementation lands:
 
 ## Roadmap
 
-- **0.2.0** -- integration: kizip installs its kifiles service menus
-  (compress/extract in the right-click menu) and reports progress
-  through the desktop's job server (`shared/xis_jobview`), so it
-  shows in the xispanel like a kifiles copy does.
+- More formats (tar, 7z) and compress options (format, level,
+  password, volumes).

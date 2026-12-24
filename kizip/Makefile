@@ -20,9 +20,9 @@ PKG_LIBS += $(LIBINTL)
 LINGUAS := $(shell test -f po/LINGUAS && grep -v '^\#' po/LINGUAS)
 MOFILES := $(foreach lang,$(LINGUAS),po/$(lang).mo)
 
-SRCS := kizip.c
+SRCS := kizip.c ../shared/xis_jobview.c
 OBJS := $(SRCS:.c=.o)
-HDRS := ../shared/xis_i18n.h
+HDRS := ../shared/xis_i18n.h ../shared/xis_jobview.h
 
 all: kizip
 
@@ -55,6 +55,8 @@ install: kizip mo
 	install -Dm644 kizip.desktop $(DESTDIR)$(DESKTOPDIR)/kizip.desktop
 	rm -f kizip.desktop
 	install -Dm644 kizip.svg $(DESTDIR)$(ICONDIR)/kizip.svg
+	install -Dm644 actions/kizip-extract.desktop $(DESTDIR)$(DATADIR)/kifiles/actions/kizip-extract.desktop
+	install -Dm644 actions/kizip-compress.desktop $(DESTDIR)$(DATADIR)/kifiles/actions/kizip-compress.desktop
 	if [ -z "$(DESTDIR)" ]; then update-desktop-database $(DESKTOPDIR) 2>/dev/null; gtk-update-icon-cache -f -t $(dir $(patsubst %/,%,$(dir $(patsubst %/,%,$(ICONDIR))))) 2>/dev/null; fi; true
 	for lang in $(LINGUAS); do \
 		install -Dm644 po/$$lang.mo $(DESTDIR)$(LOCALEDIR)/$$lang/LC_MESSAGES/kizip.mo; \
@@ -62,6 +64,7 @@ install: kizip mo
 
 uninstall:
 	rm -f $(DESTDIR)$(BINDIR)/kizip $(DESTDIR)$(DESKTOPDIR)/kizip.desktop $(DESTDIR)$(ICONDIR)/kizip.svg
+	rm -f $(DESTDIR)$(DATADIR)/kifiles/actions/kizip-extract.desktop $(DESTDIR)$(DATADIR)/kifiles/actions/kizip-compress.desktop
 	for lang in $(LINGUAS); do \
 		rm -f $(DESTDIR)$(LOCALEDIR)/$$lang/LC_MESSAGES/kizip.mo; \
 	done

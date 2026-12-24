@@ -1,11 +1,13 @@
 /* kizip - archive manager for KiDesktop (GTK2), in the spirit of Ark.
  *
- * 0.1.0: zip only, over the external zip/unzip tools -- no new library
- * dependency. Opening lists the contents, Extract asks a destination
- * (and what to do about existing files), Compress asks a name. Long
- * operations run in a child process with a progress dialog; 0.2.0
- * moves that progress to the desktop's job server and installs the
- * kifiles service menus that call the command line below.
+ * Zip only for now, over the external zip/unzip tools -- no new
+ * library dependency. Opening lists the contents, Extract asks a
+ * destination (and what to do about existing files), Compress asks a
+ * name. Long operations run in a child process and report progress
+ * through the desktop's job server (shared/xis_jobview, so they show
+ * in the xispanel like a kifiles copy), falling back to a progress
+ * dialog when no server answers. kizip also installs the kifiles
+ * service menus that call the command line below.
  */
 #include <gtk/gtk.h>
 #include <gio/gio.h>
@@ -15,8 +17,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include "../shared/xis_i18n.h"
+#include "../shared/xis_jobview.h"
 
-#define KIZIP_VERSION "0.1.0"
+#define KIZIP_VERSION "0.2.0"
 
 enum { COL_NAME, COL_SIZE, COL_MODIFIED, COL_N };
 
@@ -133,11 +136,15 @@ static void runner_cancel(Runner *r)
 
 /* --- progress dialog --------------------------------------------------- */
 
-typedef struct {
+typedef struct Job Job;
+static void job_show_dialog(Job *j);
+
+struct Job {
     App *app;
-    GtkWidget *dialog;
+    GtkWidget *dialog;          /* NULL while the job server shows it */
     GtkWidget *bar;
     GtkWidget *label;
+    XisJobView *view;
     Runner *runner;
     int total;                  /* entries expected, 0 = unknown */
     int done;
@@ -145,7 +152,7 @@ typedef struct {
     void (*on_finish)(int status, const char *output, gpointer data);
     gpointer finish_data;
     char *title;
-} Job;
+};
 
 static void job_line(const char *line, gpointer data)
 {
@@ -159,18 +166,36 @@ static void job_line(const char *line, gpointer data)
     if (!*name)
         return;
     j->done++;
-    gtk_label_set_text(GTK_LABEL(j->label), name);
-    if (j->total > 0)
-        gtk_progress_bar_set_fraction(GTK_PROGRESS_BAR(j->bar),
-                                      CLAMP((double)j->done / j->total, 0.0, 1.0));
-    else
-        gtk_progress_bar_pulse(GTK_PROGRESS_BAR(j->bar));
+    if (j->view) {
+        int percent = j->total > 0 ? CLAMP(j->done * 100 / j->total, 0, 100) : -1;
+        xis_jobview_update(j->view, name, percent, j->done, j->total, FALSE, FALSE, NULL, NULL);
+        if (xis_jobview_lost(j->view)) {
+            xis_jobview_free(j->view);
+            j->view = NULL;
+            job_show_dialog(j);
+        }
+    }
+    if (j->dialog) {
+        gtk_label_set_text(GTK_LABEL(j->label), name);
+        if (j->total > 0)
+            gtk_progress_bar_set_fraction(GTK_PROGRESS_BAR(j->bar),
+                                          CLAMP((double)j->done / j->total, 0.0, 1.0));
+        else
+            gtk_progress_bar_pulse(GTK_PROGRESS_BAR(j->bar));
+    }
 }
 
 static void job_done(int status, const char *output, gpointer data)
 {
     Job *j = data;
-    gtk_widget_destroy(j->dialog);
+    if (j->view) {
+        gboolean ok = status == 0 || (WIFEXITED(status) && WEXITSTATUS(status) <= 1);
+        xis_jobview_finish(j->view, j->cancelled ? 1 : ok ? 0 : 100,
+                           ok || j->cancelled ? NULL : _("The operation failed"));
+        j->view = NULL;
+    }
+    if (j->dialog)
+        gtk_widget_destroy(j->dialog);
     if (j->on_finish)
         j->on_finish(j->cancelled ? -2 : status, output, j->finish_data);
     g_free(j->title);
@@ -185,19 +210,9 @@ static void on_job_cancel(GtkButton *b, gpointer data)
     runner_cancel(j->runner);
 }
 
-/* Runs argv with a progress dialog. on_finish gets the wait status
- * (-1 could not start, -2 cancelled) and everything the tool printed. */
-static void job_run(App *app, const char *title, char **argv, const char *cwd, int total,
-                    void (*on_finish)(int, const char *, gpointer), gpointer finish_data)
+static void job_show_dialog(Job *j)
 {
-    Job *j = g_new0(Job, 1);
-    j->app = app;
-    j->total = total;
-    j->on_finish = on_finish;
-    j->finish_data = finish_data;
-    j->title = g_strdup(title);
-
-    j->dialog = gtk_dialog_new_with_buttons(title, app->win ? GTK_WINDOW(app->win) : NULL,
+    j->dialog = gtk_dialog_new_with_buttons(j->title, j->app->win ? GTK_WINDOW(j->app->win) : NULL,
                                             GTK_DIALOG_DESTROY_WITH_PARENT, NULL);
     GtkWidget *box = gtk_dialog_get_content_area(GTK_DIALOG(j->dialog));
     gtk_box_set_spacing(GTK_BOX(box), 6);
@@ -213,7 +228,35 @@ static void job_run(App *app, const char *title, char **argv, const char *cwd, i
     g_signal_connect(cancel, "clicked", G_CALLBACK(on_job_cancel), j);
     gtk_dialog_add_action_widget(GTK_DIALOG(j->dialog), cancel, GTK_RESPONSE_CANCEL);
     gtk_widget_show_all(j->dialog);
+}
 
+/* Cancel/pause from the xispanel job view. */
+static void on_view_request(XisJobViewRequest what, gpointer data)
+{
+    Job *j = data;
+    if (what == XIS_JOBVIEW_CANCEL) {
+        j->cancelled = TRUE;
+        runner_cancel(j->runner);
+    } else if (j->runner && !j->runner->child_done) {
+        kill(j->runner->pid, what == XIS_JOBVIEW_SUSPEND ? SIGSTOP : SIGCONT);
+    }
+}
+
+/* Runs argv reporting progress through the desktop's job server when
+ * one answers, else in a dialog. on_finish gets the wait status
+ * (-1 could not start, -2 cancelled) and everything the tool printed. */
+static void job_run(App *app, const char *title, char **argv, const char *cwd, int total,
+                    void (*on_finish)(int, const char *, gpointer), gpointer finish_data)
+{
+    Job *j = g_new0(Job, 1);
+    j->app = app;
+    j->total = total;
+    j->on_finish = on_finish;
+    j->finish_data = finish_data;
+    j->title = g_strdup(title);
+    j->view = xis_jobview_new("kizip", "kizip", title, on_view_request, j);
+    if (!j->view)
+        job_show_dialog(j);
     j->runner = run_async(argv, cwd, job_line, job_done, j);
 }
 
