@@ -198,6 +198,24 @@ static void peek_update(CompEffect *e, double now)
     if (!d->ending && now - d->last_renew > PEEK_TIMEOUT_MS)
         end_peek(e, d, now);
 
+    /* Ending means heading back to how each window looks with no
+     * peek -- which can change under a ramp while it runs: the
+     * minimized window that was just peeked gets restored by the
+     * click that ended the hover, and its ramp, aimed at the 0 it
+     * was heading to as a minimized window, would hold the restored
+     * window invisible for good (settled, never saying nothing, so
+     * never dropped). Re-aim any ramp whose destination moved. */
+    if (d->ending) {
+        for (int i = 0; i < d->count; i++) {
+            Ramp *r = &d->ramps[i];
+            if (r->to != natural(r->w)) {
+                r->from = ramp_value(e, r, now);
+                r->to = natural(r->w);
+                r->t0 = now;
+            }
+        }
+    }
+
     bool moving = false;
     for (int i = 0; i < d->count; i++)
         if (!settled(e, &d->ramps[i], now))
