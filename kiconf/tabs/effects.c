@@ -36,6 +36,7 @@ typedef struct {
     double animation_duration;
     char renderer[16], presenter[16];
     int single_drawable, skip_wm_layers, unredirect_fullscreen;
+    char unredirect_hotkey[64];
     double claim_ms;
     int keep_hidden_contents;
     int density;
@@ -76,6 +77,7 @@ static void globals_defaults(KicompGlobals *g)
     snprintf(g->renderer, sizeof(g->renderer), "auto");
     snprintf(g->presenter, sizeof(g->presenter), "auto");
     g->unredirect_fullscreen = 1;
+    snprintf(g->unredirect_hotkey, sizeof(g->unredirect_hotkey), "Meta+F11");
     g->claim_ms = 500.0;
     g->keep_hidden_contents = 1;
     g->density = 1;
@@ -229,6 +231,7 @@ static void parse_kicomp_conf(FILE *f, KicompGlobals *g, ShadowConfig *sh,
             else if (!strcmp(key, "single_drawable")) g->single_drawable = atoi(val) != 0;
             else if (!strcmp(key, "skip_wm_layers")) g->skip_wm_layers = atoi(val) != 0;
             else if (!strcmp(key, "unredirect_fullscreen")) g->unredirect_fullscreen = atoi(val) != 0;
+            else if (!strcmp(key, "unredirect_hotkey")) snprintf(g->unredirect_hotkey, sizeof(g->unredirect_hotkey), "%s", val);
             else if (!strcmp(key, "density")) g->density = atoi(val) != 0;
             else if (!strcmp(key, "claim_ms")) g->claim_ms = g_ascii_strtod(val, NULL);
             else if (!strcmp(key, "keep_hidden_contents")) g->keep_hidden_contents = atoi(val) != 0;
@@ -306,7 +309,7 @@ static void write_opts(FILE *out, const char *opts)
 static GtkWidget *g_status_label;
 static GtkWidget *g_effects_chk, *g_anim_spin, *g_renderer_combo, *g_presenter_combo;
 static GtkWidget *g_single_drawable_warn;
-static GtkWidget *g_single_drawable_chk, *g_skip_wm_layers_chk, *g_unredirect_chk;
+static GtkWidget *g_single_drawable_chk, *g_skip_wm_layers_chk, *g_unredirect_chk, *g_unredirect_hotkey_entry;
 static GtkWidget *g_claim_spin, *g_keep_hidden_chk, *g_live_windows_combo, *g_density_chk;
 static GtkWidget *g_sh_enabled_chk, *g_sh_windows_entry, *g_sh_passive_entry, *g_sh_nomax_entry, *g_sh_radius_spin, *g_sh_opacity_spin;
 static GtkWidget *g_sh_offx_spin, *g_sh_offy_spin, *g_sh_color_btn;
@@ -543,6 +546,7 @@ static void apply_template(const char *name, const char *path)
     sync_single_drawable_warn();
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(g_skip_wm_layers_chk), g.skip_wm_layers);
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(g_unredirect_chk), g.unredirect_fullscreen);
+    gtk_entry_set_text(GTK_ENTRY(g_unredirect_hotkey_entry), g.unredirect_hotkey);
     gtk_spin_button_set_value(GTK_SPIN_BUTTON(g_claim_spin), g.claim_ms);
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(g_keep_hidden_chk), g.keep_hidden_contents);
     set_combo(g_live_windows_combo, LIVE_WINDOWS_OPTS, g.live_windows);
@@ -1419,6 +1423,7 @@ static void write_tab_conf(FILE *out)
     fprintf(out, "single_drawable=%d\n", gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(g_single_drawable_chk)));
     fprintf(out, "skip_wm_layers=%d\n", gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(g_skip_wm_layers_chk)));
     fprintf(out, "unredirect_fullscreen=%d\n", gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(g_unredirect_chk)));
+    fprintf(out, "unredirect_hotkey=%s\n", gtk_entry_get_text(GTK_ENTRY(g_unredirect_hotkey_entry)));
     fprintf(out, "density=%d\n", gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(g_density_chk)));
     fprintf_double(out, "claim_ms", gtk_spin_button_get_value(GTK_SPIN_BUTTON(g_claim_spin)), 1);
     fprintf(out, "keep_hidden_contents=%d\n", gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(g_keep_hidden_chk)));
@@ -1526,7 +1531,7 @@ GtkWidget *build_effects_tab(void)
     gtk_box_pack_start(GTK_BOX(content), top_row, FALSE, FALSE, 0);
 
     /* Geral */
-    GtkWidget *general_table = gtk_table_new(14, 2, FALSE);
+    GtkWidget *general_table = gtk_table_new(15, 2, FALSE);
     g_effects_chk = gtk_check_button_new();
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(g_effects_chk), g.effects);
     labeled_row(general_table, 0, _("Efeitos habilitados:"), g_effects_chk);
@@ -1600,6 +1605,11 @@ GtkWidget *build_effects_tab(void)
     gtk_widget_set_tooltip_text(g_capture_sessions_spin, _("Quantos gravadores a captura censurada atende ao mesmo tempo"));
     g_signal_connect(g_capture_combo, "changed", G_CALLBACK(capture_combo_changed_cb), NULL);
     sync_capture_widgets();
+    g_unredirect_hotkey_entry = gtk_entry_new();
+    gtk_entry_set_text(GTK_ENTRY(g_unredirect_hotkey_entry), g.unredirect_hotkey);
+    labeled_row(general_table, 14, _("Atalho unredirect:"), g_unredirect_hotkey_entry);
+    gtk_widget_set_tooltip_text(g_unredirect_hotkey_entry,
+        _("Liga/desliga o unredirect de tela cheia na hora. Vazio = sem atalho."));
     gtk_box_pack_start(GTK_BOX(top_row), frame_with(_("Geral"), general_table), TRUE, TRUE, 0);
 
     /* Sombra -- focused fields directly in the frame, unfocused override

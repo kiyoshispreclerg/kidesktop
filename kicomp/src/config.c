@@ -111,6 +111,8 @@ static void apply_builtin_defaults(void)
      * anyone asking. It gives the output back the moment there is
      * anything to draw over it (unredirect.h). */
     comp.unredirect = true;
+    snprintf(comp.unredirect_hotkey, sizeof(comp.unredirect_hotkey),
+             "Meta+F11");
     comp.density_enabled = true;
 
     comp.keep_stowed = true;
@@ -365,6 +367,9 @@ static void config_pass(FILE *f, bool instances_pass)
             comp.skip_wm_layers = atoi(val) != 0;
         } else if (strcmp(key, "unredirect_fullscreen") == 0) {
             comp.unredirect = atoi(val) != 0;
+        } else if (strcmp(key, "unredirect_hotkey") == 0) {
+            snprintf(comp.unredirect_hotkey, sizeof(comp.unredirect_hotkey),
+                     "%s", val);
         } else if (strcmp(key, "density") == 0) {
             comp.density_enabled = atoi(val) != 0;
         } else if (strcmp(key, "claim_ms") == 0) {

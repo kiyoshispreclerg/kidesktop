@@ -852,6 +852,13 @@ typedef struct KiComp {
      * the desktop on the other. */
     bool unredirect;
 
+    /* kicomp.conf's unredirect_hotkey= (default "Meta+F11", empty
+     * disables): toggles `unredirect` above at runtime, for the game
+     * that misbehaves handed the screen -- or the one that wants it
+     * back. Not persisted: the config file stays the statement of how
+     * kicomp starts, the hotkey is for this session. */
+    char unredirect_hotkey[64];
+
     /* kicomp.conf's density= (default on): whether to claim
      * _X_DENSITY_MANAGER_Sn at all (density.c's density_init()). Off
      * means no client ever sees a density manager, so none of them

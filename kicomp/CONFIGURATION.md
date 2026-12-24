@@ -57,6 +57,10 @@ unredirect_fullscreen = 1  # stand aside when one window fills an output and
                            # on one monitor flips while the other keeps its
                            # effects. Given back the instant anything has to
                            # be drawn over it
+unredirect_hotkey = Meta+F11
+                           # toggles unredirect_fullscreen for the session
+                           # (the file keeps saying how kicomp starts);
+                           # empty disables the hotkey
 
 # ---- per-output scaling (HiDPI) ----
 # One section per output, by RandR name; [output:*] is the default for the

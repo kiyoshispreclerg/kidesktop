@@ -31,7 +31,7 @@
 
 #define _GNU_SOURCE             /* ppoll */
 
-#define KICOMP_VERSION "0.4.16"
+#define KICOMP_VERSION "0.4.17"
 
 #include "../../shared/xis_i18n.h"
 
@@ -1282,6 +1282,18 @@ static void usage(void)
            "killing kicomp returns the session to the uncomposited path."));
 }
 
+/* unredirect_hotkey= (default Meta+F11): flip comp.unredirect for
+ * this session. unredirect_update() re-decides every frame, so the
+ * next one hands the output over or takes it back; nothing else has
+ * to happen here. */
+static void toggle_unredirect_hotkey(void *data)
+{
+    (void)data;
+    comp.unredirect = !comp.unredirect;
+    comp_info("fullscreen unredirect %s (hotkey)",
+              comp.unredirect ? "on" : "off");
+}
+
 int main(int argc, char **argv)
 {
     xis_i18n_init("kicomp");
@@ -1435,10 +1447,14 @@ int main(int argc, char **argv)
                   comp_shadow.active.opacity, comp_shadow.inactive.opacity,
                   comp_shadow.active.offset_x, comp_shadow.active.offset_y,
                   comp_shadow.inactive.offset_x, comp_shadow.inactive.offset_y);
+    /* Input before the effects, so a module can arm a hotkey of its own
+     * as it is created (effect.h's init) -- and whether or not effects
+     * are on, because the unredirect toggle below is not an effect. */
+    input_init();
+    if (comp.unredirect_hotkey[0])
+        input_bind_hotkey(comp.unredirect_hotkey,
+                          toggle_unredirect_hotkey, NULL);
     if (comp.effects) {
-        /* Before the effects, so a module can arm a hotkey of its own as
-         * it is created (effect.h's init). */
-        input_init();
         effects_init();
     } else {
         comp_info("effects off");
