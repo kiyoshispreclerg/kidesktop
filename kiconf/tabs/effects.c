@@ -460,7 +460,8 @@ static EffectTemplate *templates_scan(int *n_out)
         }
         g_dir_close(d);
     }
-    qsort(list, (size_t)n, sizeof(*list), template_cmp);
+    if (n > 1)
+        qsort(list, (size_t)n, sizeof(*list), template_cmp);
     *n_out = n;
     return list;
 }
