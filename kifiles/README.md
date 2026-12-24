@@ -45,6 +45,9 @@ are used when installed).
   long enough to show a progress dialog), `dialog-error`, `device-removed`.
   Whether anything is heard depends on the theme; no theme, no sound
 - Thumbnails (see below), quick filter (`Ctrl+I`), type-to-select, find files with kifind (`Ctrl+F`), hidden files (`Ctrl+H`)
+- Properties: general information, folder size counted off-thread,
+  editable permissions, and for a single file the default application
+  ("Opens with") with a Change button that sets it for that file type
 - Status bar: folder / file counts and total size (of the selection when there
   is one), with symlink counts in parentheses when there are links -- "3 folders
   (1 symlink), 5 files (2 symlinks)" -- and, for a single selected symlink, its

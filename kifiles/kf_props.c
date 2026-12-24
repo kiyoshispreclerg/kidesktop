@@ -9,6 +9,7 @@
 #include "kf.h"
 #include "../shared/xis_i18n.h"
 #include "../shared/xis_rootexec.h"
+#include "../shared/xis_appchooser.h"
 #include <dirent.h>
 #include <errno.h>
 #include <grp.h>
@@ -723,6 +724,94 @@ static void size_view_stop(SizeView *v)
     g_free(v);
 }
 
+/* ---- opens with --------------------------------------------------------------------- */
+
+/* The default application for the file's type, changeable in place. The
+ * association is per content type (mimeapps.list, the same place kiconf's
+ * associations tab and xdg-mime write), so changing it here changes it for
+ * every file of that type. A command typed in the chooser becomes the
+ * default too: GIO writes a userapp-*.desktop for it. */
+typedef struct {
+    char *ctype;
+    GtkWidget *icon, *name;
+    GtkWindow *dlg;
+} OpensWith;
+
+static void opens_with_refresh(OpensWith *ow)
+{
+    GAppInfo *def = g_app_info_get_default_for_type(ow->ctype, FALSE);
+    if (def) {
+        gtk_image_set_from_gicon(GTK_IMAGE(ow->icon), g_app_info_get_icon(def), GTK_ICON_SIZE_MENU);
+        gtk_label_set_text(GTK_LABEL(ow->name), g_app_info_get_display_name(def));
+        g_object_unref(def);
+    } else {
+        gtk_image_clear(GTK_IMAGE(ow->icon));
+        gtk_label_set_text(GTK_LABEL(ow->name), _("(no default application)"));
+    }
+}
+
+static void on_opens_with_change(GtkButton *b, gpointer d)
+{
+    (void)b;
+    OpensWith *ow = d;
+    GAppInfo *ai = xis_app_chooser_run(ow->dlg, ow->ctype);
+    if (!ai)
+        return;
+    GError *err = NULL;
+    if (!g_app_info_set_as_default_for_type(ai, ow->ctype, &err)) {
+        kf_message_parent(ow->dlg, err ? err->message : _("Could not change the default application"));
+        g_clear_error(&err);
+    }
+    g_object_unref(ai);
+    opens_with_refresh(ow);
+}
+
+/* Row for the General tab, or NULL when it does not apply (several items,
+ * a folder, no content type). */
+static GtkWidget *opens_with_row(GList *files, GtkWindow *dlg, OpensWith *ow)
+{
+    if (!files || files->next)
+        return NULL;
+    GFileInfo *info = g_file_query_info(files->data, "standard::type,standard::content-type",
+                                        G_FILE_QUERY_INFO_NONE, NULL, NULL);
+    if (!info)
+        return NULL;
+    const char *ct = g_file_info_get_content_type(info);
+    gboolean ok = ct && g_file_info_get_file_type(info) == G_FILE_TYPE_REGULAR;
+    if (ok)
+        ow->ctype = g_strdup(ct);
+    g_object_unref(info);
+    if (!ok)
+        return NULL;
+    ow->dlg = dlg;
+
+    GtkWidget *row = gtk_hbox_new(FALSE, 6);
+    gtk_container_set_border_width(GTK_CONTAINER(row), 10);
+    gtk_box_pack_start(GTK_BOX(row), gtk_label_new(_("Opens with:")), FALSE, FALSE, 0);
+    ow->icon = gtk_image_new();
+    gtk_box_pack_start(GTK_BOX(row), ow->icon, FALSE, FALSE, 0);
+    ow->name = gtk_label_new(NULL);
+    gtk_misc_set_alignment(GTK_MISC(ow->name), 0, 0.5);
+    gtk_box_pack_start(GTK_BOX(row), ow->name, TRUE, TRUE, 0);
+    GtkWidget *change = gtk_button_new_with_mnemonic(_("_Change..."));
+    g_signal_connect(change, "clicked", G_CALLBACK(on_opens_with_change), ow);
+    gtk_box_pack_start(GTK_BOX(row), change, FALSE, FALSE, 0);
+    opens_with_refresh(ow);
+
+    char *desc = g_content_type_get_description(ow->ctype);
+    char *hint_text = g_strdup_printf(_("Applies to every %s file."), desc ? desc : ow->ctype);
+    GtkWidget *hint = gtk_label_new(hint_text);
+    gtk_misc_set_alignment(GTK_MISC(hint), 0, 0);
+    gtk_misc_set_padding(GTK_MISC(hint), 10, 0);
+    g_free(hint_text);
+    g_free(desc);
+
+    GtkWidget *box = gtk_vbox_new(FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(box), row, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(box), hint, FALSE, FALSE, 0);
+    return box;
+}
+
 /* ---- entry point -------------------------------------------------------------------- */
 
 void kf_props_show(KfApp *app, const char *general_text, GList *files, gboolean permissions)
@@ -747,6 +836,10 @@ void kf_props_show(KfApp *app, const char *general_text, GList *files, gboolean 
     gtk_box_pack_start(GTK_BOX(gen_box), gen, FALSE, FALSE, 0);
     if (size_label)
         gtk_box_pack_start(GTK_BOX(gen_box), size_label, FALSE, FALSE, 0);
+    OpensWith ow = { 0 };
+    GtkWidget *ow_row = opens_with_row(files, GTK_WINDOW(dlg), &ow);
+    if (ow_row)
+        gtk_box_pack_start(GTK_BOX(gen_box), ow_row, FALSE, FALSE, 0);
     gtk_notebook_append_page(GTK_NOTEBOOK(nb), gen_box, gtk_label_new(_("General")));
     if (permissions)
         gtk_notebook_append_page(GTK_NOTEBOOK(nb), build_permissions(&st), gtk_label_new(_("Permissions")));
@@ -766,6 +859,7 @@ void kf_props_show(KfApp *app, const char *general_text, GList *files, gboolean 
             break;
     }
     gtk_widget_destroy(dlg);
+    g_free(ow.ctype);
     size_view_stop(sv);
     g_free(st.owner);
     g_free(st.group);
