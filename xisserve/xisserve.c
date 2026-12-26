@@ -61,7 +61,7 @@
 #include "../shared/xis_direction.h"
 #include "../shared/xis_safefile.h"
 
-#define XISSERVE_VERSION "0.2.34"
+#define XISSERVE_VERSION "0.2.35"
 
 #define WIN_WIDTH 520
 #define WIN_HEIGHT 460
@@ -232,6 +232,7 @@ static GtkWidget *g_footer;       /* power-action buttons; launcher view only */
  * toggle in it needs no per-page duplicate. */
 static GtkWidget *g_header;
 static GtkWidget *g_header_title; /* left of g_pin_btn -- see update_header_title() */
+static GtkWidget *g_header_action; /* page's own header widget, left of the buttons */
 static GtkWidget *g_pin_btn;
 /* "Pinned": stay open until explicitly closed instead of vanishing on
  * the first click elsewhere -- see on_pin_toggled()/set_pin_window_mode(). */
@@ -2613,6 +2614,29 @@ static void update_header_title(void)
     xisserve_a11y(g_window, g_args.page == PAGE_LAUNCHER ? _("Menu de programas") : page_title(g_args.page), NULL);
 }
 
+void xisserve_header_set_action(GtkWidget *w)
+{
+    if (!g_header_action) {
+        return;
+    }
+    GList *children = gtk_container_get_children(GTK_CONTAINER(g_header_action));
+    for (GList *l = children; l; l = l->next) {
+        if (l->data != w) {
+            gtk_container_remove(GTK_CONTAINER(g_header_action), GTK_WIDGET(l->data));
+        }
+    }
+    g_list_free(children);
+    if (w && gtk_widget_get_parent(w) != g_header_action) {
+        gtk_box_pack_start(GTK_BOX(g_header_action), w, FALSE, FALSE, 0);
+    }
+    if (w) {
+        gtk_widget_show(w);
+        gtk_widget_show(g_header_action);
+    } else {
+        gtk_widget_hide(g_header_action);
+    }
+}
+
 /* ---- per-page window size persistence -------------------------------------
  *
  * Now that the window is genuinely resizable (see the file header), a
@@ -3771,6 +3795,13 @@ static void build_ui(void)
     gtk_widget_set_tooltip_text(g_edit_btn, _("Editar o menu de programas no kiconf"));
     g_signal_connect(g_edit_btn, "clicked", G_CALLBACK(on_edit_clicked), NULL);
     gtk_box_pack_end(GTK_BOX(g_header), g_edit_btn, FALSE, FALSE, 0);
+
+    /* A page's own header action (xisserve_header_set_action()), e.g.
+     * notifications' "Limpar tudo" -- left of the pin, hidden until a
+     * page puts something in it. */
+    g_header_action = gtk_hbox_new(FALSE, 4);
+    gtk_widget_set_no_show_all(g_header_action, TRUE);
+    gtk_box_pack_end(GTK_BOX(g_header), g_header_action, FALSE, FALSE, 0);
 
     g_entry = gtk_entry_new();
     g_signal_connect(g_entry, "changed", G_CALLBACK(on_entry_changed), NULL);

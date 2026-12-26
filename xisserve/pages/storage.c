@@ -222,13 +222,6 @@ static void rebuild(void)
 {
     clear_rows();
 
-    GtkWidget *title = gtk_label_new(NULL);
-    gtk_label_set_markup(GTK_LABEL(title), "<b>Armazenamento remov\xc3\xadvel</b>");
-    gtk_misc_set_alignment(GTK_MISC(title), 0.0f, 0.5f);
-    style_fg(title);
-    gtk_box_pack_start(GTK_BOX(g_box), title, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(g_box), gtk_hseparator_new(), FALSE, FALSE, 2);
-
     GPtrArray *rows = fetch_storage();
     if (rows->len == 0) {
         GtkWidget *empty = gtk_label_new(_("Nenhum dispositivo remov\xc3\xadvel conectado."));

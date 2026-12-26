@@ -90,6 +90,7 @@ static GtkWidget *g_box;       /* jobs section + history */
 static GtkWidget *g_jobs_box;  /* "Em andamento": hidden while there are none */
 static GtkWidget *g_jobs_list;
 static GtkWidget *g_hist_box;  /* rebuilt in place, same pattern as pages/energy.c */
+static GtkWidget *g_clear_btn; /* lives in the shared header while shown */
 static GPtrArray *g_job_views; /* JobView* */
 static guint g_poll_id;
 static gint64 g_hist_at;       /* when the history was last rebuilt */
@@ -603,25 +604,16 @@ static void rebuild(void)
 {
     clear_rows();
 
-    GtkWidget *top = gtk_hbox_new(FALSE, 4);
-    GtkWidget *title = gtk_label_new(NULL);
-    gtk_label_set_markup(GTK_LABEL(title), "<b>Notifica\xc3\xa7\xc3\xb5""es</b>");
-    gtk_misc_set_alignment(GTK_MISC(title), 0.0f, 0.5f);
-    style_fg(title);
-    gtk_box_pack_start(GTK_BOX(top), title, TRUE, TRUE, 0);
-    GtkWidget *clear_btn = gtk_button_new_with_label(_("Limpar tudo"));
-    g_signal_connect(clear_btn, "clicked", G_CALLBACK(on_clear_all_clicked), NULL);
-    gtk_box_pack_start(GTK_BOX(top), clear_btn, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(g_hist_box), top, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(g_hist_box), gtk_hseparator_new(), FALSE, FALSE, 2);
-
+    /* No title row of its own: the shared header already says
+     * "Notificações", and "Limpar tudo" lives up there next to the
+     * pin (see page_notifications_on_show()). */
     GPtrArray *rows = fetch_notifications();
+    gtk_widget_set_sensitive(g_clear_btn, rows->len > 0);
     if (rows->len == 0) {
         GtkWidget *empty = gtk_label_new(_("Nenhuma notifica\xc3\xa7\xc3\xa3o."));
         gtk_misc_set_alignment(GTK_MISC(empty), 0.0f, 0.5f);
         style_fg(empty);
         gtk_box_pack_start(GTK_BOX(g_hist_box), empty, FALSE, FALSE, 0);
-        gtk_widget_set_sensitive(clear_btn, FALSE);
     } else {
         for (guint i = 0; i < rows->len; i++) {
             NotifRow *n = g_ptr_array_index(rows, i);
@@ -817,6 +809,9 @@ static void schedule_poll(guint ms)
 
 GtkWidget *page_notifications_build(void)
 {
+    g_clear_btn = gtk_button_new_with_label(_("Limpar tudo"));
+    g_object_ref_sink(g_clear_btn); /* survives leaving the header */
+    g_signal_connect(g_clear_btn, "clicked", G_CALLBACK(on_clear_all_clicked), NULL);
     g_box = gtk_vbox_new(FALSE, 4);
     g_job_views = g_ptr_array_new_with_free_func(g_free);
 
@@ -858,6 +853,7 @@ GtkWidget *page_notifications_build(void)
 
 void page_notifications_on_show(void)
 {
+    xisserve_header_set_action(g_clear_btn);
     rebuild();
     int ended;
     guint jobs = sync_jobs(&ended);
@@ -866,6 +862,7 @@ void page_notifications_on_show(void)
 
 void page_notifications_on_hide(void)
 {
+    xisserve_header_set_action(NULL);
     if (g_poll_id) {
         g_source_remove(g_poll_id);
         g_poll_id = 0;

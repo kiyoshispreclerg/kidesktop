@@ -593,7 +593,6 @@ static void on_more_clicked(GtkButton *btn, gpointer data)
 static void rebuild(void)
 {
     clear_rows();
-    add_label(_("<b>XisGuard</b>"), 1.0, FALSE);
 
     char *status = ctl_request("{\"cmd\":\"GET_STATUS\"}");
     if (!status || !strstr(status, "\"ok\":true")) {

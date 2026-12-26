@@ -257,6 +257,12 @@ void xisserve_icon_job_cancel(XisserveIconJob **job);
 /* (Re)reads xisserve.conf -- for the one-shot popups (--ring), which
  * run before the launcher would have loaded it. */
 void xisserve_config_load(void);
+/* Puts `w` (or nothing, for NULL) in the shared header strip, left of
+ * the pin button -- a page's own header action, set in on_show() and
+ * cleared in on_hide(). The page keeps ownership: it must hold a
+ * reference of its own (g_object_ref_sink()) so the widget survives
+ * being taken back out of the header. */
+void xisserve_header_set_action(GtkWidget *w);
 
 /* ---- pages -------------------------------------------------------------
  *

@@ -343,8 +343,6 @@ static const char *state_label(PowerState s)
 
 static void add_battery_section(void)
 {
-    gtk_box_pack_start(GTK_BOX(g_box), section_header(_("Energia")), FALSE, FALSE, 0);
-
     gboolean ac = power_ac_online();
     gtk_box_pack_start(GTK_BOX(g_box), plain_row(ac ? _("Na tomada") : _("Na bateria")), FALSE, FALSE, 0);
 
