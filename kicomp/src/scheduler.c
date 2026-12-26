@@ -135,8 +135,14 @@ double scheduler_resize_defer_until(CompOutput *o, double now)
     for (CompWindow *w = comp.stack; w; w = w->next) {
         if (w->content_ready || !w->mapped || w->held || w->stowed)
             continue;
-        if (now - w->resize_wait_since >= RESIZE_DEFER_CAP_MS)
-            return 0;               /* waited long enough: paint */
+        /* The cap runs from the last configure step, not from when
+         * the wait began: a continuous drag keeps renewing it, so
+         * paints happen when the client paints and the ring between
+         * the held geometry and the new one is never repainted with
+         * background. Once the steps stop, the cap expires and a
+         * client that never paints cannot freeze the desktop. */
+        if (now - w->last_configure_ms >= RESIZE_DEFER_CAP_MS)
+            return 0;               /* steps stopped: paint */
         if (n_held + 2 > (int)(sizeof held / sizeof held[0]))
             return 0;
         CompRect was = renderer_window_stash_rect(w);
@@ -146,7 +152,7 @@ double scheduler_resize_defer_until(CompOutput *o, double now)
                                      was.w + 2 * margin, was.h + 2 * margin };
         held[n_held++] = (CompRect){ is.x - margin, is.y - margin,
                                      is.w + 2 * margin, is.h + 2 * margin };
-        double cap = w->resize_wait_since + RESIZE_DEFER_CAP_MS;
+        double cap = w->last_configure_ms + RESIZE_DEFER_CAP_MS;
         if (!deadline || cap < deadline)
             deadline = cap;
     }
