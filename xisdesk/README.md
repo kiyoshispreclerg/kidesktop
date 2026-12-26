@@ -149,6 +149,10 @@ sections:
 
 ```
 icon_size=48        # 16..128
+spacing=            # grid spacing both axes, 0..128 (default x 2, y 4)
+spacing_x=          # between columns; wins over spacing
+spacing_y=          # between rows; wins over spacing
+margin=6            # grid inset from the usable-area edges, 0..256
 icon_theme=         # theme name searched first; empty = kiconfd.conf's,
                     # then the hardcoded roots
 desktop_dir=        # overrides XDG_DESKTOP_DIR / ~/Desktop; ~/ expands
@@ -160,8 +164,17 @@ enabled=1           # 1 turns this output on even under outputs=primary;
                     # 0 keeps it off even under outputs=all
 desktop_dir=~/Projetos
 icon_size=64
+spacing=16
+margin=12
 font=DejaVu Serif Bold 12
 ```
+
+`spacing`/`spacing_x`/`spacing_y`/`margin` work globally and per
+output. Per axis the most specific key wins: `[output:] spacing_x` >
+`[output:] spacing` > global `spacing_x` > global `spacing` > the
+default (2 between columns, 4 between rows); `margin` is
+`[output:]` > global > 6. Values clamp to 0..128 (spacing) and
+0..256 (margin); a value with no number in it is ignored.
 
 Output ids are connector names or the stable `edid:...` identity
 (`shared/xis_outputs`, the same ids xisback/xispanel configs carry),

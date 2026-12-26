@@ -110,13 +110,17 @@
 #include <time.h>
 #include <unistd.h>
 
-#define XISDESK_VERSION "0.1.2"
+#define XISDESK_VERSION "0.1.3"
 #define MAX_ITEMS 512
 #define MAX_OUTPUT_CFGS 32
 #define DOUBLE_CLICK_MS 400
-#define GRID_MARGIN 6 /* kifiles icon view: margin 6, spacing 2, row 4, column 2 */
-#define GRID_COL_SPACING 2
-#define GRID_ROW_SPACING 4
+/* Grid defaults mirror kifiles' icon view (margin 6, column spacing
+ * 2, row spacing 4); margin=/spacing= in the config override them. */
+#define DEFAULT_GRID_MARGIN 6
+#define DEFAULT_GRID_SPACING_X 2
+#define DEFAULT_GRID_SPACING_Y 4
+#define MAX_GRID_SPACING 128
+#define MAX_GRID_MARGIN 256
 #define DOCK_RESCAN_DEBOUNCE_MS 50
 #define THEME_RELOAD_DEBOUNCE_MS 150
 #define FONT_DESC_LEN 256
@@ -146,6 +150,7 @@ typedef struct {
     int enabled;
     char desktop_dir[PATH_MAX]; /* "" = inherit the global folder */
     int icon_size;              /* 0 = inherit the global size */
+    int spacing, spacing_x, spacing_y, margin; /* -1 = unset */
     char font[FONT_DESC_LEN];   /* "" = inherit (global, then theme) */
 } OutputCfg;
 
@@ -168,6 +173,7 @@ typedef struct {
     int primary;
     char desktop_dir[PATH_MAX];
     int icon_size;
+    int spacing_x, spacing_y, margin; /* resolved grid spacing/margin */
     char font[FONT_DESC_LEN]; /* resolved label font description */
     int font_px;             /* explicit label size, 0 = icon-derived */
     int font_from_theme;     /* font came from the session theme, so a
@@ -257,6 +263,7 @@ typedef struct {
 struct App {
     /* config */
     int icon_size;
+    int spacing, spacing_x, spacing_y, margin; /* -1 = unset */
     char icon_theme[128];     /* xisdesk.conf's, "" = unset */
     char eff_icon_theme[128]; /* icon_theme, else kiconfd.conf's */
     char font[FONT_DESC_LEN]; /* xisdesk.conf's global font=, "" = unset */
@@ -362,6 +369,23 @@ static void trim(char *s)
 static int clamp_icon_size(int n)
 {
     return n < 16 ? 16 : n > 128 ? 128 : n;
+}
+
+static int clamp_grid_value(long n, int max)
+{
+    return n < 0 ? 0 : n > max ? max : (int)n;
+}
+
+/* spacing=/margin= value: clamped to 0..max, or -1 (leave unset)
+ * when the value has no number at all, so a typo does not silently
+ * become 0 the way atoi would make it. */
+static int parse_grid_value(const char *val, int max)
+{
+    char *end;
+    long n = strtol(val, &end, 10);
+    if (end == val)
+        return -1;
+    return clamp_grid_value(n, max);
 }
 
 /* ------------------------------------------------------------------ */
@@ -475,6 +499,7 @@ static OutputCfg *cfg_for_section(App *app, const char *id)
         return NULL;
     OutputCfg *c = &app->cfgs[app->n_cfgs++];
     memset(c, 0, sizeof(*c));
+    c->spacing = c->spacing_x = c->spacing_y = c->margin = -1;
     snprintf(c->id, sizeof(c->id), "%.*s", (int)sizeof(c->id) - 1, id);
     return c;
 }
@@ -482,6 +507,7 @@ static OutputCfg *cfg_for_section(App *app, const char *id)
 static void load_config(App *app)
 {
     app->icon_size = 48;
+    app->spacing = app->spacing_x = app->spacing_y = app->margin = -1;
     app->icon_theme[0] = '\0';
     app->eff_icon_theme[0] = '\0';
     app->font[0] = '\0';
@@ -538,10 +564,26 @@ static void load_config(App *app)
                                 sizeof(section->desktop_dir));
                 else if (strcmp(key, "icon_size") == 0)
                     section->icon_size = clamp_icon_size(atoi(val));
+                else if (strcmp(key, "spacing") == 0)
+                    section->spacing = parse_grid_value(val, MAX_GRID_SPACING);
+                else if (strcmp(key, "spacing_x") == 0)
+                    section->spacing_x = parse_grid_value(val, MAX_GRID_SPACING);
+                else if (strcmp(key, "spacing_y") == 0)
+                    section->spacing_y = parse_grid_value(val, MAX_GRID_SPACING);
+                else if (strcmp(key, "margin") == 0)
+                    section->margin = parse_grid_value(val, MAX_GRID_MARGIN);
                 else if (strcmp(key, "font") == 0)
                     snprintf(section->font, sizeof(section->font), "%s", val);
             } else if (strcmp(key, "icon_size") == 0)
                 app->icon_size = atoi(val);
+            else if (strcmp(key, "spacing") == 0)
+                app->spacing = parse_grid_value(val, MAX_GRID_SPACING);
+            else if (strcmp(key, "spacing_x") == 0)
+                app->spacing_x = parse_grid_value(val, MAX_GRID_SPACING);
+            else if (strcmp(key, "spacing_y") == 0)
+                app->spacing_y = parse_grid_value(val, MAX_GRID_SPACING);
+            else if (strcmp(key, "margin") == 0)
+                app->margin = parse_grid_value(val, MAX_GRID_MARGIN);
             else if (strcmp(key, "icon_theme") == 0)
                 snprintf(app->icon_theme, sizeof(app->icon_theme), "%s", val);
             else if (strcmp(key, "desktop_dir") == 0)
@@ -1204,10 +1246,10 @@ static void compute_layout(OutputState *out)
 
     out->cell_h = out->icon_size + 4 + line_h * 2;
 
-    int avail_w = out->grid_w - GRID_MARGIN * 2;
-    int avail_h = out->grid_h - GRID_MARGIN * 2;
-    out->rows = (avail_h + GRID_ROW_SPACING) / (out->cell_h + GRID_ROW_SPACING);
-    out->cols = (avail_w + GRID_COL_SPACING) / (out->cell_w + GRID_COL_SPACING);
+    int avail_w = out->grid_w - out->margin * 2;
+    int avail_h = out->grid_h - out->margin * 2;
+    out->rows = (avail_h + out->spacing_y) / (out->cell_h + out->spacing_y);
+    out->cols = (avail_w + out->spacing_x) / (out->cell_w + out->spacing_x);
     if (out->rows < 1)
         out->rows = 1;
     if (out->cols < 1)
@@ -1223,8 +1265,8 @@ static void cell_rect(const OutputState *out, int idx, int *x, int *y)
 {
     int col = idx / out->rows;
     int row = idx % out->rows;
-    *x = out->grid_x + GRID_MARGIN + col * (out->cell_w + GRID_COL_SPACING);
-    *y = out->grid_y + GRID_MARGIN + row * (out->cell_h + GRID_ROW_SPACING);
+    *x = out->grid_x + out->margin + col * (out->cell_w + out->spacing_x);
+    *y = out->grid_y + out->margin + row * (out->cell_h + out->spacing_y);
 }
 
 static void rounded_rect(cairo_t *cr, double x, double y, double w, double h, double r)
@@ -1561,6 +1603,27 @@ static int list_real_outputs(App *app, RealOutput *real, int max, int forced)
     if (!any_primary)
         real[0].primary = 1;
     return n;
+}
+
+/* Resolve one output's grid spacing/margin. Per axis, most specific
+ * wins: [output:] spacing_x > [output:] spacing > global spacing_x >
+ * global spacing > the kifiles default. margin: [output:] > global >
+ * default. -1 means the key was never set (0 is a real value). */
+static void resolve_grid_metrics(App *app, const OutputCfg *cfg, OutputState *out)
+{
+    out->spacing_x = cfg && cfg->spacing_x >= 0 ? cfg->spacing_x
+                     : cfg && cfg->spacing >= 0 ? cfg->spacing
+                     : app->spacing_x >= 0      ? app->spacing_x
+                     : app->spacing >= 0        ? app->spacing
+                                                : DEFAULT_GRID_SPACING_X;
+    out->spacing_y = cfg && cfg->spacing_y >= 0 ? cfg->spacing_y
+                     : cfg && cfg->spacing >= 0 ? cfg->spacing
+                     : app->spacing_y >= 0      ? app->spacing_y
+                     : app->spacing >= 0        ? app->spacing
+                                                : DEFAULT_GRID_SPACING_Y;
+    out->margin = cfg && cfg->margin >= 0 ? cfg->margin
+                  : app->margin >= 0      ? app->margin
+                                          : DEFAULT_GRID_MARGIN;
 }
 
 static const OutputCfg *cfg_matching(App *app, const XisOutput *xo)
@@ -2057,6 +2120,7 @@ static void rebuild_outputs(App *app, int forced)
         snprintf(out.desktop_dir, sizeof(out.desktop_dir), "%s",
                  cfg && cfg->desktop_dir[0] ? cfg->desktop_dir : app->desktop_dir);
         out.icon_size = cfg && cfg->icon_size ? cfg->icon_size : app->icon_size;
+        resolve_grid_metrics(app, cfg, &out);
         resolve_output_font(app, cfg, &out);
 
         /* Carry the previous state for this output, if any. */
@@ -2083,6 +2147,9 @@ static void rebuild_outputs(App *app, int forced)
                 prev->win_w == out.w && prev->win_h == out.h &&
                 strcmp(prev->desktop_dir, out.desktop_dir) == 0 &&
                 prev->icon_size == out.icon_size &&
+                prev->spacing_x == out.spacing_x &&
+                prev->spacing_y == out.spacing_y &&
+                prev->margin == out.margin &&
                 strcmp(prev->font, out.font) == 0 &&
                 prev->font_px == out.font_px) {
                 keep_window = 1;
@@ -3280,8 +3347,9 @@ static void usage(FILE *out)
             "\n"
             "Desktop-icon layer over xisback, one window per enabled\n"
             "output. Config: ~/.config/xisdesk.conf (icon_size,\n"
-            "icon_theme, desktop_dir, font, outputs, [output:<id>]\n"
-            "sections). Selection colors follow kitheme, the label\n"
+            "spacing, spacing_x, spacing_y, margin, icon_theme,\n"
+            "desktop_dir, font, outputs, [output:<id>] sections).\n"
+            "Selection colors follow kitheme, the label\n"
             "font the session theme, both reloaded live.\n"
             "--desktop-dir/--icon-size override the global values;\n"
             "per-output sections still win for their output.\n"
