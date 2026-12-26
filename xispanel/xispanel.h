@@ -1479,11 +1479,15 @@ void sni_wake(void);
  * shrink icons already cached. */
 void sni_set_icon_target_size(int px);
 int sni_count(void);
-/* Per-item shown/hidden state for the tray grid: items register
- * visible; tray.c lays out only visible ones. Nothing hides items
- * yet -- this is the state the future hide-icons system flips. */
+/* Per-item shown/hidden state and display order, from
+ * xispanel-tray.conf (shared/xis_tray_conf.h, edited in kiconf's
+ * Paineis tab): tray.c lays out the visible items in configured
+ * order via sni_visible_item(). Icons the config doesn't name show
+ * after the configured ones, in registration order. */
 int sni_item_visible(int idx);
 void sni_set_item_visible(int idx, int visible);
+int sni_visible_count(void);
+int sni_visible_item(int pos); /* display position -> item index, -1 if none */
 const char *sni_title(int idx); /* "" if idx out of range */
 cairo_surface_t *sni_icon(int idx); /* NULL if unknown/idx out of range */
 void sni_activate(int idx, int x, int y); /* left click */

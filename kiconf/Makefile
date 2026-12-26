@@ -38,7 +38,7 @@ LIBINTL := $(shell echo 'int main(void){return 0;}' | $(CC) -x c - -o /dev/null 
 # an explicit -lX11 here (only reachable transitively through
 # gdk-x11-2.0.so, not from any symbol on this command line directly) the
 # linker refuses -lXrandr with "DSO missing from command line".
-LIBS := $(shell pkg-config --cflags --libs gtk+-2.0 x11 xrandr gmodule-2.0) -lm -lcrypt $(LIBINTL)
+LIBS := $(shell pkg-config --cflags --libs gtk+-2.0 x11 xrandr gmodule-2.0 gio-2.0) -lm -lcrypt $(LIBINTL)
 
 # shared/xis_outputs.c: stable EDID-based output identity, also used by
 # xisback/xispanel/kiconfd -- compiled directly in, same as every other
@@ -50,7 +50,7 @@ SRCS := kiconf.c plugins.c widgetmods.c common.c sysinfo.c track.c tabs/appearan
         tabs/programs.c tabs/associations.c tabs/menu.c tabs/fileactions.c tabs/launcher.c tabs/autostart.c tabs/energy.c tabs/events.c \
         tabs/history.c tabs/accessibility.c tabs/sounds.c tabs/users.c tabs/services.c tabs/login.c tabs/lock.c tabs/disks.c \
         ../shared/xis_outputs.c ../shared/xis_direction.c ../shared/xis_sound.c ../shared/xis_holidays.c ../shared/xis_winstate.c ../shared/xis_safefile.c ../shared/xis_launchfx_conf.c ../shared/xis_rootexec.c \
-        ../shared/xis_keyspec.c ../shared/xis_keycapture.c ../shared/xis_namespace.c ../shared/xis_namespace_conf.c \
+        ../shared/xis_keyspec.c ../shared/xis_keycapture.c ../shared/xis_namespace.c ../shared/xis_namespace_conf.c ../shared/xis_tray_conf.c \
         ../kitheme/core/kt_color.c ../kitheme/core/kt_config.c ../kitheme/core/kt_draw.c ../kitheme/core/kt_sample.c
 
 # po/LINGUAS: one language code per line ("pt_BR", "es", ...), '#' comments.

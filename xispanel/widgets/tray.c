@@ -28,8 +28,8 @@
  * row (visible count not a multiple of rows) is centered across the
  * panel's thickness instead of hugging the top edge -- one icon with
  * rows=2 sits mid-panel, not in the corner. Only visible items are
- * laid out (sni_item_visible()); everything is visible until the
- * hide-icons system exists.
+ * laid out, in the order xispanel-tray.conf gives them (edited in
+ * kiconf's Paineis tab; sni.c owns that state).
  */
 #include "../xispanel.h"
 
@@ -119,24 +119,16 @@ static void tray_layout(PanelWidget *w, int *out_icon_px, int *out_slot, int *ou
     *out_rows = rows;
 }
 
-/* Visible items only: count, and visible position -> sni index. */
+/* Visible items in configured display order (xispanel-tray.conf,
+ * via sni.c): position in the grid -> item index. */
 static int tray_visible_count(void)
 {
-    int n = 0;
-    for (int i = 0; i < sni_count(); i++) {
-        n += sni_item_visible(i);
-    }
-    return n;
+    return sni_visible_count();
 }
 
 static int tray_visible_item(int pos)
 {
-    for (int i = 0; i < sni_count(); i++) {
-        if (sni_item_visible(i) && pos-- == 0) {
-            return i;
-        }
-    }
-    return -1;
+    return sni_visible_item(pos);
 }
 
 /* Cross-axis offset of column `col`: the last column, when it holds

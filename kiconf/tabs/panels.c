@@ -4,6 +4,9 @@
 #include "../tabs.h"
 #include "../widgetmods.h"
 #include "../../shared/xis_outputs.h"
+#include "../../shared/xis_tray_conf.h"
+
+#include <gio/gio.h>
 
 #include <ctype.h>
 #include <dirent.h>
@@ -52,6 +55,10 @@ static GtkWidget *g_theme_bg_box, *g_theme_fg_box;
 static GtkWidget *g_theme_bg_field, *g_theme_fg_field;
 static GtkWidget *g_theme_spacing_spin;
 static char g_selected_panel[NAME_LEN] = "";
+/* Tray editor (defined with build_tray_frame() below); declared here
+ * because panels_state()/save_panels_cb() already read it. */
+enum { COL_TRAY_VISIBLE = 0, COL_TRAY_ICON, COL_TRAY_LABEL, COL_TRAY_KEY, COL_TRAY_PRESENT, N_TRAY_COLS };
+static GtkListStore *g_tray_store;
 
 /* Defined with the rest of the widget-options schema/dialog machinery
  * below (see "Adicionar/editar widget dialog"), forward-declared here
@@ -63,6 +70,7 @@ static void open_panel_dialog(GtkTreeIter *iter);
 /* Same story, for the bg/fg/spacing THEME controls, defined near
  * build_widget_field() below but needed by save_panels_cb() above that. */
 static void theme_opts_from_fields(char *out, size_t outsz);
+static int save_tray_conf(void);
 
 enum { COL_PANEL_NAME = 0, COL_PANEL_OUTPUT, COL_PANEL_OPTIONS, N_PANEL_COLS };
 enum { COL_WIDGET_TYPE = 0, COL_WIDGET_OPTIONS, N_WIDGET_COLS };
@@ -345,6 +353,19 @@ static char *panels_state(gpointer data)
         return NULL;
     }
     write_xispanel_conf(f);
+    if (g_tray_store) {
+        GtkTreeIter it;
+        gboolean valid = gtk_tree_model_get_iter_first(GTK_TREE_MODEL(g_tray_store), &it);
+        while (valid) {
+            gboolean visible;
+            gchar *key;
+            gtk_tree_model_get(GTK_TREE_MODEL(g_tray_store), &it,
+                               COL_TRAY_VISIBLE, &visible, COL_TRAY_KEY, &key, -1);
+            fprintf(f, "TRAY\t%d\t%s\n", visible, key ? key : "");
+            g_free(key);
+            valid = gtk_tree_model_iter_next(GTK_TREE_MODEL(g_tray_store), &it);
+        }
+    }
     fclose(f);
     return buf;
 }
@@ -352,7 +373,7 @@ static char *panels_state(gpointer data)
 static void save_panels_cb(GtkWidget *widget, gpointer data)
 {
     (void)data;
-    if (save_xispanel_conf() == 0) {
+    if (save_xispanel_conf() == 0 && save_tray_conf() == 0) {
         kiconf_track_applied(widget);
     }
     xispanel_reload();
@@ -1813,6 +1834,287 @@ static void on_panel_selection_changed(GtkTreeSelection *sel, gpointer data)
     }
 }
 
+/* ---- Tray (xispanel-tray.conf) --------------------------------------
+ * One tray for the whole desktop, however many tray widgets show it,
+ * so this editor is global to the tab, not per panel. Rows are the
+ * configured entries in display order (drag to reorder, checkbox to
+ * show/hide), merged with whatever is registered on the bus right
+ * now: a configured icon whose app isn't running stays as a greyed
+ * row so its place survives, and a running icon with no entry yet
+ * appears at the end, visible. Saved with the tab's Salvar button
+ * into xispanel-tray.conf (shared/xis_tray_conf.h); the running
+ * xispanel re-reads that file on mtime, no reload needed for this
+ * part. */
+typedef struct {
+    char key[XIS_TRAY_KEY_MAX];
+    char label[128];
+    char icon_name[128];
+} TrayPresent;
+
+/* One string property of one item, "" when absent/unreachable. Short
+ * timeout: this runs on the UI thread at tab build / refresh click,
+ * and a wedged app must not hang the settings window. */
+static void tray_item_prop(GDBusConnection *bus, const char *dest, const char *path,
+                           const char *prop, char *out, size_t outsz)
+{
+    out[0] = '\0';
+    GError *err = NULL;
+    GVariant *reply = g_dbus_connection_call_sync(
+        bus, dest, path, "org.freedesktop.DBus.Properties", "Get",
+        g_variant_new("(ss)", "org.kde.StatusNotifierItem", prop),
+        G_VARIANT_TYPE("(v)"), G_DBUS_CALL_FLAGS_NONE, 250, NULL, &err);
+    if (!reply) {
+        g_clear_error(&err);
+        return;
+    }
+    GVariant *value = NULL;
+    g_variant_get(reply, "(v)", &value);
+    if (value && g_variant_is_of_type(value, G_VARIANT_TYPE_STRING)) {
+        snprintf(out, outsz, "%s", g_variant_get_string(value, NULL));
+    }
+    if (value) {
+        g_variant_unref(value);
+    }
+    g_variant_unref(reply);
+}
+
+/* Icons registered with the watcher right now. Either watcher name
+ * may be the live one (xispanel itself hosts both when nothing else
+ * does); the first that answers wins. */
+static int tray_query_present(TrayPresent *out, int max)
+{
+    GError *err = NULL;
+    GDBusConnection *bus = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, &err);
+    if (!bus) {
+        g_clear_error(&err);
+        return 0;
+    }
+    static const char *const watchers[] = {
+        "org.kde.StatusNotifierWatcher",
+        "org.freedesktop.StatusNotifierWatcher",
+    };
+    int n = 0;
+    for (size_t wi = 0; wi < sizeof(watchers) / sizeof(watchers[0]) && n == 0; wi++) {
+        GVariant *reply = g_dbus_connection_call_sync(
+            bus, watchers[wi], "/StatusNotifierWatcher", "org.freedesktop.DBus.Properties", "Get",
+            g_variant_new("(ss)", watchers[wi], "RegisteredStatusNotifierItems"),
+            G_VARIANT_TYPE("(v)"), G_DBUS_CALL_FLAGS_NONE, 500, NULL, &err);
+        if (!reply) {
+            g_clear_error(&err);
+            continue;
+        }
+        GVariant *value = NULL;
+        g_variant_get(reply, "(v)", &value);
+        if (value && g_variant_is_of_type(value, G_VARIANT_TYPE_STRING_ARRAY)) {
+            GVariantIter iter;
+            g_variant_iter_init(&iter, value);
+            const char *registered;
+            while (n < max && g_variant_iter_next(&iter, "&s", &registered)) {
+                /* "busname/path", or a bare busname for the default path. */
+                char dest[128], path[128];
+                const char *slash = strchr(registered, '/');
+                if (slash && slash != registered) {
+                    size_t blen = (size_t)(slash - registered);
+                    if (blen >= sizeof(dest)) {
+                        blen = sizeof(dest) - 1;
+                    }
+                    memcpy(dest, registered, blen);
+                    dest[blen] = '\0';
+                    snprintf(path, sizeof(path), "%s", slash);
+                } else {
+                    snprintf(dest, sizeof(dest), "%s", registered);
+                    snprintf(path, sizeof(path), "/StatusNotifierItem");
+                }
+                TrayPresent *tp = &out[n];
+                char id[XIS_TRAY_KEY_MAX], title[128];
+                tray_item_prop(bus, dest, path, "Id", id, sizeof(id));
+                tray_item_prop(bus, dest, path, "Title", title, sizeof(title));
+                tray_item_prop(bus, dest, path, "IconName", tp->icon_name, sizeof(tp->icon_name));
+                /* Same key rule as xispanel's sni.c: Id, else Title. */
+                snprintf(tp->key, sizeof(tp->key), "%s", id[0] ? id : title);
+                snprintf(tp->label, sizeof(tp->label), "%s", title[0] ? title : tp->key);
+                if (tp->key[0]) {
+                    n++;
+                }
+            }
+        }
+        if (value) {
+            g_variant_unref(value);
+        }
+        g_variant_unref(reply);
+    }
+    g_object_unref(bus);
+    return n;
+}
+
+/* Rebuilds the rows: `base` entries (the file's, or the current rows
+ * on refresh so unsaved edits survive) in order, greyed when their
+ * app isn't running, then running icons base doesn't know, visible. */
+static void tray_store_fill(const XisTrayEntry *base, int n_base)
+{
+    TrayPresent present[24];
+    int n_present = tray_query_present(present, 24);
+    GtkIconTheme *theme = gtk_icon_theme_get_default();
+
+    gtk_list_store_clear(g_tray_store);
+    for (int i = 0; i < n_base; i++) {
+        int at = -1;
+        for (int j = 0; j < n_present; j++) {
+            if (!strcmp(present[j].key, base[i].key)) {
+                at = j;
+                break;
+            }
+        }
+        GdkPixbuf *icon = NULL;
+        if (at >= 0 && present[at].icon_name[0]) {
+            icon = gtk_icon_theme_load_icon(theme, present[at].icon_name, 16, 0, NULL);
+        }
+        GtkTreeIter it;
+        gtk_list_store_append(g_tray_store, &it);
+        gtk_list_store_set(g_tray_store, &it,
+                           COL_TRAY_VISIBLE, base[i].visible,
+                           COL_TRAY_ICON, icon,
+                           COL_TRAY_LABEL, at >= 0 ? present[at].label : base[i].key,
+                           COL_TRAY_KEY, base[i].key,
+                           COL_TRAY_PRESENT, at >= 0, -1);
+        if (icon) {
+            g_object_unref(icon);
+        }
+    }
+    for (int j = 0; j < n_present; j++) {
+        if (xis_tray_conf_find(base, n_base, present[j].key) >= 0) {
+            continue;
+        }
+        GdkPixbuf *icon = NULL;
+        if (present[j].icon_name[0]) {
+            icon = gtk_icon_theme_load_icon(theme, present[j].icon_name, 16, 0, NULL);
+        }
+        GtkTreeIter it;
+        gtk_list_store_append(g_tray_store, &it);
+        gtk_list_store_set(g_tray_store, &it,
+                           COL_TRAY_VISIBLE, TRUE,
+                           COL_TRAY_ICON, icon,
+                           COL_TRAY_LABEL, present[j].label,
+                           COL_TRAY_KEY, present[j].key,
+                           COL_TRAY_PRESENT, TRUE, -1);
+        if (icon) {
+            g_object_unref(icon);
+        }
+    }
+}
+
+static int tray_store_entries(XisTrayEntry *out, int max)
+{
+    int n = 0;
+    GtkTreeIter it;
+    gboolean valid = gtk_tree_model_get_iter_first(GTK_TREE_MODEL(g_tray_store), &it);
+    while (valid && n < max) {
+        gboolean visible;
+        gchar *key;
+        gtk_tree_model_get(GTK_TREE_MODEL(g_tray_store), &it,
+                           COL_TRAY_VISIBLE, &visible, COL_TRAY_KEY, &key, -1);
+        snprintf(out[n].key, sizeof(out[n].key), "%s", key ? key : "");
+        out[n].visible = visible;
+        if (out[n].key[0]) {
+            n++;
+        }
+        g_free(key);
+        valid = gtk_tree_model_iter_next(GTK_TREE_MODEL(g_tray_store), &it);
+    }
+    return n;
+}
+
+static int save_tray_conf(void)
+{
+    if (!g_tray_store) {
+        return 0;
+    }
+    XisTrayEntry entries[XIS_TRAY_ENTRIES_MAX];
+    int n = tray_store_entries(entries, XIS_TRAY_ENTRIES_MAX);
+    return xis_tray_conf_save(entries, n);
+}
+
+static void tray_visible_toggled(GtkCellRendererToggle *renderer, gchar *path_str, gpointer data)
+{
+    (void)renderer;
+    (void)data;
+    GtkTreeIter it;
+    if (gtk_tree_model_get_iter_from_string(GTK_TREE_MODEL(g_tray_store), &it, path_str)) {
+        gboolean visible;
+        gtk_tree_model_get(GTK_TREE_MODEL(g_tray_store), &it, COL_TRAY_VISIBLE, &visible, -1);
+        gtk_list_store_set(g_tray_store, &it, COL_TRAY_VISIBLE, !visible, -1);
+    }
+}
+
+/* Absent apps' rows greyed: their place is kept, but nothing is
+ * running to show. */
+static void tray_label_cell_data(GtkTreeViewColumn *col, GtkCellRenderer *renderer,
+                                 GtkTreeModel *model, GtkTreeIter *it, gpointer data)
+{
+    (void)col;
+    (void)data;
+    gchar *label;
+    gboolean present;
+    gtk_tree_model_get(model, it, COL_TRAY_LABEL, &label, COL_TRAY_PRESENT, &present, -1);
+    g_object_set(renderer, "text", label ? label : "",
+                 "foreground", present ? NULL : "gray",
+                 "foreground-set", !present, NULL);
+    g_free(label);
+}
+
+static void tray_refresh_cb(GtkWidget *widget, gpointer data)
+{
+    (void)widget;
+    (void)data;
+    XisTrayEntry current[XIS_TRAY_ENTRIES_MAX];
+    int n = tray_store_entries(current, XIS_TRAY_ENTRIES_MAX);
+    tray_store_fill(current, n);
+}
+
+static GtkWidget *build_tray_frame(void)
+{
+    g_tray_store = gtk_list_store_new(N_TRAY_COLS, G_TYPE_BOOLEAN, GDK_TYPE_PIXBUF,
+                                      G_TYPE_STRING, G_TYPE_STRING, G_TYPE_BOOLEAN);
+    XisTrayEntry entries[XIS_TRAY_ENTRIES_MAX];
+    int n = xis_tray_conf_load(entries, XIS_TRAY_ENTRIES_MAX);
+    tray_store_fill(entries, n);
+
+    GtkWidget *view = gtk_tree_view_new_with_model(GTK_TREE_MODEL(g_tray_store));
+    gtk_tree_view_set_headers_visible(GTK_TREE_VIEW(view), FALSE);
+    gtk_tree_view_set_reorderable(GTK_TREE_VIEW(view), TRUE);
+
+    GtkCellRenderer *toggle = gtk_cell_renderer_toggle_new();
+    g_signal_connect(toggle, "toggled", G_CALLBACK(tray_visible_toggled), NULL);
+    gtk_tree_view_append_column(GTK_TREE_VIEW(view),
+                                gtk_tree_view_column_new_with_attributes(_("Visivel"), toggle,
+                                                                         "active", COL_TRAY_VISIBLE, NULL));
+    GtkCellRenderer *pix = gtk_cell_renderer_pixbuf_new();
+    gtk_tree_view_append_column(GTK_TREE_VIEW(view),
+                                gtk_tree_view_column_new_with_attributes("", pix,
+                                                                         "pixbuf", COL_TRAY_ICON, NULL));
+    GtkCellRenderer *text = gtk_cell_renderer_text_new();
+    GtkTreeViewColumn *label_col = gtk_tree_view_column_new_with_attributes(_("Icone"), text, NULL);
+    gtk_tree_view_column_set_cell_data_func(label_col, text, tray_label_cell_data, NULL, NULL);
+    gtk_tree_view_append_column(GTK_TREE_VIEW(view), label_col);
+    gtk_widget_set_tooltip_text(view, _("Arraste pra reordenar; desmarque pra ocultar. "
+                                        "Icones cinzentos sao de programas fechados: "
+                                        "o lugar deles fica guardado."));
+
+    GtkWidget *scroll = gtk_scrolled_window_new(NULL, NULL);
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll), GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
+    gtk_container_add(GTK_CONTAINER(scroll), view);
+
+    GtkWidget *refresh = gtk_button_new_with_label(_("Atualizar icones"));
+    g_signal_connect(refresh, "clicked", G_CALLBACK(tray_refresh_cb), NULL);
+    GtkWidget *btnbox = gtk_hbox_new(FALSE, 0);
+    gtk_box_pack_end(GTK_BOX(btnbox), refresh, FALSE, FALSE, 0);
+
+    GtkWidget *box = gtk_vbox_new(FALSE, 4);
+    gtk_box_pack_start(GTK_BOX(box), scroll, TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(box), btnbox, FALSE, FALSE, 0);
+    return frame_with(_("Bandeja do sistema (ordem e visibilidade)"), box);
+}
+
 GtkWidget *build_panels_tab(void)
 {
     /* g_shelf/g_themes/g_selected_panel are plain C statics, not GTK
@@ -1973,7 +2275,9 @@ GtkWidget *build_panels_tab(void)
         }
     }
 
-    GtkWidget *theme_cols = gtk_hbox_new(TRUE, 12);
+    /* One column: the theme frame now shares the bottom row with the
+     * tray editor, and two field columns in half the width overlap. */
+    GtkWidget *theme_cols = gtk_vbox_new(FALSE, 0);
     gtk_box_pack_start(GTK_BOX(theme_cols), theme_table, TRUE, TRUE, 0);
     gtk_box_pack_start(GTK_BOX(theme_cols), other_right, TRUE, TRUE, 0);
     GtkWidget *theme_box = gtk_vbox_new(FALSE, 2);
@@ -1989,7 +2293,13 @@ GtkWidget *build_panels_tab(void)
     gtk_box_pack_start(GTK_BOX(columns_row), panels_frame, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(columns_row), widgets_frame, TRUE, TRUE, 0);
     gtk_box_pack_start(GTK_BOX(outer), columns_row, TRUE, TRUE, 0);
-    gtk_box_pack_start(GTK_BOX(outer), theme_frame, FALSE, FALSE, 0);
+    /* Tema on the left half, the tray editor on the right: the tray
+     * is global (one per desktop), so it sits beside the per-panel
+     * theme rather than inside either panel list above. */
+    GtkWidget *bottom_row = gtk_hbox_new(TRUE, 8);
+    gtk_box_pack_start(GTK_BOX(bottom_row), theme_frame, TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(bottom_row), build_tray_frame(), TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(outer), bottom_row, FALSE, FALSE, 0);
 
     GtkWidget *save_btn = gtk_button_new_with_label(_("Salvar e recarregar xispanel"));
     g_signal_connect(save_btn, "clicked", G_CALLBACK(save_panels_cb), NULL);

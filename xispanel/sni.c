@@ -45,12 +45,14 @@
  * whether anything changed was a real, measured CPU cost.
  */
 #include "xispanel.h"
+#include "../shared/xis_tray_conf.h"
 
 #include <dbus/dbus.h>
 
 #include <dlfcn.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #define SNI_POLL_MS 150
@@ -107,6 +109,12 @@ typedef struct {
     char busname[128];
     char path[128];
     char title[128];
+    char id[128]; /* StatusNotifierItem Id: the stable key the tray
+                   * config orders/hides by (Title when empty) */
+    int id_fetched;
+    int seq;      /* registration order, for icons the config doesn't know */
+    int rank;     /* display order from xispanel-tray.conf; unknown
+                   * icons rank after every configured one, by seq */
     cairo_surface_t *icon;
     /* When the next IconPixmap fetch is due -- normally now+SNI_ICON_
      * REFRESH_MS (the slow safety net), but sni_mark_pending_signal() can
@@ -118,9 +126,9 @@ typedef struct {
     uint64_t next_icon_poll_ms;
     uint64_t last_icon_fetch_ms; /* 0 = never fetched yet */
     int title_dirty;             /* fetch Title/IconName on the next dispatch */
-    /* Shown in the tray grid. Everything registers visible; the
-     * hide-icons system this prepares for flips it per item, and
-     * tray.c lays out only the visible ones. */
+    /* Shown in the tray grid, from xispanel-tray.conf (see
+     * sni_apply_tray_conf()); tray.c lays out only the visible ones,
+     * in rank order. */
     int visible;
     /* Wedged-item backoff, see SNI_QUARANTINE_BASE_MS. 0/0 = healthy. */
     uint64_t quarantine_until_ms;
@@ -129,6 +137,59 @@ typedef struct {
 
 static SniItem g_items[SNI_MAX_ITEMS];
 static int g_n_items = 0;
+static int g_next_seq = 0;
+
+/* xispanel-tray.conf, re-read when its mtime moves (checked at most
+ * once a second from sni_poll()): kiconf saving a new order applies
+ * to the running panel without a reload. */
+static XisTrayEntry g_tray_conf[XIS_TRAY_ENTRIES_MAX];
+static int g_n_tray_conf = 0;
+static time_t g_tray_conf_mtime = -1;
+static uint64_t g_next_tray_conf_check_ms = 0;
+
+static const char *sni_item_key(const SniItem *it)
+{
+    return it->id[0] ? it->id : it->title;
+}
+
+/* Rank/visibility of every item from the loaded config. An item the
+ * config doesn't name is new: visible, after every configured one,
+ * in registration order. Until Id/Title arrive the key is empty and
+ * matches nothing, so a just-registered icon shows at the end for
+ * the moment before its first fetch lands. */
+static void sni_apply_tray_conf(void)
+{
+    for (int i = 0; i < g_n_items; i++) {
+        SniItem *it = &g_items[i];
+        const char *key = sni_item_key(it);
+        int at = key[0] ? xis_tray_conf_find(g_tray_conf, g_n_tray_conf, key) : -1;
+        if (at >= 0) {
+            it->visible = g_tray_conf[at].visible;
+            it->rank = at;
+        } else {
+            it->visible = 1;
+            it->rank = XIS_TRAY_ENTRIES_MAX + it->seq;
+        }
+    }
+}
+
+static void sni_maybe_reload_tray_conf(uint64_t now)
+{
+    if (now < g_next_tray_conf_check_ms) {
+        return;
+    }
+    g_next_tray_conf_check_ms = now + 1000;
+    char path[4096];
+    xis_tray_conf_path(path, sizeof(path));
+    struct stat st;
+    time_t mtime = stat(path, &st) == 0 ? st.st_mtime : 0;
+    if (mtime == g_tray_conf_mtime) {
+        return;
+    }
+    g_tray_conf_mtime = mtime;
+    g_n_tray_conf = xis_tray_conf_load(g_tray_conf, XIS_TRAY_ENTRIES_MAX);
+    sni_apply_tray_conf();
+}
 static uint64_t g_next_poll_ms = 0;
 static uint64_t g_next_liveness_ms = 0;
 static int g_initial_sync_done = 0;
@@ -813,6 +874,8 @@ static void sni_register_item(const char *arg)
     snprintf(it->path, sizeof(it->path), "%s", path);
     it->title_dirty = 1;
     it->visible = 1;
+    it->seq = g_next_seq++;
+    it->rank = XIS_TRAY_ENTRIES_MAX + it->seq;
     it->next_icon_poll_ms = 0;
     fprintf(stderr, "xispanel: sni: tray item registered: %s%s\n", busname, path);
 }
@@ -1191,6 +1254,7 @@ static unsigned long sni_display_sig(void)
             h = (h ^ (unsigned char)*s) * 1099511628211UL;
         }
         h = (h ^ 0xff) * 1099511628211UL; /* title terminator, so "ab"+"c" != "a"+"bc" */
+        h = (h ^ (unsigned)(g_items[i].visible * 131 + g_items[i].rank)) * 1099511628211UL;
         uintptr_t ip = (uintptr_t)g_items[i].icon;
         for (unsigned k = 0; k < sizeof(ip); k++) {
             h = (h ^ (unsigned char)(ip >> (k * 8))) * 1099511628211UL;
@@ -1255,6 +1319,7 @@ int sni_poll(uint64_t now)
         return 0;
     }
     g_next_poll_ms = now + SNI_POLL_MS;
+    sni_maybe_reload_tray_conf(now);
 
     if (!sni_ensure_connected()) {
         g_n_items = 0;
@@ -1312,6 +1377,14 @@ int sni_poll(uint64_t now)
         }
 
         if (it->title_dirty) {
+            if (!it->id_fetched) {
+                it->id_fetched = 1;
+                DBusMessage *ireply = sni_get_item_prop(it, "Id", now);
+                if (ireply) {
+                    extract_get_string(ireply, it->id, sizeof(it->id));
+                    p_dbus_message_unref(ireply);
+                }
+            }
             char title[128] = "";
             /* NULL here just as often means "this item doesn't implement
              * Title at all" (optional in the spec, and most items skip it
@@ -1349,6 +1422,7 @@ int sni_poll(uint64_t now)
                 changed = 1;
             }
             it->title_dirty = 0;
+            sni_apply_tray_conf(); /* key may have just become known */
         }
 
         if (now >= it->next_icon_poll_ms) {
@@ -1446,6 +1520,41 @@ void sni_set_item_visible(int idx, int visible)
     if (idx >= 0 && idx < g_n_items) {
         g_items[idx].visible = visible != 0;
     }
+}
+
+int sni_visible_count(void)
+{
+    int n = 0;
+    for (int i = 0; i < g_n_items; i++) {
+        n += g_items[i].visible != 0;
+    }
+    return n;
+}
+
+/* The visible item at display position `pos`, in configured order
+ * (rank, then registration order), or -1. Selection over at most
+ * SNI_MAX_ITEMS items, called per icon per paint: trivial. */
+int sni_visible_item(int pos)
+{
+    int best = -1;
+    for (int i = 0; i < g_n_items; i++) {
+        if (!g_items[i].visible) {
+            continue;
+        }
+        int before = 0;
+        for (int j = 0; j < g_n_items; j++) {
+            if (j != i && g_items[j].visible &&
+                (g_items[j].rank < g_items[i].rank ||
+                 (g_items[j].rank == g_items[i].rank && g_items[j].seq < g_items[i].seq))) {
+                before++;
+            }
+        }
+        if (before == pos) {
+            best = i;
+            break;
+        }
+    }
+    return best;
 }
 
 const char *sni_title(int idx)
