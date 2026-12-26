@@ -54,7 +54,7 @@ static int container_init(PanelWidget *w)
         /* w->thickness isn't resolved yet this early -- see folder_init(). */
         int thickness = w->thickness > 0 ? w->thickness : w->panel->thickness_cfg;
         int icon_px = thickness > 6 ? thickness - 6 : 16;
-        cp->icon = load_icon_argb(icon_path, icon_fetch_size_for(icon_px));
+        cp->icon = xis_icon_load_argb(icon_path, icon_fetch_size_for(icon_px));
         if (!cp->icon) {
             fprintf(stderr, "xispanel: container: could not load icon '%s', drawing the arrow instead\n", icon_path);
         }
@@ -145,13 +145,13 @@ static void container_paint(PanelWidget *w, cairo_t *cr)
 
     if (cp->icon) {
         int icon_px = w->thickness > 6 ? w->thickness - 6 : 16;
-        draw_icon_scaled(cr, cp->icon, ox + (owidth - icon_px) / 2.0, oy + (oheight - icon_px) / 2.0, icon_px);
+        xis_icon_draw_scaled(cr, cp->icon, ox + (owidth - icon_px) / 2.0, oy + (oheight - icon_px) / 2.0, icon_px);
         return;
     }
     cairo_surface_t *themed = panel_theme_icon(p, open ? "container-open" : "container", w->thickness);
     if (themed) {
         int icon_px = w->thickness > 6 ? w->thickness - 6 : 16;
-        draw_icon_scaled(cr, themed, ox + (owidth - icon_px) / 2.0, oy + (oheight - icon_px) / 2.0, icon_px);
+        xis_icon_draw_scaled(cr, themed, ox + (owidth - icon_px) / 2.0, oy + (oheight - icon_px) / 2.0, icon_px);
         return;
     }
     /* The chevron is drawn in the widget's *content* frame, which

@@ -277,7 +277,7 @@ static void notif_paint(PanelWidget *w, cairo_t *cr)
         themed = panel_theme_icon(p, "bell", icon_px);
     }
     if (themed) {
-        draw_icon_scaled(cr, themed, ox, icon_y, icon_px);
+        xis_icon_draw_scaled(cr, themed, ox, icon_y, icon_px);
     } else {
         draw_bell(cr, ox, icon_y, icon_px, p->fg_r, p->fg_g, p->fg_b);
     }

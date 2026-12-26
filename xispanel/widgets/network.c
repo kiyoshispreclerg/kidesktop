@@ -141,7 +141,7 @@ static void network_paint(PanelWidget *w, cairo_t *cr)
     int icon_px = w->thickness > 6 ? w->thickness - 6 : 16;
     cairo_surface_t *themed = panel_theme_icon(p, icon_name, icon_px);
     if (themed) {
-        draw_icon_scaled(cr, themed, ox + (w->thickness - icon_px) / 2, oy + (w->thickness - icon_px) / 2, icon_px);
+        xis_icon_draw_scaled(cr, themed, ox + (w->thickness - icon_px) / 2, oy + (w->thickness - icon_px) / 2, icon_px);
         return;
     }
 

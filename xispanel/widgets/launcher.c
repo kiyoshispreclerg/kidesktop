@@ -129,7 +129,7 @@ static int launcher_init(PanelWidget *w)
          * in folder_init(). */
         int thickness = w->thickness > 0 ? w->thickness : w->panel->thickness_cfg;
         int icon_px = thickness > 6 ? thickness - 6 : 16;
-        lp->icon = load_icon_argb(icon_path, icon_fetch_size_for(icon_px));
+        lp->icon = xis_icon_load_argb(icon_path, icon_fetch_size_for(icon_px));
         if (!lp->icon) {
             fprintf(stderr, "xispanel: launcher: could not load icon '%s', falling back to a placeholder\n",
                     icon_path);
@@ -172,7 +172,7 @@ static int launcher_on_tick(PanelWidget *w, uint64_t now)
             }
             snprintf(lp->dyn_icon_spec, sizeof(lp->dyn_icon_spec), "%s", spec);
             if (spec[0]) {
-                lp->dyn_icon = resolve_icon_theme_name(spec, icon_fetch_size_for(launcher_icon_px(w)));
+                lp->dyn_icon = xis_icon_resolve_theme(spec, icon_fetch_size_for(launcher_icon_px(w)), g_icon_theme);
             }
             changed = 1;
         }
@@ -233,7 +233,7 @@ static void launcher_paint(PanelWidget *w, cairo_t *cr)
     cairo_surface_t *icon = lp->dyn_icon ? lp->dyn_icon : lp->icon;
     if (launcher_shows_icon(w)) {
         if (icon) {
-            draw_icon_scaled(cr, icon, icon_x, icon_y, icon_px);
+            xis_icon_draw_scaled(cr, icon, icon_x, icon_y, icon_px);
         } else {
             draw_fallback_icon(cr, icon_x, icon_y, icon_px, lp->name, p->fg_r, p->fg_g, p->fg_b,
                                panel_text_size(p));

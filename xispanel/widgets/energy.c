@@ -400,7 +400,7 @@ static void energy_paint(PanelWidget *w, cairo_t *cr)
     if (!ep->have_battery) {
         cairo_surface_t *themed = panel_theme_icon(p, "brightness", icon_px);
         if (themed) {
-            draw_icon_scaled(cr, themed, ox + (w->thickness - icon_px) / 2, oy + (w->thickness - icon_px) / 2,
+            xis_icon_draw_scaled(cr, themed, ox + (w->thickness - icon_px) / 2, oy + (w->thickness - icon_px) / 2,
                               icon_px);
             return;
         }
@@ -423,7 +423,7 @@ static void energy_paint(PanelWidget *w, cairo_t *cr)
     snprintf(icon_name, sizeof(icon_name), "battery-%s%s", level, charging ? "-charging" : "");
     cairo_surface_t *themed = panel_theme_icon(p, icon_name, icon_px);
     if (themed) {
-        draw_icon_scaled(cr, themed, ox + (w->thickness - icon_px) / 2, oy + (w->thickness - icon_px) / 2, icon_px);
+        xis_icon_draw_scaled(cr, themed, ox + (w->thickness - icon_px) / 2, oy + (w->thickness - icon_px) / 2, icon_px);
         return;
     }
     draw_battery(cr, cx, cy, w->thickness * 0.8, ep->pct, charging, p->fg_r, p->fg_g, p->fg_b);

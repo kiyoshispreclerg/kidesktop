@@ -383,7 +383,7 @@ static void draw_frame(cairo_t *cr, PanelMenu *m, MenuFrame *f)
             int icon_size = menu_icon_size(m);
             if (it->icon) {
                 double icon_y = y + (m->item_h - icon_size) / 2.0;
-                draw_icon_scaled(cr, it->icon, rtl ? f->width - 10 - icon_size : 10, icon_y, icon_size);
+                xis_icon_draw_scaled(cr, it->icon, rtl ? f->width - 10 - icon_size : 10, icon_y, icon_size);
             } else if (it->checked) {
                 /* Two-stroke check mark centered in the icon column. */
                 double cx = (rtl ? f->width - 10 - icon_size : 10) + icon_size / 2.0;

@@ -60,7 +60,6 @@
 
 #include "xispanel.h"
 
-#include "../shared/xis_icon_cache.h"
 #include "../shared/xis_outputs.h"
 #include "../shared/xis_spawn.h"
 #include "../shared/xis_direction.h"
@@ -82,7 +81,6 @@
 #include FT_FREETYPE_H
 
 #include <ctype.h>
-#include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -102,7 +100,7 @@
 #include <unistd.h>
 #include "../shared/xis_safefile.h"
 
-#define XISPANEL_VERSION "0.8.24"
+#define XISPANEL_VERSION "0.8.25"
 #define MAX_PANELS 8
 #define LINE_MAX_LEN 2048
 /* 128KB, not 4KB: GET_NOTIFICATIONS can hand back up to NOTIFD_MAX (50)
@@ -124,7 +122,7 @@ Window g_root;
 int g_screen;
 cairo_font_face_t *g_font_face;
 char g_font_family[128]; /* filled once at startup, see config_scan_globals() */
-char g_icon_theme[128];  /* same -- THEME's icon_theme=, read by ewmh.c's resolve_icon_theme_name() */
+char g_icon_theme[128];  /* same -- THEME's icon_theme=, passed to shared/xis_icon.c's xis_icon_resolve_theme() */
 /* THEME's force_shape_corners=1 -- see config_scan_globals() and
  * panel_wants_alpha_clip()'s doc comment in xispanel.h. */
 static int g_force_shape_corners = 0;
@@ -455,7 +453,7 @@ static const PanelWidgetOps *find_widget_ops(const char *type_name)
  * to run before any panel exists to be themed.
  *
  * Unset font= keeps fontconfig's generic "sans-serif" (init_font()'s own
- * fallback); unset icon_theme= leaves resolve_icon_theme_name() on its
+ * fallback); unset icon_theme= leaves xis_icon_resolve_theme() on its
  * hardcoded breeze/Adwaita/hicolor roots. Colors work the same way one
  * level down: no bg=/fg= means alloc_panel()'s built-in dark defaults. */
 static void config_scan_globals(void)
@@ -1091,295 +1089,6 @@ void run_detached(const char *cmd)
     xis_spawn_detached(cmd);
 }
 
-/* Decodes `path` via Imlib2 into a premultiplied-alpha cairo ARGB32
- * surface (Imlib2's DATA32 pixels are straight, not premultiplied --same
- * conversion ewmh_get_icon_surface() does for _NET_WM_ICON). NULL on any
- * failure (missing file, unreadable, decode error) -- callers treat that
- * as "no image", not a fatal error: a THEME's path=<folder>/bg.png is
- * meant to gracefully fall back to the plain bg_r/g/b/a color whenever it
- * can't be loaded. */
-static void premultiply_row(uint32_t *dst, const uint32_t *src, int n)
-{
-    for (int x = 0; x < n; x++) {
-        uint32_t argb = src[x];
-        uint8_t a = (uint8_t)((argb >> 24) & 0xff);
-        uint8_t r = (uint8_t)((argb >> 16) & 0xff);
-        uint8_t g = (uint8_t)((argb >> 8) & 0xff);
-        uint8_t b = (uint8_t)(argb & 0xff);
-        r = (uint8_t)((r * a) / 255);
-        g = (uint8_t)((g * a) / 255);
-        b = (uint8_t)((b * a) / 255);
-        dst[x] = ((uint32_t)a << 24) | ((uint32_t)r << 16) | ((uint32_t)g << 8) | b;
-    }
-}
-
-cairo_surface_t *load_png_argb(const char *path)
-{
-    Imlib_Image img = imlib_load_image(path);
-    if (!img) {
-        return NULL;
-    }
-    imlib_context_set_image(img);
-    int iw = imlib_image_get_width();
-    int ih = imlib_image_get_height();
-    if (iw <= 0 || ih <= 0 || iw > 4096 || ih > 4096) {
-        imlib_free_image();
-        return NULL;
-    }
-    DATA32 *src = imlib_image_get_data_for_reading_only();
-    if (!src) {
-        imlib_free_image();
-        return NULL;
-    }
-
-    cairo_surface_t *surf = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, iw, ih);
-    if (cairo_surface_status(surf) != CAIRO_STATUS_SUCCESS) {
-        cairo_surface_destroy(surf);
-        imlib_free_image();
-        return NULL;
-    }
-    unsigned char *dst = cairo_image_surface_get_data(surf);
-    int stride = cairo_image_surface_get_stride(surf);
-    for (int y = 0; y < ih; y++) {
-        premultiply_row((uint32_t *)(void *)(dst + y * stride), src + y * iw, iw);
-    }
-    cairo_surface_mark_dirty(surf);
-    imlib_free_image();
-    return surf;
-}
-
-/* load_png_argb() + shrink_icon_surface() without ever holding two
- * full-size copies: a source bigger than target_size is premultiplied in
- * place inside Imlib2's own buffer and wrapped (not copied) as the cairo
- * source of the shrink, so a 1024px pixmap costs one 4 MB buffer instead
- * of two. Same cairo downscale as before, so the result is identical.
- * *shrunk (optional) tells the icon disk cache whether it saved any work. */
-static cairo_surface_t *load_png_icon(const char *path, int target_size, int *shrunk)
-{
-    if (shrunk) {
-        *shrunk = 0;
-    }
-    Imlib_Image img = imlib_load_image(path);
-    if (!img) {
-        return NULL;
-    }
-    imlib_context_set_image(img);
-    int iw = imlib_image_get_width();
-    int ih = imlib_image_get_height();
-    if (iw <= 0 || ih <= 0 || iw > 4096 || ih > 4096) {
-        imlib_free_image_and_decache();
-        return NULL;
-    }
-    if (target_size <= 0 || (iw <= target_size && ih <= target_size)) {
-        imlib_free_image_and_decache();
-        return load_png_argb(path); /* small file, a second decode is cheap */
-    }
-    DATA32 *data = imlib_image_get_data();
-    if (!data || cairo_format_stride_for_width(CAIRO_FORMAT_ARGB32, iw) != iw * 4) {
-        imlib_free_image_and_decache();
-        return NULL;
-    }
-    for (int y = 0; y < ih; y++) {
-        premultiply_row(data + y * iw, data + y * iw, iw);
-    }
-    cairo_surface_t *wrap =
-        cairo_image_surface_create_for_data((unsigned char *)data, CAIRO_FORMAT_ARGB32, iw, ih, iw * 4);
-    cairo_surface_t *surf = shrink_icon_surface(wrap, target_size);
-    if (surf == wrap) {
-        /* shrink failed and handed back the wrapper around Imlib2's buffer,
-         * which is about to be freed below. */
-        cairo_surface_destroy(wrap);
-        surf = NULL;
-    }
-    imlib_image_put_back_data(data);
-    imlib_free_image_and_decache(); /* the buffer was premultiplied in place */
-    if (surf && shrunk) {
-        *shrunk = 1;
-    }
-    return surf;
-}
-
-/* ---- librsvg, dlopen'd on first use --------------------------------
- * Only 4 symbols needed, own struct/typedefs below instead of
- * <librsvg/rsvg.h> so this builds with no new -dev package and no new
- * Makefile PKGS entry -- same "dlopen the .so, never link it" approach
- * as libdbus-1 in sni.c/mpris.c/dbusmenu.c, just with hand-written
- * declarations instead of a system header because unlike dbus-1 this one
- * isn't otherwise a build-time dependency of this project at all. The
- * struct layout below is librsvg's long-stable public ABI (RsvgHandle is
- * opaque, only ever passed back to librsvg itself; RsvgDimensionData's
- * four fields haven't changed since librsvg 2.x's first release). */
-typedef void RsvgHandle;
-typedef struct {
-    int width;
-    int height;
-    double em;
-    double ex;
-} RsvgDimensionData;
-
-static void *g_librsvg = NULL;
-static int g_librsvg_attempted = 0;
-static RsvgHandle *(*p_rsvg_handle_new_from_file)(const char *, void *);
-static void (*p_rsvg_handle_get_dimensions)(RsvgHandle *, RsvgDimensionData *);
-static int (*p_rsvg_handle_render_cairo)(RsvgHandle *, cairo_t *);
-static void (*p_g_object_unref)(void *);
-
-static int svg_ensure_loaded(void)
-{
-    if (g_librsvg) {
-        return 1;
-    }
-    if (g_librsvg_attempted) {
-        return 0;
-    }
-    g_librsvg_attempted = 1;
-    g_librsvg = dlopen("librsvg-2.so.2", RTLD_NOW | RTLD_GLOBAL);
-    if (!g_librsvg) {
-        g_librsvg = dlopen("librsvg-2.so", RTLD_NOW | RTLD_GLOBAL);
-    }
-    if (!g_librsvg) {
-        return 0;
-    }
-    *(void **)(&p_rsvg_handle_new_from_file) = dlsym(g_librsvg, "rsvg_handle_new_from_file");
-    *(void **)(&p_rsvg_handle_get_dimensions) = dlsym(g_librsvg, "rsvg_handle_get_dimensions");
-    *(void **)(&p_rsvg_handle_render_cairo) = dlsym(g_librsvg, "rsvg_handle_render_cairo");
-    *(void **)(&p_g_object_unref) = dlsym(g_librsvg, "g_object_unref");
-    if (!p_rsvg_handle_new_from_file || !p_rsvg_handle_get_dimensions || !p_rsvg_handle_render_cairo ||
-        !p_g_object_unref) {
-        dlclose(g_librsvg);
-        g_librsvg = NULL;
-        return 0;
-    }
-    return 1;
-}
-
-/* See xispanel.h's doc comment. */
-cairo_surface_t *load_svg_argb(const char *path, int target_size)
-{
-    if (!path || !path[0] || target_size <= 0 || !svg_ensure_loaded()) {
-        return NULL;
-    }
-    RsvgHandle *h = p_rsvg_handle_new_from_file(path, NULL);
-    if (!h) {
-        return NULL;
-    }
-    RsvgDimensionData dim = {0};
-    p_rsvg_handle_get_dimensions(h, &dim);
-    if (dim.width <= 0 || dim.height <= 0) {
-        p_g_object_unref(h);
-        return NULL;
-    }
-    double scale = (double)target_size / (double)(dim.width > dim.height ? dim.width : dim.height);
-    int nw = (int)(dim.width * scale + 0.5);
-    int nh = (int)(dim.height * scale + 0.5);
-    if (nw < 1) {
-        nw = 1;
-    }
-    if (nh < 1) {
-        nh = 1;
-    }
-    cairo_surface_t *surf = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, nw, nh);
-    if (cairo_surface_status(surf) != CAIRO_STATUS_SUCCESS) {
-        cairo_surface_destroy(surf);
-        p_g_object_unref(h);
-        return NULL;
-    }
-    cairo_t *cr = cairo_create(surf);
-    cairo_scale(cr, scale, scale);
-    /* Cairo composites RSVG's drawing straight into an ARGB32 surface
-     * already premultiplied -- unlike load_png_argb()'s manual Imlib2
-     * premultiply above, there's nothing to convert here. */
-    int ok = p_rsvg_handle_render_cairo(h, cr);
-    cairo_destroy(cr);
-    p_g_object_unref(h);
-    if (!ok) {
-        cairo_surface_destroy(surf);
-        return NULL;
-    }
-    cairo_surface_mark_dirty(surf);
-    return surf;
-}
-
-/* See xispanel.h's doc comment. */
-cairo_surface_t *shrink_icon_surface(cairo_surface_t *src, int target_size)
-{
-    if (!src || cairo_surface_status(src) != CAIRO_STATUS_SUCCESS || target_size <= 0) {
-        return src;
-    }
-    int iw = cairo_image_surface_get_width(src);
-    int ih = cairo_image_surface_get_height(src);
-    if (iw <= 0 || ih <= 0 || (iw <= target_size && ih <= target_size)) {
-        return src; /* already small enough -- never upscale */
-    }
-    double scale = (double)target_size / (double)(iw > ih ? iw : ih);
-    int nw = (int)(iw * scale + 0.5);
-    int nh = (int)(ih * scale + 0.5);
-    if (nw < 1) {
-        nw = 1;
-    }
-    if (nh < 1) {
-        nh = 1;
-    }
-    cairo_surface_t *dst = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, nw, nh);
-    if (cairo_surface_status(dst) != CAIRO_STATUS_SUCCESS) {
-        cairo_surface_destroy(dst);
-        return src;
-    }
-    cairo_t *cr = cairo_create(dst);
-    cairo_scale(cr, scale, scale);
-    cairo_set_source_surface(cr, src, 0, 0);
-    cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_GOOD);
-    cairo_paint(cr);
-    cairo_destroy(cr);
-    cairo_surface_destroy(src);
-    return dst;
-}
-
-/* See xispanel.h's doc comment. */
-cairo_surface_t *load_icon_argb(const char *path, int target_size)
-{
-    return load_png_icon(path, target_size, NULL);
-}
-
-/* ---- on-disk cache of already-shrunk theme icons ---------------------
- * See shared/xis_icon_cache.h. Only files that actually cost something
- * are written: SVGs, and PNGs that had to be shrunk. */
-static void icon_cache_store(const char *cpath, cairo_surface_t *surf)
-{
-    char tmp[PATH_MAX + 32];
-    if (xis_icon_cache_begin(cpath, tmp, sizeof(tmp))) {
-        xis_icon_cache_end(tmp, cpath, cairo_surface_write_to_png(surf, tmp) == CAIRO_STATUS_SUCCESS);
-    }
-}
-
-/* See xispanel.h's doc comment. */
-cairo_surface_t *load_icon_file(const char *path, int target_size)
-{
-    char cpath[PATH_MAX];
-    int cacheable = xis_icon_cache_path(path, target_size, cpath, sizeof(cpath));
-    if (cacheable && access(cpath, R_OK) == 0) {
-        cairo_surface_t *surf = cairo_image_surface_create_from_png(cpath);
-        if (cairo_surface_status(surf) == CAIRO_STATUS_SUCCESS) {
-            return surf;
-        }
-        cairo_surface_destroy(surf); /* corrupt entry: decode the source, rewrite it */
-    }
-
-    size_t len = strlen(path);
-    int worth_caching = 0;
-    cairo_surface_t *surf;
-    if (len > 4 && strcmp(path + len - 4, ".svg") == 0) {
-        surf = shrink_icon_surface(load_svg_argb(path, target_size), target_size);
-        worth_caching = 1;
-    } else {
-        surf = load_png_icon(path, target_size, &worth_caching);
-    }
-    if (surf && cacheable && worth_caching) {
-        icon_cache_store(cpath, surf);
-    }
-    return surf;
-}
-
 /* Sidecar "measurements" file for a 9-slice bg_image: plain key=value
  * lines (left/top/right/bottom, pixels in the *source image*), same
  * spirit as the rest of this program's config format. Missing file or
@@ -1553,7 +1262,7 @@ static void panel_load_bg_image(Panel *p)
     if (!panel_find_theme_file(p, "bg.png", path, sizeof(path))) {
         return;
     }
-    p->bg_image_surface = load_png_argb(path);
+    p->bg_image_surface = xis_icon_load_image(path);
     if (!p->bg_image_surface) {
         fprintf(stderr, "xispanel: panel '%s': could not load theme background '%s', falling back to bg color\n",
                 p->name, path);
@@ -1609,7 +1318,7 @@ static void panel_load_btns_image(Panel *p)
          * before winctl.c consumed this) only ship bg.png/bg.slice. */
         return;
     }
-    p->btns_image_surface = load_png_argb(path);
+    p->btns_image_surface = xis_icon_load_image(path);
     if (!p->btns_image_surface) {
         return;
     }
@@ -1639,7 +1348,7 @@ static void panel_load_skin(Panel *p, const char *name, PanelSkin *skin)
     if (!panel_find_theme_file(p, relname, path, sizeof(path))) {
         return;
     }
-    skin->surface = load_png_argb(path);
+    skin->surface = xis_icon_load_image(path);
     if (!skin->surface) {
         return;
     }
@@ -2156,7 +1865,7 @@ cairo_surface_t *panel_theme_icon(Panel *p, const char *name, int size)
     char relname[NAME_MAX], path[PATH_MAX];
     snprintf(relname, sizeof(relname), "icons/%s.png", name);
     cairo_surface_t *surf = panel_find_theme_file(p, relname, path, sizeof(path))
-                                 ? load_icon_argb(path, icon_fetch_size_for(size))
+                                 ? xis_icon_load_argb(path, icon_fetch_size_for(size))
                                  : NULL;
     /* Negative results are cached too -- a themeless icon name would
      * otherwise re-stat the same missing file on every single repaint. */
@@ -5008,7 +4717,7 @@ static int run_as_daemon(const char *sockpath)
     imlib_context_set_anti_alias(1);
     imlib_context_set_dither(1);
     /* Every decode is copied into a cairo surface and freed right away
-     * (load_png_argb()), so Imlib2's own decoded-image cache (4 MB by
+     * (xis_icon_load_image()), so Imlib2's own decoded-image cache (4 MB by
      * default) would only ever hold dead pixels. */
     imlib_set_cache_size(0);
 

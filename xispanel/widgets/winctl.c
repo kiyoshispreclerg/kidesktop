@@ -393,7 +393,7 @@ static int winctl_on_tick(PanelWidget *w, uint64_t now)
             if (wm_class[0] &&
                 desktop_entry_find_by_wm_class(wm_class, NULL, 0, NULL, 0, icon_name, sizeof(icon_name), NULL, 0) &&
                 icon_name[0]) {
-                wp->icon = resolve_icon_theme_name(icon_name, icon_fetch_size_for(icon_px));
+                wp->icon = xis_icon_resolve_theme(icon_name, icon_fetch_size_for(icon_px), g_icon_theme);
             }
         }
     } else {
@@ -554,7 +554,7 @@ static void winctl_paint(PanelWidget *w, cairo_t *cr)
 
     int tx = content_x + 8;
     if (wp->icon) {
-        draw_icon_scaled(cr, wp->icon, tx, icon_y, icon_px);
+        xis_icon_draw_scaled(cr, wp->icon, tx, icon_y, icon_px);
     } else {
         draw_fallback_icon(cr, tx, icon_y, icon_px, wp->title, p->fg_r, p->fg_g, p->fg_b, panel_text_size(p));
     }

@@ -184,7 +184,7 @@ static void tray_paint(PanelWidget *w, cairo_t *cr)
         }
         cairo_surface_t *icon = sni_icon(item);
         if (icon) {
-            draw_icon_scaled(cr, icon, bx, by, icon_px);
+            xis_icon_draw_scaled(cr, icon, bx, by, icon_px);
         } else {
             draw_fallback_icon(cr, bx, by, icon_px, sni_title(item), w->panel->fg_r, w->panel->fg_g,
                                 w->panel->fg_b, panel_text_size(w->panel));

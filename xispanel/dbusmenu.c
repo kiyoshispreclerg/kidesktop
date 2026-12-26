@@ -49,7 +49,7 @@
  * long before any menu.c frame/item_h exists) -- 24px is the common
  * freedesktop menu-icon convention (GTK/KDE both default around there),
  * close enough to whatever item_h a real panel ends up with that
- * draw_icon_scaled()'s own final fit is a minor adjustment, not a
+ * xis_icon_draw_scaled()'s own final fit is a minor adjustment, not a
  * meaningful up/downscale. */
 #define DBUSMENU_ICON_TARGET_PX 24
 /* Cap on a single item's icon-data payload (raw embedded PNG bytes) --
@@ -152,7 +152,7 @@ static int dbusmenu_ensure_connected(void)
  * seen), not a decoded pixel array the way _NET_WM_ICON/SNI IconPixmap
  * are -- Imlib2 (this codebase's only image decoder) has no "load from
  * memory" entry point, so this writes it to a throwaway temp file and
- * reuses load_icon_argb() exactly like loading any other icon file, then
+ * reuses xis_icon_load_argb() exactly like loading any other icon file, then
  * removes it immediately. One extra unlink()'d file per icon-data item
  * per menu fetch -- menus are opened rarely enough (user click) that this
  * isn't worth avoiding via a real in-memory PNG decoder. */
@@ -175,7 +175,7 @@ static cairo_surface_t *decode_icon_data(const unsigned char *data, int len)
     close(fd);
     cairo_surface_t *surf = NULL;
     if (written == (ssize_t)len) {
-        surf = load_icon_argb(path, icon_fetch_size_for(DBUSMENU_ICON_TARGET_PX));
+        surf = xis_icon_load_argb(path, icon_fetch_size_for(DBUSMENU_ICON_TARGET_PX));
     }
     unlink(path);
     return surf;
@@ -323,7 +323,8 @@ static void dbusmenu_parse_node(DBusMessageIter *variant_iter, int depth, MenuIt
                 mi->icon = decode_icon_data(icon_data, icon_data_len);
             }
             if (!mi->icon && icon_name[0]) {
-                mi->icon = resolve_icon_theme_name(icon_name, icon_fetch_size_for(DBUSMENU_ICON_TARGET_PX));
+                mi->icon = xis_icon_resolve_theme(icon_name, icon_fetch_size_for(DBUSMENU_ICON_TARGET_PX),
+                                                  g_icon_theme);
             }
         }
         out_ids[*n] = id;

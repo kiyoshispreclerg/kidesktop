@@ -118,12 +118,12 @@ cairo_surface_t *xpw_load_icon(const char *name_or_path, int px)
     if (!name_or_path || !*name_or_path || px <= 0) {
         return NULL;
     }
-    return resolve_icon_theme_name(name_or_path, icon_fetch_size_for(px));
+    return xis_icon_resolve_theme(name_or_path, icon_fetch_size_for(px), g_icon_theme);
 }
 
 void xpw_draw_icon(cairo_t *cr, cairo_surface_t *icon, double x, double y, double size)
 {
-    draw_icon_scaled(cr, icon, x, y, size);
+    xis_icon_draw_scaled(cr, icon, x, y, size);
 }
 
 void xpw_draw_fallback_icon(XpwWidget *w, cairo_t *cr, double x, double y, double size, const char *title)

@@ -544,7 +544,7 @@ static void draw_toast(cairo_t *cr, Toast *t)
     double text_x = pad;
     double text_w = TOAST_W - pad * 2;
     if (t->icon) {
-        draw_icon_scaled(cr, t->icon, pad, (TOAST_H - TOAST_ICON) / 2.0, TOAST_ICON);
+        xis_icon_draw_scaled(cr, t->icon, pad, (TOAST_H - TOAST_ICON) / 2.0, TOAST_ICON);
         text_x = pad * 2 + TOAST_ICON;
         text_w = TOAST_W - text_x - pad;
     }
@@ -1034,7 +1034,7 @@ static cairo_surface_t *job_icon(const JobEntry *e)
         return NULL;
     }
     int size = icon_fetch_size_for(TOAST_ICON);
-    return name[0] == '/' ? load_icon_argb(name, size) : resolve_icon_theme_name(name, size);
+    return name[0] == '/' ? xis_icon_load_argb(name, size) : xis_icon_resolve_theme(name, size, g_icon_theme);
 }
 
 /* Toasts follow jobviewd.c's list: one per job that has run for a while

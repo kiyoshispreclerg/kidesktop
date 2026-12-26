@@ -1432,7 +1432,7 @@ int sni_poll(uint64_t now)
             DBusMessage *ireply = sni_get_item_prop(it, "IconPixmap", now);
             cairo_surface_t *icon = NULL;
             if (ireply) {
-                icon = shrink_icon_surface(extract_get_icon_pixmap(ireply), g_icon_target_size);
+                icon = xis_icon_shrink(extract_get_icon_pixmap(ireply), g_icon_target_size);
                 p_dbus_message_unref(ireply);
             }
             if (!icon) {
@@ -1441,7 +1441,7 @@ int sni_poll(uint64_t now)
                     char iconname[128] = "";
                     extract_get_string(nreply, iconname, sizeof(iconname));
                     p_dbus_message_unref(nreply);
-                    icon = resolve_icon_theme_name(iconname, g_icon_target_size);
+                    icon = xis_icon_resolve_theme(iconname, g_icon_target_size, g_icon_theme);
                 }
             }
             if (icon) {

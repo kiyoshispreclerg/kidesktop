@@ -13,6 +13,7 @@
 
 #include "../shared/xis_fmt.h"
 #include "../shared/xis_i18n.h"
+#include "../shared/xis_icon.h" /* themed-icon resolution/loading, shared with xisdesk */
 
 #include <X11/Xlib.h>
 #include <cairo/cairo.h>
@@ -596,8 +597,9 @@ extern cairo_font_face_t *g_font_face;
  * popup can match. */
 extern char g_font_family[128];
 /* Icon theme name, from THEME's icon_theme= key, read the same way and
- * at the same time -- "" means resolve_icon_theme_name() (ewmh.c) only
- * searches its hardcoded breeze/Adwaita/hicolor roots. Like the font,
+ * at the same time, and passed as xis_icon_resolve_theme()'s theme
+ * argument (shared/xis_icon.c) -- "" means it only searches its
+ * hardcoded breeze/Adwaita/hicolor roots. Like the font,
  * this is deliberately *not* sniffed out of kdeglobals/gtk settings:
  * xispanel.conf is xispanel's only source of truth. */
 extern char g_icon_theme[128];
@@ -730,26 +732,6 @@ int panel_resolve_output_name(const char *name, char *out, size_t outsz);
  * bare string (ewmh_kiwm_current_desktop_for_output() and its own
  * callers, which only ever see w->panel->output as a string). */
 int panel_resolve_own_output(const Panel *p, char *out, size_t outsz);
-/* Decodes any format Imlib2 understands (PNG, SVG if librsvg's loader is
- * present at runtime, etc.) into a premultiplied-alpha ARGB32 Cairo
- * surface, or NULL on any failure (missing file, decode error, larger
- * than 4096px either side). Used for the panel's own 9-slice background
- * (see panel_load_bg_image()) and available to any widget that wants to
- * load an image of its own, e.g. `launcher`'s icon= key. */
-cairo_surface_t *load_png_argb(const char *path);
-/* Renders an .svg file straight to a target_size x target_size (or
- * intrinsic-aspect, capped to target_size on the long side) premultiplied
- * ARGB32 Cairo surface via librsvg, dlopen'd at first call (never linked --
- * see sni.c's libdbus-1 for the same pattern). NULL whenever librsvg isn't
- * installed, the file fails to parse, or target_size <= 0 -- callers
- * (resolve_icon_theme_name() in ewmh.c) treat that exactly like a missing
- * file and keep trying the next candidate. Exists because Imlib2 has no
- * built-in SVG support of its own and its optional loader plugin (which
- * itself just shells out to librsvg) isn't guaranteed installed -- see
- * resolve_icon_theme_name()'s doc comment for the real-world icons
- * (Remmina's tray icon, KDE Discover's update-available icon) that are
- * SVG-only in every theme that ships them at all. */
-cairo_surface_t *load_svg_argb(const char *path, int target_size);
 /* Draws `src` (sw x sh) into cr's current (0,0)-(dw,dh) rect as a 9-slice
  * (see panel_load_bg_image()'s doc comment in xispanel.c for the technique).
  * Exported so tooltip.c/toast.c can paint their popups with the same panel
@@ -1020,24 +1002,10 @@ int density_layer_render(DensityLayer *dl, int logical_w, int logical_h, double 
 /* ---- small drawing helpers built on top of the above (ewmh.c) ---- */
 int icon_size_for(int thickness, int padding); /* shared by tasklist/tray's icon_padding= */
 /* Wraps a logical icon draw size for icon *fetch/cache* calls specifically
- * (ewmh_get_icon_surface()/resolve_icon_theme_name()) -- see ewmh.c's doc
+ * (ewmh_get_icon_surface()/xis_icon_resolve_theme()) -- see ewmh.c's doc
  * comment. Never use this for layout/positioning math, only for the
  * target_size argument passed to a fetch. */
 int icon_fetch_size_for(int logical_px);
-/* Downscales `src` to fit within target_size x target_size (aspect
- * preserved), replacing it with a new smaller surface and destroying the
- * original. Never upscales -- if `src` is already <= target_size on both
- * axes, it's returned unchanged. Every icon source (icon-theme lookup,
- * _NET_WM_ICON, SNI IconPixmap, a user's icon=<path>) can hand back
- * something much larger than any panel actually needs (icon themes commonly
- * ship 256/512px PNGs even for icons only ever drawn at 16-48px) -- calling
- * this once right after resolving/decoding, instead of leaving the full-res
- * surface around to be re-scaled by draw_icon_scaled() on every repaint,
- * is what actually saves the memory and per-frame scaling CPU that matters
- * (draw_icon_scaled() itself still does the final tiny fit, but scaling a
- * 24x24 source is nearly free next to scaling a 512x512 one every paint). */
-cairo_surface_t *shrink_icon_surface(cairo_surface_t *src, int target_size);
-void draw_icon_scaled(cairo_t *cr, cairo_surface_t *icon, double x, double y, double size);
 void draw_fallback_icon(cairo_t *cr, double x, double y, double size, const char *title, double fg_r, double fg_g,
                          double fg_b, double font_size_px);
 /* The KiDesktop mark (a stylized katakana ki, white, no background) for
@@ -1060,28 +1028,6 @@ void trim_to_utf8_boundary(char *s);
  * see trim_to_width()'s doc comment in ewmh.c for the real bug this
  * fixes). */
 void copy_utf8_truncated(char *dst, size_t dst_sz, const char *src);
-/* Resolves a themed icon name (e.g. "folder", or a tray item's IconName)
- * against a fixed grid of common icon-theme paths -- see ewmh.c's doc
- * comment for the tradeoffs. `target_size` (the pixel size the icon will
- * actually be drawn at) steers which per-size theme directory is tried
- * first -- the smallest one that's still >= target_size, to avoid pulling
- * in and decoding a much larger PNG than needed -- and the result is
- * shrunk to fit target_size before returning (see shrink_icon_surface()).
- * Pass 0 to skip both (old behavior: fixed size-directory order, no
- * shrink) -- only meant for the rare caller that doesn't know its target
- * size yet. NULL if nothing matched. */
-cairo_surface_t *resolve_icon_theme_name(const char *name, int target_size);
-/* Same as load_png_argb(), but also shrinks the result to fit
- * target_size x target_size (see shrink_icon_surface()) -- use this
- * instead of load_png_argb() for any user-supplied icon=<path> that's
- * about to be drawn at a known fixed size. */
-cairo_surface_t *load_icon_argb(const char *path, int target_size);
-/* One icon file found by resolve_icon_theme_name() (ewmh.c): .svg through
- * load_svg_argb(), anything else through Imlib2, shrunk to target_size
- * either way. NULL if it can't be decoded (caller tries the next
- * candidate). Results worth keeping are cached on disk under
- * $XDG_CACHE_HOME/xispanel/icons/ -- see shared/xis_icon_cache.h. */
-cairo_surface_t *load_icon_file(const char *path, int target_size);
 /* Finds the .desktop entry that best matches a window's WM_CLASS
  * res_class -- see ewmh.c's doc comment for the match rules and scope.
  * Used by tasklist.c both to name/launch/icon a pinned-but-not-running
@@ -1471,7 +1417,7 @@ int sni_fd(void);
 void sni_wake(void);
 /* Pixel size tray icons are actually drawn at -- IconPixmap/icon-theme
  * lookups are shrunk to this size right after resolving (see
- * shrink_icon_surface()) instead of keeping whatever resolution the
+ * xis_icon_shrink()) instead of keeping whatever resolution the
  * source happened to offer (some apps publish IconPixmap up to 512x512).
  * Call whenever it might have changed (tray.c's on_tick re-syncs it every
  * ~1s, same pattern notif.c uses for toast.c's theme sync) -- takes

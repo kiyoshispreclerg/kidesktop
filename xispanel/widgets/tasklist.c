@@ -510,7 +510,7 @@ static int tasklist_launch_class(TasklistPriv *tp, const char *wm_class, Window 
 }
 
 /* Resolves and stores a newly-pinned app's name/exec/icon via
- * desktop_entry_find_by_wm_class() + resolve_icon_theme_name() -- called
+ * desktop_entry_find_by_wm_class() + xis_icon_resolve_theme() -- called
  * once per pin (from tasklist_init()'s `pinned=` parsing, or from the
  * "Fixar" context-menu item), never re-resolved per-tick. No-op if `cls`
  * is already pinned or the list is full. If no .desktop entry (or no
@@ -549,7 +549,9 @@ static void tasklist_pin_class(PanelWidget *w, const char *cls)
          * via the right-click "Fixar" menu runs on an already-laid-out
          * panel, where w->thickness is the real thing. */
         int thickness = w->thickness > 0 ? w->thickness : w->panel->thickness_cfg;
-        pa->icon = resolve_icon_theme_name(icon_name, icon_fetch_size_for(icon_size_for(thickness, tp->icon_padding)));
+        pa->icon = xis_icon_resolve_theme(icon_name,
+                                          icon_fetch_size_for(icon_size_for(thickness, tp->icon_padding)),
+                                          g_icon_theme);
     }
 }
 
@@ -946,7 +948,7 @@ static int tasklist_on_tick(PanelWidget *w, uint64_t now)
             if (desktop_entry_find_by_wm_class(e->wm_class, NULL, 0, NULL, 0, icon_name, sizeof(icon_name), NULL,
                                                 0) &&
                 icon_name[0]) {
-                e->icon = resolve_icon_theme_name(icon_name, icon_fetch_size_for(icon_px));
+                e->icon = xis_icon_resolve_theme(icon_name, icon_fetch_size_for(icon_px), g_icon_theme);
             }
         }
     }
@@ -1143,7 +1145,9 @@ static int tasklist_group_app(PanelWidget *w, const char *wm_class)
     }
     if (icon_name[0]) {
         int thickness = w->thickness > 0 ? w->thickness : w->panel->thickness_cfg;
-        ga->icon = resolve_icon_theme_name(icon_name, icon_fetch_size_for(icon_size_for(thickness, tp->icon_padding)));
+        ga->icon = xis_icon_resolve_theme(icon_name,
+                                          icon_fetch_size_for(icon_size_for(thickness, tp->icon_padding)),
+                                          g_icon_theme);
     }
     return tp->n_group_apps_cache++;
 }
@@ -1908,7 +1912,7 @@ static void tasklist_draw_arrow(cairo_t *cr, Panel *p, int slot_x, int slot_y, i
     }
     cairo_surface_t *icon = panel_theme_icon(p, dir < 0 ? "scroll-back" : "scroll-forward", arrow_px);
     if (icon) {
-        draw_icon_scaled(cr, icon, cx - arrow_px / 2.0, cy - arrow_px / 2.0, arrow_px);
+        xis_icon_draw_scaled(cr, icon, cx - arrow_px / 2.0, cy - arrow_px / 2.0, arrow_px);
         return;
     }
     double half = thickness * 0.21;
@@ -2016,7 +2020,7 @@ static void tasklist_paint(PanelWidget *w, cairo_t *cr)
         const char *slot_title = tasklist_slot_title(tp, d);
         cairo_surface_t *slot_icon = tasklist_slot_icon(tp, d);
         if (slot_icon) {
-            draw_icon_scaled(cr, slot_icon, bx + icon_x_off, icon_y, icon_px);
+            xis_icon_draw_scaled(cr, slot_icon, bx + icon_x_off, icon_y, icon_px);
         } else {
             draw_fallback_icon(cr, bx + icon_x_off, icon_y, icon_px, slot_title, p->fg_r, p->fg_g, p->fg_b,
                                 panel_text_size(p));

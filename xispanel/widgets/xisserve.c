@@ -71,7 +71,7 @@ static int xisserve_init(PanelWidget *w)
          * in folder_init(). */
         int thickness = w->thickness > 0 ? w->thickness : w->panel->thickness_cfg;
         int icon_px = thickness > 6 ? thickness - 6 : 16;
-        xp->icon = load_icon_argb(icon_path, icon_fetch_size_for(icon_px));
+        xp->icon = xis_icon_load_argb(icon_path, icon_fetch_size_for(icon_px));
         if (!xp->icon) {
             fprintf(stderr, "xispanel: xisserve: could not load icon '%s', falling back to a placeholder\n",
                     icon_path);
@@ -113,7 +113,7 @@ static void xisserve_paint(PanelWidget *w, cairo_t *cr)
     int icon_x = ox + (w->thickness - icon_px) / 2;
     int icon_y = oy + (w->thickness - icon_px) / 2;
     if (xp->icon) {
-        draw_icon_scaled(cr, xp->icon, icon_x, icon_y, icon_px);
+        xis_icon_draw_scaled(cr, xp->icon, icon_x, icon_y, icon_px);
     } else {
         draw_start_badge_icon(cr, icon_x, icon_y, icon_px);
     }

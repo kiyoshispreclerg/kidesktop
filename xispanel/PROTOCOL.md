@@ -1810,12 +1810,10 @@ own file" structure:
 - `keynav.c`: keyboard navigation (see "Keyboard navigation").
 - `a11y.c`: the panels as an ATK tree for screen readers (see "Screen readers").
 - `ewmh.c`: EWMH/ICCCM client-list reading and window-control actions
-  (activate/close/minimize/maximize/move), plus `_NET_WM_ICON` decoding,
-  the icon/text drawing helpers built on top of it, and
-  `resolve_icon_theme_name()` (freedesktop icon-theme lookup by name,
-  e.g. `folder` or a tray item's `IconName` -- lives here rather than in
-  `sni.c` since it has no DBus dependency of its own and `folder` needs
-  it too).
+  (activate/close/minimize/maximize/move), plus `_NET_WM_ICON` decoding
+  and the icon/text drawing helpers built on top of it. Themed-icon
+  resolution by name (e.g. `folder` or a tray item's `IconName`) is
+  `xis_icon_resolve_theme()` in `shared/xis_icon.c`, shared with xisdesk.
 - `widgets/container.c`: the `container` widget -- just the icon and the
   click; the popup itself is a Panel driven by xispanel.c's "container
   popups" section (open/close/place/grab, `link_containers()`).

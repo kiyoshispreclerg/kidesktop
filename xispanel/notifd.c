@@ -209,7 +209,7 @@ static int notifd_ensure_connected(void)
 
 /* Loads app_icon per the spec's own rules: an absolute path, a
  * "file://" URI, or a themed icon name to resolve against the freedesktop
- * icon theme grid (see resolve_icon_theme_name() in ewmh.c) -- same
+ * icon theme grid (see xis_icon_resolve_theme() in shared/xis_icon.c) -- same
  * three forms sni.c already handles for a tray item's IconName/
  * IconPixmap fallback. NULL if empty or nothing resolved. */
 /* Matches toast.c's TOAST_ICON -- the only place a notification's icon is
@@ -225,12 +225,12 @@ static cairo_surface_t *resolve_notif_icon(const char *app_icon)
         return NULL;
     }
     if (app_icon[0] == '/') {
-        return load_icon_argb(app_icon, icon_fetch_size_for(NOTIFD_ICON_TARGET_PX));
+        return xis_icon_load_argb(app_icon, icon_fetch_size_for(NOTIFD_ICON_TARGET_PX));
     }
     if (!strncmp(app_icon, "file://", 7)) {
-        return load_icon_argb(app_icon + 7, icon_fetch_size_for(NOTIFD_ICON_TARGET_PX));
+        return xis_icon_load_argb(app_icon + 7, icon_fetch_size_for(NOTIFD_ICON_TARGET_PX));
     }
-    return resolve_icon_theme_name(app_icon, icon_fetch_size_for(NOTIFD_ICON_TARGET_PX));
+    return xis_icon_resolve_theme(app_icon, icon_fetch_size_for(NOTIFD_ICON_TARGET_PX), g_icon_theme);
 }
 
 static NotifEntry *find_entry(unsigned int id)
