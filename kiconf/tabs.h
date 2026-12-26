@@ -27,6 +27,9 @@ void corners_apply_template(const char *conf);
  * its own launchfx.conf, on the same Aplicar. */
 GtkWidget *launchfx_build(void);
 int launchfx_write(void);
+/* Desktop-icons frame inside the Wallpaper tab (tabs/xisdesk.c); it
+ * edits xisdesk.conf with its own Salvar, xisdesk applies it live. */
+GtkWidget *xisdesk_build(void);
 GtkWidget *build_system_tab(void);
 GtkWidget *build_energy_tab(void);
 GtkWidget *build_programs_tab(void);

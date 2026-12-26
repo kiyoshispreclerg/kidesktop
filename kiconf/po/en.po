@@ -4895,3 +4895,115 @@ msgstr "Subpixel rendering (LCD stripe order). None = grayscale only."
 
 msgid "Subpixel:"
 msgstr "Subpixel:"
+
+#: tabs/xisdesk.c
+msgid "(tema da sessao)"
+msgstr "(session theme)"
+
+#: tabs/xisdesk.c
+msgid "Desligado"
+msgstr "Off"
+
+#: tabs/xisdesk.c
+msgid "Escolher pasta"
+msgstr "Choose folder"
+
+#: tabs/xisdesk.c
+msgid "Espacamento horizontal:"
+msgstr "Horizontal spacing:"
+
+#: tabs/xisdesk.c
+msgid "Espacamento vertical:"
+msgstr "Vertical spacing:"
+
+#: tabs/xisdesk.c
+msgid "Fonte:"
+msgstr "Font:"
+
+#: tabs/xisdesk.c
+msgid "Icones sobre o papel de parede (xisdesk). Salvar grava xisdesk.conf e o xisdesk aplica na hora, sem reiniciar."
+msgstr "Icons over the wallpaper (xisdesk). Save writes xisdesk.conf and xisdesk applies it right away, no restart."
+
+#: tabs/xisdesk.c
+msgid "Ligado"
+msgstr "On"
+
+#: tabs/xisdesk.c
+msgid "Limpar"
+msgstr "Clear"
+
+#: tabs/xisdesk.c
+msgid "Lista personalizada: %s"
+msgstr "Custom list: %s"
+
+#: tabs/xisdesk.c
+msgid "Margem:"
+msgstr "Margin:"
+
+#: tabs/xisdesk.c
+msgid "Monitor:"
+msgstr "Monitor:"
+
+#: tabs/xisdesk.c
+msgid "Monitores:"
+msgstr "Monitors:"
+
+#: tabs/xisdesk.c
+msgid "Mostrar icones:"
+msgstr "Show icons:"
+
+#: tabs/xisdesk.c
+msgid "Nada mudou."
+msgstr "Nothing changed."
+
+#: tabs/xisdesk.c
+msgid "Nao foi possivel gravar xisdesk.conf."
+msgstr "Could not write xisdesk.conf."
+
+#: tabs/xisdesk.c
+msgid "Padrao (segue Monitores)"
+msgstr "Default (follows Monitors)"
+
+#: tabs/xisdesk.c
+msgid "Pasta..."
+msgstr "Folder..."
+
+#: tabs/xisdesk.c
+msgid "Pasta:"
+msgstr "Folder:"
+
+#: tabs/xisdesk.c
+msgid "Personalizar"
+msgstr "Customize"
+
+#: tabs/xisdesk.c
+msgid "Por monitor"
+msgstr "Per monitor"
+
+#: tabs/xisdesk.c
+msgid "Salvar icones da area de trabalho"
+msgstr "Save desktop icons"
+
+#: tabs/xisdesk.c
+msgid "Salvo -- o xisdesk ja aplicou."
+msgstr "Saved -- xisdesk already applied it."
+
+#: tabs/xisdesk.c
+msgid "Somente o monitor principal"
+msgstr "Primary monitor only"
+
+#: tabs/xisdesk.c
+msgid "Tamanho dos icones:"
+msgstr "Icon size:"
+
+#: tabs/xisdesk.c
+msgid "Todos os monitores"
+msgstr "All monitors"
+
+#: tabs/xisdesk.c
+msgid "Vazio = mesma pasta dos outros monitores"
+msgstr "Empty = same folder as the other monitors"
+
+#: tabs/xisdesk.c
+msgid "Vazio = pasta da area de trabalho do sistema"
+msgstr "Empty = the system desktop folder"

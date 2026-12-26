@@ -1495,6 +1495,7 @@ GtkWidget *build_wallpaper_tab(void)
     g_signal_connect(actions_save_btn, "clicked", G_CALLBACK(on_wp_actions_save), actions_box);
     gtk_box_pack_start(GTK_BOX(actions_box), actions_save_btn, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(outer), frame_with(_("Acoes de clique"), actions_box), FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(outer), xisdesk_build(), FALSE, FALSE, 0);
 
     load_wp_actions();
     load_wp_lazy();

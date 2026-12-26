@@ -4915,3 +4915,115 @@ msgstr "Renderização subpixel (ordem das faixas do LCD). Nenhum = só tons de 
 
 msgid "Subpixel:"
 msgstr "Subpixel:"
+
+#: tabs/xisdesk.c
+msgid "(tema da sessao)"
+msgstr "(tema da sessão)"
+
+#: tabs/xisdesk.c
+msgid "Desligado"
+msgstr "Desligado"
+
+#: tabs/xisdesk.c
+msgid "Escolher pasta"
+msgstr "Escolher pasta"
+
+#: tabs/xisdesk.c
+msgid "Espacamento horizontal:"
+msgstr "Espaçamento horizontal:"
+
+#: tabs/xisdesk.c
+msgid "Espacamento vertical:"
+msgstr "Espaçamento vertical:"
+
+#: tabs/xisdesk.c
+msgid "Fonte:"
+msgstr "Fonte:"
+
+#: tabs/xisdesk.c
+msgid "Icones sobre o papel de parede (xisdesk). Salvar grava xisdesk.conf e o xisdesk aplica na hora, sem reiniciar."
+msgstr "Ícones sobre o papel de parede (xisdesk). Salvar grava xisdesk.conf e o xisdesk aplica na hora, sem reiniciar."
+
+#: tabs/xisdesk.c
+msgid "Ligado"
+msgstr "Ligado"
+
+#: tabs/xisdesk.c
+msgid "Limpar"
+msgstr "Limpar"
+
+#: tabs/xisdesk.c
+msgid "Lista personalizada: %s"
+msgstr "Lista personalizada: %s"
+
+#: tabs/xisdesk.c
+msgid "Margem:"
+msgstr "Margem:"
+
+#: tabs/xisdesk.c
+msgid "Monitor:"
+msgstr "Monitor:"
+
+#: tabs/xisdesk.c
+msgid "Monitores:"
+msgstr "Monitores:"
+
+#: tabs/xisdesk.c
+msgid "Mostrar icones:"
+msgstr "Mostrar ícones:"
+
+#: tabs/xisdesk.c
+msgid "Nada mudou."
+msgstr "Nada mudou."
+
+#: tabs/xisdesk.c
+msgid "Nao foi possivel gravar xisdesk.conf."
+msgstr "Não foi possível gravar xisdesk.conf."
+
+#: tabs/xisdesk.c
+msgid "Padrao (segue Monitores)"
+msgstr "Padrão (segue Monitores)"
+
+#: tabs/xisdesk.c
+msgid "Pasta..."
+msgstr "Pasta..."
+
+#: tabs/xisdesk.c
+msgid "Pasta:"
+msgstr "Pasta:"
+
+#: tabs/xisdesk.c
+msgid "Personalizar"
+msgstr "Personalizar"
+
+#: tabs/xisdesk.c
+msgid "Por monitor"
+msgstr "Por monitor"
+
+#: tabs/xisdesk.c
+msgid "Salvar icones da area de trabalho"
+msgstr "Salvar ícones da área de trabalho"
+
+#: tabs/xisdesk.c
+msgid "Salvo -- o xisdesk ja aplicou."
+msgstr "Salvo — o xisdesk já aplicou."
+
+#: tabs/xisdesk.c
+msgid "Somente o monitor principal"
+msgstr "Somente o monitor principal"
+
+#: tabs/xisdesk.c
+msgid "Tamanho dos icones:"
+msgstr "Tamanho dos ícones:"
+
+#: tabs/xisdesk.c
+msgid "Todos os monitores"
+msgstr "Todos os monitores"
+
+#: tabs/xisdesk.c
+msgid "Vazio = mesma pasta dos outros monitores"
+msgstr "Vazio = mesma pasta dos outros monitores"
+
+#: tabs/xisdesk.c
+msgid "Vazio = pasta da area de trabalho do sistema"
+msgstr "Vazio = pasta da área de trabalho do sistema"

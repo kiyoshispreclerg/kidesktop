@@ -110,7 +110,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define XISDESK_VERSION "0.1.3"
+#define XISDESK_VERSION "0.1.4"
 #define MAX_ITEMS 512
 #define MAX_OUTPUT_CFGS 32
 #define DOUBLE_CLICK_MS 400
@@ -273,6 +273,11 @@ struct App {
     int n_outputs_list;
     OutputCfg cfgs[MAX_OUTPUT_CFGS];
     int n_cfgs;
+    /* --desktop-dir/--icon-size: kept apart from the config values
+     * so a live config reload re-applies them on top instead of
+     * losing to the file. cli_icon_size 0 = not given. */
+    char cli_desktop_dir[PATH_MAX];
+    int cli_icon_size;
 
     IconCacheEntry *cache;
     int n_cache, cap_cache;
@@ -312,7 +317,9 @@ struct App {
     ThemeWatch watch_kitheme;
     ThemeWatch watch_kiconfd;
     ThemeWatch watch_central; /* <central theme dir>/colors */
+    ThemeWatch watch_config;  /* xisdesk.conf itself */
     uint64_t theme_due_ms;    /* pending theme reload, 0 = none */
+    uint64_t config_due_ms;   /* pending config reload, 0 = none */
 
     MenuState menu;
     ConfirmState confirm;
@@ -320,6 +327,7 @@ struct App {
 
 static void menu_close(App *app);
 static void menu_redraw(App *app);
+static void rebuild_outputs(App *app, int forced);
 
 static volatile sig_atomic_t g_stop;
 
@@ -605,6 +613,18 @@ static void load_config(App *app)
 }
 
 
+/* Command-line overrides win over the config file, at startup and
+ * after every live reload of it. Per-output sections still win over
+ * these for their output, as they did before. */
+static void apply_cli_overrides(App *app)
+{
+    if (app->cli_desktop_dir[0])
+        snprintf(app->desktop_dir, sizeof(app->desktop_dir), "%s",
+                 app->cli_desktop_dir);
+    if (app->cli_icon_size)
+        app->icon_size = app->cli_icon_size;
+}
+
 /* ------------------------------------------------------------------ */
 /* session theme: kitheme colors, central theme / kiconfd font        */
 /* ------------------------------------------------------------------ */
@@ -878,6 +898,11 @@ static void arm_theme_watches(App *app)
      * when there is no central theme -- kiconfd.conf changing is
      * what brings one into being, and that reload re-arms this. */
     arm_theme_watch(app, &app->watch_central, app->watch_central.path);
+    /* Our own config too: kiconf's desktop-icons frame (and hand
+     * edits) apply live, no --replace needed. Same parent-dir watch,
+     * so atomic saves, creation and deletion all register. */
+    config_path(path, sizeof(path));
+    arm_theme_watch(app, &app->watch_config, path);
 }
 
 static int theme_watch_hit(const ThemeWatch *w, const struct inotify_event *iev)
@@ -1533,6 +1558,33 @@ static void apply_theme_reload(App *app)
         redraw(app, out);
     }
     menu_redraw(app); /* no-op when closed */
+}
+
+/* xisdesk.conf changed (kiconf saved it, a hand edit, deletion --
+ * deletion just means defaults): re-read it, re-apply the CLI
+ * overrides on top, and rebuild the outputs. rebuild_outputs
+ * carries windows/items/selection over for outputs that survive
+ * unchanged and restores selection by filename for the rest; it
+ * also closes the context menu, whose output may have moved. A
+ * pending trash confirmation is untouched -- it holds its own copy
+ * of the path, and trashing a since-vanished item just fails with
+ * the usual error dialog. The theme state is re-read too because
+ * icon_theme/font in the config feed into it. */
+static void apply_config_reload(App *app)
+{
+    char old_icon_theme[128];
+    snprintf(old_icon_theme, sizeof(old_icon_theme), "%s", app->eff_icon_theme);
+    load_config(app);
+    apply_cli_overrides(app);
+    load_theme_state(app);
+    arm_theme_watches(app);
+    if (strcmp(old_icon_theme, app->eff_icon_theme) != 0)
+        clear_icon_cache(app);
+    rebuild_outputs(app, 0);
+    /* Outputs whose window was kept were not repainted above, but
+     * the icon theme or font may have changed under them. */
+    for (int i = 0; i < app->n_outs; i++)
+        redraw(app, &app->outs[i]);
 }
 
 /* ------------------------------------------------------------------ */
@@ -3584,6 +3636,7 @@ int main(int argc, char **argv)
     app.watch_kitheme.wd = -1;
     app.watch_kiconfd.wd = -1;
     app.watch_central.wd = -1;
+    app.watch_config.wd = -1;
     app.menu.hover = -1;
     app.confirm.pid = -1;
     app.confirm.pipe_fd = -1;
@@ -3604,9 +3657,10 @@ int main(int argc, char **argv)
         } else if (strcmp(argv[i], "--dump-items") == 0) {
             do_dump = 1;
         } else if (strcmp(argv[i], "--desktop-dir") == 0 && i + 1 < argc) {
-            expand_home(argv[++i], app.desktop_dir, sizeof(app.desktop_dir));
+            expand_home(argv[++i], app.cli_desktop_dir,
+                        sizeof(app.cli_desktop_dir));
         } else if (strcmp(argv[i], "--icon-size") == 0 && i + 1 < argc) {
-            app.icon_size = clamp_icon_size(atoi(argv[++i]));
+            app.cli_icon_size = clamp_icon_size(atoi(argv[++i]));
         } else {
             fprintf(stderr, "xisdesk: unknown option %s\n", argv[i]);
             usage(stderr);
@@ -3614,6 +3668,7 @@ int main(int argc, char **argv)
         }
     }
 
+    apply_cli_overrides(&app);
     if (do_dump)
         return dump_items(&app);
 
@@ -3690,6 +3745,12 @@ int main(int argc, char **argv)
             break;
 
         uint64_t now = now_ms();
+        if (app.config_due_ms && now >= app.config_due_ms) {
+            app.config_due_ms = 0;
+            app.theme_due_ms = 0; /* config reload re-reads the theme */
+            apply_config_reload(&app);
+            continue;
+        }
         if (app.theme_due_ms && now >= app.theme_due_ms) {
             app.theme_due_ms = 0;
             apply_theme_reload(&app);
@@ -3725,6 +3786,8 @@ int main(int argc, char **argv)
         uint64_t due = app.dock_due_ms;
         if (app.theme_due_ms && (!due || app.theme_due_ms < due))
             due = app.theme_due_ms;
+        if (app.config_due_ms && (!due || app.config_due_ms < due))
+            due = app.config_due_ms;
         for (int i = 0; i < app.n_outs; i++)
             if (app.outs[i].reload_due_ms &&
                 (!due || app.outs[i].reload_due_ms < due))
@@ -3778,6 +3841,8 @@ int main(int argc, char **argv)
                             /* Debounce: copying ten files in is one
                              * reload, not ten. */
                             app.outs[i].reload_due_ms = now_ms() + 100;
+                    if (theme_watch_hit(&app.watch_config, iev))
+                        app.config_due_ms = now_ms() + THEME_RELOAD_DEBOUNCE_MS;
                     if (theme_watch_hit(&app.watch_kitheme, iev) ||
                         theme_watch_hit(&app.watch_kiconfd, iev) ||
                         theme_watch_hit(&app.watch_central, iev))

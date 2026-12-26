@@ -169,6 +169,14 @@ margin=12
 font=DejaVu Serif Bold 12
 ```
 
+The file is watched and reloaded live (parent-directory inotify,
+150ms debounce, like the theme files): editing it by hand or saving
+from kiconf's desktop-icons frame applies without a restart --
+outputs, folders, sizes and spacing rebuild in place, selection is
+kept by filename, and deleting the file falls back to defaults.
+`--desktop-dir`/`--icon-size` keep winning over the file across
+reloads.
+
 `spacing`/`spacing_x`/`spacing_y`/`margin` work globally and per
 output. Per axis the most specific key wins: `[output:] spacing_x` >
 `[output:] spacing` > global `spacing_x` > global `spacing` > the

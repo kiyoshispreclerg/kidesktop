@@ -4475,3 +4475,115 @@ msgstr ""
 #: xiskeycapture.c:303
 msgid "Esc cancela. Uma tecla sozinha tambem vale: aperte-a e depois Enter."
 msgstr ""
+
+#: tabs/xisdesk.c
+msgid "(tema da sessao)"
+msgstr ""
+
+#: tabs/xisdesk.c
+msgid "Desligado"
+msgstr ""
+
+#: tabs/xisdesk.c
+msgid "Escolher pasta"
+msgstr ""
+
+#: tabs/xisdesk.c
+msgid "Espacamento horizontal:"
+msgstr ""
+
+#: tabs/xisdesk.c
+msgid "Espacamento vertical:"
+msgstr ""
+
+#: tabs/xisdesk.c
+msgid "Fonte:"
+msgstr ""
+
+#: tabs/xisdesk.c
+msgid "Icones sobre o papel de parede (xisdesk). Salvar grava xisdesk.conf e o xisdesk aplica na hora, sem reiniciar."
+msgstr ""
+
+#: tabs/xisdesk.c
+msgid "Ligado"
+msgstr ""
+
+#: tabs/xisdesk.c
+msgid "Limpar"
+msgstr ""
+
+#: tabs/xisdesk.c
+msgid "Lista personalizada: %s"
+msgstr ""
+
+#: tabs/xisdesk.c
+msgid "Margem:"
+msgstr ""
+
+#: tabs/xisdesk.c
+msgid "Monitor:"
+msgstr ""
+
+#: tabs/xisdesk.c
+msgid "Monitores:"
+msgstr ""
+
+#: tabs/xisdesk.c
+msgid "Mostrar icones:"
+msgstr ""
+
+#: tabs/xisdesk.c
+msgid "Nada mudou."
+msgstr ""
+
+#: tabs/xisdesk.c
+msgid "Nao foi possivel gravar xisdesk.conf."
+msgstr ""
+
+#: tabs/xisdesk.c
+msgid "Padrao (segue Monitores)"
+msgstr ""
+
+#: tabs/xisdesk.c
+msgid "Pasta..."
+msgstr ""
+
+#: tabs/xisdesk.c
+msgid "Pasta:"
+msgstr ""
+
+#: tabs/xisdesk.c
+msgid "Personalizar"
+msgstr ""
+
+#: tabs/xisdesk.c
+msgid "Por monitor"
+msgstr ""
+
+#: tabs/xisdesk.c
+msgid "Salvar icones da area de trabalho"
+msgstr ""
+
+#: tabs/xisdesk.c
+msgid "Salvo -- o xisdesk ja aplicou."
+msgstr ""
+
+#: tabs/xisdesk.c
+msgid "Somente o monitor principal"
+msgstr ""
+
+#: tabs/xisdesk.c
+msgid "Tamanho dos icones:"
+msgstr ""
+
+#: tabs/xisdesk.c
+msgid "Todos os monitores"
+msgstr ""
+
+#: tabs/xisdesk.c
+msgid "Vazio = mesma pasta dos outros monitores"
+msgstr ""
+
+#: tabs/xisdesk.c
+msgid "Vazio = pasta da area de trabalho do sistema"
+msgstr ""
