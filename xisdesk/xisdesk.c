@@ -2,12 +2,30 @@
  * xisdesk - desktop-icon layer for KiDesktop.
  *
  * A separate program from xisback (the wallpaper daemon): xisdesk puts
- * one transparent, sticky _NET_WM_WINDOW_TYPE_DESKTOP window over the
- * primary output and draws the contents of the user's Desktop folder
- * on it, in a column-flow grid with kifiles' icon-view metrics. Keeping
- * it separate means the wallpaper daemon stays a wallpaper daemon, and
- * the icon layer can be restarted (or not run at all) without touching
- * the wallpaper.
+ * one transparent, sticky _NET_WM_WINDOW_TYPE_DESKTOP window over each
+ * enabled output and draws a folder's contents on it, in a column-flow
+ * grid with kifiles' icon-view metrics. Keeping it separate means the
+ * wallpaper daemon stays a wallpaper daemon, and the icon layer can be
+ * restarted (or not run at all) without touching the wallpaper.
+ *
+ * Which outputs get icons, and which folder each shows, is config
+ * (~/.config/xisdesk.conf): by default only the primary output shows
+ * the XDG Desktop folder, exactly like 0.0.1; `outputs = all`, an
+ * explicit output list, and [output:<id>] sections (connector name or
+ * the stable "edid:..." identity shared/xis_outputs resolves, the same
+ * ids xisback/xispanel configs carry) turn more monitors on, each
+ * optionally with its own folder and icon size.
+ *
+ * The grid avoids panels/docks: _NET_WORKAREA cannot be trusted for
+ * this on multi-monitor (kiwm, like other WMs, publishes one rectangle
+ * for the whole screen -- the bounding box of every output's usable
+ * area, which contains the strip under another output's panel), so
+ * xisdesk reads the dock windows themselves (_NET_WM_WINDOW_TYPE_DOCK
+ * + _NET_WM_STRUT_PARTIAL, attributed to the output the dock sits on,
+ * the way kiwm's compute_output_workarea does) and keeps each grid out
+ * of the reserved edges of its own output. Dock map/unmap/move/resize
+ * and strut changes are subscribed, so moving a panel reorganizes the
+ * icons live.
  *
  * Stacking is deliberately not xisdesk's problem: xisback lowers every
  * layer window right after mapping it, so a restarted xisback lands
@@ -15,8 +33,8 @@
  * the WM above the desktop layer that is already there. There is no
  * watcher and no restack logic here on purpose -- see README.md.
  *
- * Clicks only land on the icons: the window's input shape is exactly
- * the union of the icon cells, so a click on empty desktop passes
+ * Clicks only land on the icons: each window's input shape is exactly
+ * the union of its icon cells, so a click on empty desktop passes
  * through to xisback and its click actions keep working. The price is
  * no rubber-band selection and no empty-area menu; both would need
  * the fullscreen window to eat clicks that are not xisdesk's to eat.
@@ -70,12 +88,14 @@
 #include <time.h>
 #include <unistd.h>
 
-#define XISDESK_VERSION "0.0.1"
+#define XISDESK_VERSION "0.0.2"
 #define MAX_ITEMS 512
+#define MAX_OUTPUT_CFGS 32
 #define DOUBLE_CLICK_MS 400
 #define GRID_MARGIN 6 /* kifiles icon view: margin 6, spacing 2, row 4, column 2 */
 #define GRID_COL_SPACING 2
 #define GRID_ROW_SPACING 4
+#define DOCK_RESCAN_DEBOUNCE_MS 50
 
 typedef struct {
     char *filename; /* basename, identity across reloads */
@@ -90,19 +110,88 @@ typedef struct {
 } Item;
 
 typedef struct {
-    char *key; /* icon name/path as resolved */
+    char *key; /* icon size + fallback flag + icon name/path as resolved */
     cairo_surface_t *surf; /* NULL is a cached miss */
 } IconCacheEntry;
 
+/* One [output:<id>] config section. id is a connector name or an
+ * "edid:..." identity, matched with xis_output_matches(). */
 typedef struct {
-    /* config */
-    int icon_size;
-    char icon_theme[128];
+    char id[XIS_OUTPUT_STR_LEN];
+    int has_enabled;
+    int enabled;
+    char desktop_dir[PATH_MAX]; /* "" = inherit the global folder */
+    int icon_size;              /* 0 = inherit the global size */
+} OutputCfg;
+
+/* A connected output as RandR + xis_outputs see it right now. */
+typedef struct {
+    XisOutput xo; /* connector name + EDID identity ("" if none) */
+    int x, y, w, h;
+    int primary;
+} RealOutput;
+
+typedef struct App App;
+
+/* Everything one enabled output owns: its window, grid, folder items,
+ * selection and inotify watch. Config, icon cache and the dock list
+ * are shared in App. */
+typedef struct {
+    char name[XIS_OUTPUT_STR_LEN]; /* connector name, for title/diagnostics */
+    char id[XIS_OUTPUT_STR_LEN];   /* EDID id, or "" -- identity across rebuilds */
+    int x, y, w, h;                /* output rectangle, root coordinates */
+    int primary;
     char desktop_dir[PATH_MAX];
+    int icon_size;
 
     Item *items;
     int n_items;
     int selected; /* index into items, -1 = none */
+
+    Window win;
+    Colormap colormap;
+    cairo_surface_t *win_surf;
+    cairo_surface_t *scene; /* offscreen render, also the shape-mask source */
+    int win_x, win_y, win_w, win_h;
+
+    /* grid geometry, window-relative */
+    int grid_x, grid_y, grid_w, grid_h;
+    int cell_w, cell_h, rows, cols, visible;
+
+    int inotify_wd;
+    uint64_t reload_due_ms; /* 0 = no pending reload */
+    uint64_t shape_hash;    /* last applied shapes; 0 = none applied yet */
+    int last_click_item;
+    uint64_t last_click_ms;
+
+    /* Last missing/empty-folder diagnostic printed, so a reload loop
+     * does not repeat it: the folder + state it was about. */
+    char warned_dir[PATH_MAX];
+    int warned_state; /* 0 = none, 1 = missing, 2 = empty */
+} OutputState;
+
+/* A mapped dock/panel window and the screen edge it reserves.
+ * Struts are screen-absolute by spec; ranges are the _PARTIAL
+ * start/end spans along the edge (only meaningful with has_partial). */
+typedef struct {
+    Window win;
+    int x, y, w, h; /* root coordinates */
+    long strut[4];  /* left, right, top, bottom */
+    long range[8];  /* l_start_y, l_end_y, r_start_y, r_end_y,
+                       t_start_x, t_end_x, b_start_x, b_end_x */
+    int has_partial;
+} Dock;
+
+struct App {
+    /* config */
+    int icon_size;
+    char icon_theme[128];
+    char desktop_dir[PATH_MAX]; /* global folder, resolved */
+    enum { OUTPUTS_PRIMARY, OUTPUTS_ALL, OUTPUTS_LIST } outputs_mode;
+    char outputs_list[MAX_OUTPUT_CFGS][XIS_OUTPUT_STR_LEN];
+    int n_outputs_list;
+    OutputCfg cfgs[MAX_OUTPUT_CFGS];
+    int n_cfgs;
 
     IconCacheEntry *cache;
     int n_cache, cap_cache;
@@ -110,33 +199,30 @@ typedef struct {
     Display *dpy;
     int screen;
     Window root;
-    Window win;
     Visual *visual;
     int depth;
-    Colormap colormap;
     int argb_mode; /* compositor + 32-bit visual: real transparency */
-    cairo_surface_t *win_surf;
-    cairo_surface_t *scene; /* offscreen render, also the shape-mask source */
-    int win_x, win_y, win_w, win_h;
-    char output_name[XIS_OUTPUT_STR_LEN];
 
-    /* grid geometry, window-relative */
-    int grid_x, grid_y, grid_w, grid_h;
-    int cell_w, cell_h, rows, cols, visible;
+    OutputState *outs;
+    int n_outs, cap_outs;
+    int n_real; /* connected outputs at last enumeration (workarea fallback) */
+
+    Dock *docks;
+    int n_docks, cap_docks;
+    uint64_t dock_due_ms; /* pending dock rescan, 0 = none */
+    int x_trapped;        /* an X error was swallowed while scanning */
 
     int rr_event_base;
     int xfixes_event_base;
     Atom atom_cm;        /* _NET_WM_CM_S<screen> */
     Atom atom_workarea;  /* _NET_WORKAREA */
+    Atom atom_wm_type;   /* _NET_WM_WINDOW_TYPE */
+    Atom atom_type_dock; /* _NET_WM_WINDOW_TYPE_DOCK */
+    Atom atom_strut;     /* _NET_WM_STRUT */
+    Atom atom_strut_partial;
 
     int inotify_fd;
-    int inotify_wd;
-    uint64_t reload_due_ms; /* 0 = no pending reload */
-
-    uint64_t shape_hash; /* last applied shapes; 0 = none applied yet */
-    int last_click_item;
-    uint64_t last_click_ms;
-} App;
+};
 
 static volatile sig_atomic_t g_stop;
 
@@ -163,6 +249,16 @@ static char *xstrdup(const char *s)
     return p;
 }
 
+static void *xrealloc(void *p, size_t n)
+{
+    void *q = realloc(p, n);
+    if (!q) {
+        fprintf(stderr, "xisdesk: out of memory\n");
+        exit(1);
+    }
+    return q;
+}
+
 static void trim(char *s)
 {
     char *end;
@@ -171,6 +267,11 @@ static void trim(char *s)
     end = s + strlen(s);
     while (end > s && isspace((unsigned char)end[-1]))
         *--end = '\0';
+}
+
+static int clamp_icon_size(int n)
+{
+    return n < 16 ? 16 : n > 128 ? 128 : n;
 }
 
 /* ------------------------------------------------------------------ */
@@ -185,6 +286,16 @@ static void config_path(char *out, size_t outsz)
         snprintf(out, outsz, "%s/xisdesk.conf", xdg);
     else
         snprintf(out, outsz, "%s/.config/xisdesk.conf", home && *home ? home : "/tmp");
+}
+
+/* Expand a leading ~/ (or a bare ~) in a configured folder. */
+static void expand_home(const char *in, char *out, size_t outsz)
+{
+    const char *home = getenv("HOME");
+    if (home && *home && in[0] == '~' && (in[1] == '/' || in[1] == '\0'))
+        snprintf(out, outsz, "%s%s", home, in + 1);
+    else
+        snprintf(out, outsz, "%s", in);
 }
 
 /* XDG_DESKTOP_DIR from user-dirs.dirs, the file xdg-user-dirs writes;
@@ -233,21 +344,92 @@ static int desktop_dir_from_user_dirs(char *out, size_t outsz)
     return found;
 }
 
+static int parse_bool(const char *val)
+{
+    return atoi(val) != 0 || strcasecmp(val, "true") == 0 ||
+           strcasecmp(val, "yes") == 0 || strcasecmp(val, "on") == 0;
+}
+
+/* outputs = primary | all | HDMI-1,edid:LGD:5a07:00000001,... */
+static void parse_outputs_value(App *app, const char *val)
+{
+    app->n_outputs_list = 0;
+    if (strcasecmp(val, "primary") == 0 || !*val) {
+        app->outputs_mode = OUTPUTS_PRIMARY;
+        return;
+    }
+    if (strcasecmp(val, "all") == 0) {
+        app->outputs_mode = OUTPUTS_ALL;
+        return;
+    }
+    app->outputs_mode = OUTPUTS_LIST;
+    char buf[2048];
+    snprintf(buf, sizeof(buf), "%s", val);
+    for (char *tok = strtok(buf, ","); tok && app->n_outputs_list < MAX_OUTPUT_CFGS;
+         tok = strtok(NULL, ",")) {
+        trim(tok);
+        if (*tok)
+            snprintf(app->outputs_list[app->n_outputs_list++],
+                     XIS_OUTPUT_STR_LEN, "%s", tok);
+    }
+    if (app->n_outputs_list == 0)
+        app->outputs_mode = OUTPUTS_PRIMARY;
+}
+
+static OutputCfg *cfg_for_section(App *app, const char *id)
+{
+    for (int i = 0; i < app->n_cfgs; i++)
+        if (strcmp(app->cfgs[i].id, id) == 0)
+            return &app->cfgs[i];
+    if (app->n_cfgs >= MAX_OUTPUT_CFGS)
+        return NULL;
+    OutputCfg *c = &app->cfgs[app->n_cfgs++];
+    memset(c, 0, sizeof(*c));
+    snprintf(c->id, sizeof(c->id), "%.*s", (int)sizeof(c->id) - 1, id);
+    return c;
+}
+
 static void load_config(App *app)
 {
     app->icon_size = 48;
     app->icon_theme[0] = '\0';
     app->desktop_dir[0] = '\0';
+    app->outputs_mode = OUTPUTS_PRIMARY;
+    app->n_outputs_list = 0;
+    app->n_cfgs = 0;
 
     char path[PATH_MAX];
     config_path(path, sizeof(path));
     FILE *f = fopen(path, "r");
     if (f) {
         char line[PATH_MAX + 128];
+        OutputCfg *section = NULL; /* NULL = global keys */
+        int in_unknown_section = 0;
         while (fgets(line, sizeof(line), f)) {
             char *hash = strchr(line, '#');
             if (hash)
                 *hash = '\0';
+            trim(line);
+            if (!*line)
+                continue;
+            if (line[0] == '[') {
+                section = NULL;
+                in_unknown_section = 1;
+                size_t len = strlen(line);
+                if (len > 9 && line[len - 1] == ']' &&
+                    strncmp(line, "[output:", 8) == 0) {
+                    line[len - 1] = '\0';
+                    char *id = line + 8;
+                    trim(id);
+                    if (*id) {
+                        section = cfg_for_section(app, id);
+                        in_unknown_section = section == NULL;
+                    }
+                }
+                continue;
+            }
+            if (in_unknown_section)
+                continue;
             char *eq = strchr(line, '=');
             if (!eq)
                 continue;
@@ -255,20 +437,28 @@ static void load_config(App *app)
             char *key = line, *val = eq + 1;
             trim(key);
             trim(val);
-            if (strcmp(key, "icon_size") == 0)
+            if (section) {
+                if (strcmp(key, "enabled") == 0) {
+                    section->has_enabled = 1;
+                    section->enabled = parse_bool(val);
+                } else if (strcmp(key, "desktop_dir") == 0)
+                    expand_home(val, section->desktop_dir,
+                                sizeof(section->desktop_dir));
+                else if (strcmp(key, "icon_size") == 0)
+                    section->icon_size = clamp_icon_size(atoi(val));
+            } else if (strcmp(key, "icon_size") == 0)
                 app->icon_size = atoi(val);
             else if (strcmp(key, "icon_theme") == 0)
                 snprintf(app->icon_theme, sizeof(app->icon_theme), "%s", val);
             else if (strcmp(key, "desktop_dir") == 0)
-                snprintf(app->desktop_dir, sizeof(app->desktop_dir), "%s", val);
+                expand_home(val, app->desktop_dir, sizeof(app->desktop_dir));
+            else if (strcmp(key, "outputs") == 0)
+                parse_outputs_value(app, val);
         }
         fclose(f);
     }
 
-    if (app->icon_size < 16)
-        app->icon_size = 16;
-    if (app->icon_size > 128)
-        app->icon_size = 128;
+    app->icon_size = clamp_icon_size(app->icon_size);
 
     if (!app->desktop_dir[0] && !desktop_dir_from_user_dirs(app->desktop_dir, sizeof(app->desktop_dir))) {
         const char *home = getenv("HOME");
@@ -280,19 +470,19 @@ static void load_config(App *app)
 /* items                                                               */
 /* ------------------------------------------------------------------ */
 
-static void free_items(App *app)
+static void free_items(OutputState *out)
 {
-    for (int i = 0; i < app->n_items; i++) {
-        free(app->items[i].filename);
-        free(app->items[i].path);
-        free(app->items[i].label);
-        free(app->items[i].icon);
-        free(app->items[i].exec);
-        free(app->items[i].url);
+    for (int i = 0; i < out->n_items; i++) {
+        free(out->items[i].filename);
+        free(out->items[i].path);
+        free(out->items[i].label);
+        free(out->items[i].icon);
+        free(out->items[i].exec);
+        free(out->items[i].url);
     }
-    free(app->items);
-    app->items = NULL;
-    app->n_items = 0;
+    free(out->items);
+    out->items = NULL;
+    out->n_items = 0;
 }
 
 /* The locale suffixes a .desktop Name[<locale>] may use, most specific
@@ -437,26 +627,48 @@ static int item_cmp(const void *a, const void *b)
     return c ? c : strcmp(ia->filename, ib->filename);
 }
 
-static void load_items(App *app)
+/* A missing or empty folder means a transparent window with nothing
+ * on it -- say so, naming the folder, instead of failing silently.
+ * Once per (folder, state): reloads that change nothing stay quiet,
+ * and the warning re-arms once items appear. */
+static void warn_folder_state(OutputState *out, int state)
+{
+    if (state == 0) {
+        out->warned_state = 0;
+        out->warned_dir[0] = '\0';
+        return;
+    }
+    if (out->warned_state == state &&
+        strcmp(out->warned_dir, out->desktop_dir) == 0)
+        return;
+    out->warned_state = state;
+    snprintf(out->warned_dir, sizeof(out->warned_dir), "%s", out->desktop_dir);
+    fprintf(stderr, "xisdesk: %s: desktop folder %s %s; no icons there\n",
+            out->name[0] ? out->name : "?", out->desktop_dir,
+            state == 1 ? "does not exist or cannot be read" : "is empty");
+}
+
+static void load_items(OutputState *out)
 {
     char *keep_selected = NULL;
-    if (app->selected >= 0 && app->selected < app->n_items)
-        keep_selected = xstrdup(app->items[app->selected].filename);
-    free_items(app);
-    app->selected = -1;
+    if (out->selected >= 0 && out->selected < out->n_items)
+        keep_selected = xstrdup(out->items[out->selected].filename);
+    free_items(out);
+    out->selected = -1;
 
-    DIR *dir = opendir(app->desktop_dir);
+    DIR *dir = opendir(out->desktop_dir);
     if (!dir) {
+        warn_folder_state(out, 1);
         free(keep_selected);
         return;
     }
     int cap = 0;
     struct dirent *de;
-    while ((de = readdir(dir)) != NULL && app->n_items < MAX_ITEMS) {
+    while ((de = readdir(dir)) != NULL && out->n_items < MAX_ITEMS) {
         if (de->d_name[0] == '.')
             continue; /* hidden files and . / .. stay off the desktop */
         char path[PATH_MAX];
-        if (snprintf(path, sizeof(path), "%s/%s", app->desktop_dir, de->d_name) >= (int)sizeof(path))
+        if (snprintf(path, sizeof(path), "%s/%s", out->desktop_dir, de->d_name) >= (int)sizeof(path))
             continue;
         struct stat lst, st;
         if (lstat(path, &lst) != 0)
@@ -465,15 +677,11 @@ static void load_items(App *app)
         int have_stat = stat(path, &st) == 0; /* follows the link */
         int is_dir = have_stat && S_ISDIR(st.st_mode);
 
-        if (app->n_items == cap) {
+        if (out->n_items == cap) {
             cap = cap ? cap * 2 : 32;
-            app->items = realloc(app->items, (size_t)cap * sizeof(Item));
-            if (!app->items) {
-                fprintf(stderr, "xisdesk: out of memory\n");
-                exit(1);
-            }
+            out->items = xrealloc(out->items, (size_t)cap * sizeof(Item));
         }
-        Item *it = &app->items[app->n_items];
+        Item *it = &out->items[out->n_items];
         memset(it, 0, sizeof(*it));
         it->filename = xstrdup(de->d_name);
         it->path = xstrdup(path);
@@ -497,34 +705,37 @@ static void load_items(App *app)
         }
         if (it->is_desktop)
             parse_desktop_file(it);
-        app->n_items++;
+        out->n_items++;
     }
     closedir(dir);
 
-    if (app->n_items > 1)
-        qsort(app->items, (size_t)app->n_items, sizeof(Item), item_cmp);
+    if (out->n_items > 1)
+        qsort(out->items, (size_t)out->n_items, sizeof(Item), item_cmp);
     if (keep_selected) {
-        for (int i = 0; i < app->n_items; i++)
-            if (strcmp(app->items[i].filename, keep_selected) == 0)
-                app->selected = i;
+        for (int i = 0; i < out->n_items; i++)
+            if (strcmp(out->items[i].filename, keep_selected) == 0)
+                out->selected = i;
         free(keep_selected);
     }
+    warn_folder_state(out, out->n_items == 0 ? 2 : 0);
 }
 
-/* Resolved surfaces are cached by icon name/path for the process
- * lifetime (icon_size/theme only change across restarts in 0.0.1),
- * misses included, so a folder of 50 text files resolves once. */
-static cairo_surface_t *icon_surface_fallback(App *app, const char *icon, int fallback)
+/* Resolved surfaces are cached by icon name/path and size (outputs
+ * may use different sizes) for the process lifetime, misses included,
+ * so a folder of 50 text files resolves once. */
+static cairo_surface_t *icon_surface_fallback(App *app, OutputState *out,
+                                              const char *icon, int fallback)
 {
-    char cache_key[PATH_MAX + 2];
-    snprintf(cache_key, sizeof(cache_key), "%c%s", fallback ? 'f' : 'n', icon);
+    char cache_key[PATH_MAX + 16];
+    snprintf(cache_key, sizeof(cache_key), "%d%c%s", out->icon_size,
+             fallback ? 'f' : 'n', icon);
     for (int i = 0; i < app->n_cache; i++)
         if (strcmp(app->cache[i].key, cache_key) == 0)
             return app->cache[i].surf;
 
     /* 2x fetch headroom, like xispanel: the draw-time fit downscales
      * crisply instead of upscaling a just-big-enough bitmap. */
-    int fetch = app->icon_size * 2;
+    int fetch = out->icon_size * 2;
     cairo_surface_t *surf;
     if (icon[0] == '/')
         surf = xis_icon_load_file(icon, fetch);
@@ -537,11 +748,7 @@ static cairo_surface_t *icon_surface_fallback(App *app, const char *icon, int fa
 
     if (app->n_cache == app->cap_cache) {
         app->cap_cache = app->cap_cache ? app->cap_cache * 2 : 32;
-        app->cache = realloc(app->cache, (size_t)app->cap_cache * sizeof(IconCacheEntry));
-        if (!app->cache) {
-            fprintf(stderr, "xisdesk: out of memory\n");
-            exit(1);
-        }
+        app->cache = xrealloc(app->cache, (size_t)app->cap_cache * sizeof(IconCacheEntry));
     }
     app->cache[app->n_cache].key = xstrdup(cache_key);
     app->cache[app->n_cache].surf = surf;
@@ -549,18 +756,18 @@ static cairo_surface_t *icon_surface_fallback(App *app, const char *icon, int fa
     return surf;
 }
 
-static cairo_surface_t *icon_surface(App *app, const char *icon)
+static cairo_surface_t *icon_surface(App *app, OutputState *out, const char *icon)
 {
-    return icon_surface_fallback(app, icon, 1);
+    return icon_surface_fallback(app, out, icon, 1);
 }
 
 /* ------------------------------------------------------------------ */
 /* layout + drawing                                                    */
 /* ------------------------------------------------------------------ */
 
-static int label_font_px(const App *app)
+static int label_font_px(const OutputState *out)
 {
-    int px = app->icon_size * 13 / 48;
+    int px = out->icon_size * 13 / 48;
     return px < 11 ? 11 : px > 16 ? 16 : px;
 }
 
@@ -568,15 +775,15 @@ static int label_font_px(const App *app)
  * label wrapped to item width - 8, centered. The label gets two lines
  * (Pango ellipsizes past that), so every cell is the same height and
  * the grid stays a grid. */
-static void compute_layout(App *app)
+static void compute_layout(OutputState *out)
 {
-    app->cell_w = app->icon_size + 40;
+    out->cell_w = out->icon_size + 40;
 
     cairo_surface_t *tmp = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1, 1);
     cairo_t *cr = cairo_create(tmp);
     PangoLayout *layout = pango_cairo_create_layout(cr);
     PangoFontDescription *desc = pango_font_description_from_string("Sans");
-    pango_font_description_set_absolute_size(desc, label_font_px(app) * PANGO_SCALE);
+    pango_font_description_set_absolute_size(desc, label_font_px(out) * PANGO_SCALE);
     pango_layout_set_font_description(layout, desc);
     pango_layout_set_text(layout, "Ag", -1);
     int line_h = 0;
@@ -586,29 +793,29 @@ static void compute_layout(App *app)
     cairo_destroy(cr);
     cairo_surface_destroy(tmp);
 
-    app->cell_h = app->icon_size + 4 + line_h * 2;
+    out->cell_h = out->icon_size + 4 + line_h * 2;
 
-    int avail_w = app->grid_w - GRID_MARGIN * 2;
-    int avail_h = app->grid_h - GRID_MARGIN * 2;
-    app->rows = (avail_h + GRID_ROW_SPACING) / (app->cell_h + GRID_ROW_SPACING);
-    app->cols = (avail_w + GRID_COL_SPACING) / (app->cell_w + GRID_COL_SPACING);
-    if (app->rows < 1)
-        app->rows = 1;
-    if (app->cols < 1)
-        app->cols = 1;
-    app->visible = app->rows * app->cols;
-    if (app->visible > app->n_items)
-        app->visible = app->n_items;
+    int avail_w = out->grid_w - GRID_MARGIN * 2;
+    int avail_h = out->grid_h - GRID_MARGIN * 2;
+    out->rows = (avail_h + GRID_ROW_SPACING) / (out->cell_h + GRID_ROW_SPACING);
+    out->cols = (avail_w + GRID_COL_SPACING) / (out->cell_w + GRID_COL_SPACING);
+    if (out->rows < 1)
+        out->rows = 1;
+    if (out->cols < 1)
+        out->cols = 1;
+    out->visible = out->rows * out->cols;
+    if (out->visible > out->n_items)
+        out->visible = out->n_items;
 }
 
 /* Column flow, top to bottom then next column -- the classic desktop
  * arrangement, and what makes arrow-key movement predictable. */
-static void cell_rect(const App *app, int idx, int *x, int *y)
+static void cell_rect(const OutputState *out, int idx, int *x, int *y)
 {
-    int col = idx / app->rows;
-    int row = idx % app->rows;
-    *x = app->grid_x + GRID_MARGIN + col * (app->cell_w + GRID_COL_SPACING);
-    *y = app->grid_y + GRID_MARGIN + row * (app->cell_h + GRID_ROW_SPACING);
+    int col = idx / out->rows;
+    int row = idx % out->rows;
+    *x = out->grid_x + GRID_MARGIN + col * (out->cell_w + GRID_COL_SPACING);
+    *y = out->grid_y + GRID_MARGIN + row * (out->cell_h + GRID_ROW_SPACING);
 }
 
 static void rounded_rect(cairo_t *cr, double x, double y, double w, double h, double r)
@@ -621,13 +828,13 @@ static void rounded_rect(cairo_t *cr, double x, double y, double w, double h, do
     cairo_close_path(cr);
 }
 
-static void draw_label(App *app, cairo_t *cr, const char *text, int cell_x, int cell_y)
+static void draw_label(OutputState *out, cairo_t *cr, const char *text, int cell_x, int cell_y)
 {
     PangoLayout *layout = pango_cairo_create_layout(cr);
     PangoFontDescription *desc = pango_font_description_from_string("Sans");
-    pango_font_description_set_absolute_size(desc, label_font_px(app) * PANGO_SCALE);
+    pango_font_description_set_absolute_size(desc, label_font_px(out) * PANGO_SCALE);
     pango_layout_set_font_description(layout, desc);
-    pango_layout_set_width(layout, (app->cell_w - 8) * PANGO_SCALE);
+    pango_layout_set_width(layout, (out->cell_w - 8) * PANGO_SCALE);
     pango_layout_set_wrap(layout, PANGO_WRAP_WORD_CHAR);
     pango_layout_set_alignment(layout, PANGO_ALIGN_CENTER);
     pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_END);
@@ -635,7 +842,7 @@ static void draw_label(App *app, cairo_t *cr, const char *text, int cell_x, int 
     pango_layout_set_text(layout, text, -1);
 
     double lx = cell_x + 4;
-    double ly = cell_y + app->icon_size + 4;
+    double ly = cell_y + out->icon_size + 4;
     /* Shadow first, offset a pixel: white text has to survive a white
      * wallpaper, and the shadow is what does that work. */
     cairo_set_source_rgba(cr, 0, 0, 0, 0.65);
@@ -649,41 +856,41 @@ static void draw_label(App *app, cairo_t *cr, const char *text, int cell_x, int 
     g_object_unref(layout);
 }
 
-static void render_scene(App *app, cairo_t *cr)
+static void render_scene(App *app, OutputState *out, cairo_t *cr)
 {
     cairo_save(cr);
     cairo_set_operator(cr, CAIRO_OPERATOR_CLEAR);
     cairo_paint(cr);
     cairo_restore(cr);
 
-    for (int i = 0; i < app->visible; i++) {
-        Item *it = &app->items[i];
+    for (int i = 0; i < out->visible; i++) {
+        Item *it = &out->items[i];
         int cx, cy;
-        cell_rect(app, i, &cx, &cy);
+        cell_rect(out, i, &cx, &cy);
 
-        if (i == app->selected) {
-            rounded_rect(cr, cx + 1, cy + 1, app->cell_w - 2, app->cell_h - 2, 6);
+        if (i == out->selected) {
+            rounded_rect(cr, cx + 1, cy + 1, out->cell_w - 2, out->cell_h - 2, 6);
             cairo_set_source_rgba(cr, 0.20, 0.45, 0.90, 0.45);
             cairo_fill(cr);
         }
 
-        cairo_surface_t *surf = icon_surface(app, it->icon);
-        double ix = cx + (app->cell_w - app->icon_size) / 2.0;
-        xis_icon_draw_scaled(cr, surf, ix, cy, app->icon_size);
+        cairo_surface_t *surf = icon_surface(app, out, it->icon);
+        double ix = cx + (out->cell_w - out->icon_size) / 2.0;
+        xis_icon_draw_scaled(cr, surf, ix, cy, out->icon_size);
 
         if (it->is_link) {
             /* Symlink emblem, bottom-right at ~40% of the icon, the
              * way file managers mark a link without hiding its target. */
-            int esz = app->icon_size * 2 / 5;
-            cairo_surface_t *emblem = icon_surface_fallback(app, "emblem-symbolic-link", 0);
+            int esz = out->icon_size * 2 / 5;
+            cairo_surface_t *emblem = icon_surface_fallback(app, out, "emblem-symbolic-link", 0);
             if (!emblem)
-                emblem = icon_surface_fallback(app, "inode-symlink", 0);
+                emblem = icon_surface_fallback(app, out, "inode-symlink", 0);
             if (emblem)
-                xis_icon_draw_scaled(cr, emblem, ix + app->icon_size - esz,
-                                     cy + app->icon_size - esz, esz);
+                xis_icon_draw_scaled(cr, emblem, ix + out->icon_size - esz,
+                                     cy + out->icon_size - esz, esz);
         }
 
-        draw_label(app, cr, it->label, cx, cy);
+        draw_label(out, cr, it->label, cx, cy);
     }
 }
 
@@ -701,37 +908,37 @@ static uint64_t fnv1a(uint64_t h, const void *data, size_t len)
     return h;
 }
 
-static void apply_shapes(App *app)
+static void apply_shapes(App *app, OutputState *out)
 {
-    if (app->win == None)
+    if (out->win == None)
         return;
 
     XRectangle *rects = NULL;
-    if (app->visible > 0) {
-        rects = malloc((size_t)app->visible * sizeof(XRectangle));
+    if (out->visible > 0) {
+        rects = malloc((size_t)out->visible * sizeof(XRectangle));
         if (!rects)
             return;
-        for (int i = 0; i < app->visible; i++) {
+        for (int i = 0; i < out->visible; i++) {
             int cx, cy;
-            cell_rect(app, i, &cx, &cy);
+            cell_rect(out, i, &cx, &cy);
             rects[i].x = (short)cx;
             rects[i].y = (short)cy;
-            rects[i].width = (unsigned short)app->cell_w;
-            rects[i].height = (unsigned short)app->cell_h;
+            rects[i].width = (unsigned short)out->cell_w;
+            rects[i].height = (unsigned short)out->cell_h;
         }
     }
 
     /* Bounding mask bits, fallback mode only. */
     unsigned char *bits = NULL;
     int stride = 0;
-    if (!app->argb_mode && app->scene) {
-        int w = app->win_w, h = app->win_h;
+    if (!app->argb_mode && out->scene) {
+        int w = out->win_w, h = out->win_h;
         stride = (w + 7) / 8;
         bits = calloc((size_t)stride, (size_t)h);
         if (bits) {
-            cairo_surface_flush(app->scene);
-            unsigned char *data = cairo_image_surface_get_data(app->scene);
-            int sstride = cairo_image_surface_get_stride(app->scene);
+            cairo_surface_flush(out->scene);
+            unsigned char *data = cairo_image_surface_get_data(out->scene);
+            int sstride = cairo_image_surface_get_stride(out->scene);
             for (int y = 0; y < h; y++) {
                 uint32_t *row = (uint32_t *)(void *)(data + y * sstride);
                 for (int x = 0; x < w; x++) {
@@ -750,163 +957,461 @@ static void apply_shapes(App *app)
      * mode would repaint forever. */
     uint64_t hash = 1469598103934665603ULL;
     hash = fnv1a(hash, &app->argb_mode, sizeof(app->argb_mode));
-    hash = fnv1a(hash, &app->visible, sizeof(app->visible));
+    hash = fnv1a(hash, &out->visible, sizeof(out->visible));
     if (rects)
-        hash = fnv1a(hash, rects, (size_t)app->visible * sizeof(XRectangle));
+        hash = fnv1a(hash, rects, (size_t)out->visible * sizeof(XRectangle));
     if (bits)
-        hash = fnv1a(hash, bits, (size_t)stride * (size_t)app->win_h);
-    if (hash == app->shape_hash) {
+        hash = fnv1a(hash, bits, (size_t)stride * (size_t)out->win_h);
+    if (hash == out->shape_hash) {
         free(rects);
         free(bits);
         return;
     }
-    app->shape_hash = hash;
+    out->shape_hash = hash;
 
-    XShapeCombineRectangles(app->dpy, app->win, ShapeInput, 0, 0, rects, app->visible,
+    XShapeCombineRectangles(app->dpy, out->win, ShapeInput, 0, 0, rects, out->visible,
                             ShapeSet, Unsorted);
     free(rects);
 
     if (app->argb_mode || !bits) {
-        XShapeCombineMask(app->dpy, app->win, ShapeBounding, 0, 0, None, ShapeSet);
+        XShapeCombineMask(app->dpy, out->win, ShapeBounding, 0, 0, None, ShapeSet);
         free(bits);
         return;
     }
-    Pixmap mask = XCreatePixmap(app->dpy, app->win, (unsigned)app->win_w,
-                                (unsigned)app->win_h, 1);
+    Pixmap mask = XCreatePixmap(app->dpy, out->win, (unsigned)out->win_w,
+                                (unsigned)out->win_h, 1);
     GC gc = XCreateGC(app->dpy, mask, 0, NULL);
     /* XYBitmap PutImage paints 1-bits with the GC foreground and
      * 0-bits with the background; the defaults invert the mask. */
     XSetForeground(app->dpy, gc, 1);
     XSetBackground(app->dpy, gc, 0);
     XImage *img = XCreateImage(app->dpy, app->visual, 1, XYBitmap, 0, (char *)bits,
-                               (unsigned)app->win_w, (unsigned)app->win_h, 8, stride);
+                               (unsigned)out->win_w, (unsigned)out->win_h, 8, stride);
     if (img) {
         img->byte_order = LSBFirst;
         img->bitmap_bit_order = LSBFirst;
         XPutImage(app->dpy, mask, gc, img, 0, 0, 0, 0,
-                  (unsigned)app->win_w, (unsigned)app->win_h);
+                  (unsigned)out->win_w, (unsigned)out->win_h);
         img->data = NULL; /* bits stays ours */
         XDestroyImage(img);
     }
-    XShapeCombineMask(app->dpy, app->win, ShapeBounding, 0, 0, mask, ShapeSet);
+    XShapeCombineMask(app->dpy, out->win, ShapeBounding, 0, 0, mask, ShapeSet);
     XFreeGC(app->dpy, gc);
     XFreePixmap(app->dpy, mask);
     free(bits);
 }
 
-static void redraw(App *app)
+static void redraw(App *app, OutputState *out)
 {
-    if (app->win == None || !app->win_surf)
+    if (out->win == None || !out->win_surf)
         return;
-    if (!app->scene || cairo_image_surface_get_width(app->scene) != app->win_w ||
-        cairo_image_surface_get_height(app->scene) != app->win_h) {
-        if (app->scene)
-            cairo_surface_destroy(app->scene);
-        app->scene = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, app->win_w, app->win_h);
+    if (!out->scene || cairo_image_surface_get_width(out->scene) != out->win_w ||
+        cairo_image_surface_get_height(out->scene) != out->win_h) {
+        if (out->scene)
+            cairo_surface_destroy(out->scene);
+        out->scene = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, out->win_w, out->win_h);
     }
-    cairo_t *cr = cairo_create(app->scene);
-    render_scene(app, cr);
+    cairo_t *cr = cairo_create(out->scene);
+    render_scene(app, out, cr);
     cairo_destroy(cr);
 
     /* Shapes before painting: changing the bounding shape exposes
      * newly-visible regions, which the server fills with the window
      * background -- painting first would have that fill land on top
      * of the icons. */
-    apply_shapes(app);
-    cr = cairo_create(app->win_surf);
+    apply_shapes(app, out);
+    cr = cairo_create(out->win_surf);
     cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
-    cairo_set_source_surface(cr, app->scene, 0, 0);
+    cairo_set_source_surface(cr, out->scene, 0, 0);
     cairo_paint(cr);
     cairo_destroy(cr);
-    cairo_surface_flush(app->win_surf);
+    cairo_surface_flush(out->win_surf);
     XFlush(app->dpy);
 }
 
 /* ------------------------------------------------------------------ */
-/* output + window                                                     */
+/* outputs                                                             */
 /* ------------------------------------------------------------------ */
 
-/* The primary output's rectangle (first connected with a CRTC when no
- * primary is set, whole screen when RandR has nothing to say). Icons
- * live on one output only: duplicating the same Desktop folder on
- * every monitor is what nobody wants, and a window per output would
- * still have to pick one to actually show them on. */
-static void primary_output_rect(App *app, int *x, int *y, int *w, int *h)
+/* Connected outputs with geometry and primary flag. Identity (name +
+ * EDID id) comes from shared/xis_outputs, the same listing xisback
+ * resolves its layers against; geometry/primary from RandR directly,
+ * matched by connector name. No RandR outputs at all (headless,
+ * ancient server): one synthetic "*" output covering the screen. */
+static int list_real_outputs(App *app, RealOutput *real, int max, int forced)
 {
-    *x = 0;
-    *y = 0;
-    *w = DisplayWidth(app->dpy, app->screen);
-    *h = DisplayHeight(app->dpy, app->screen);
-    snprintf(app->output_name, sizeof(app->output_name), "*");
+    XisOutput outs[XIS_MAX_OUTPUTS];
+    int n = xis_list_outputs(app->dpy, outs, XIS_MAX_OUTPUTS, forced);
+    if (n > max)
+        n = max;
+    for (int i = 0; i < n; i++) {
+        memset(&real[i], 0, sizeof(real[i]));
+        real[i].xo = outs[i];
+    }
 
-    XRRScreenResources *res = XRRGetScreenResourcesCurrent(app->dpy, app->root);
-    if (!res)
-        return;
-    RROutput primary = XRRGetOutputPrimary(app->dpy, app->root);
-    for (int pass = 0; pass < 2; pass++) {
+    XRRScreenResources *res = forced ? XRRGetScreenResources(app->dpy, app->root)
+                                     : XRRGetScreenResourcesCurrent(app->dpy, app->root);
+    if (res) {
+        RROutput primary = XRRGetOutputPrimary(app->dpy, app->root);
         for (int i = 0; i < res->noutput; i++) {
-            if (pass == 0 && primary && res->outputs[i] != primary)
-                continue;
             XRROutputInfo *oi = XRRGetOutputInfo(app->dpy, res, res->outputs[i]);
             if (!oi)
                 continue;
-            int done = 0;
             if (oi->connection == RR_Connected && oi->crtc) {
                 XRRCrtcInfo *ci = XRRGetCrtcInfo(app->dpy, res, oi->crtc);
                 if (ci) {
-                    *x = ci->x;
-                    *y = ci->y;
-                    *w = (int)ci->width;
-                    *h = (int)ci->height;
-                    snprintf(app->output_name, sizeof(app->output_name), "%s", oi->name);
+                    for (int j = 0; j < n; j++) {
+                        if (strcmp(real[j].xo.name, oi->name) == 0) {
+                            real[j].x = ci->x;
+                            real[j].y = ci->y;
+                            real[j].w = (int)ci->width;
+                            real[j].h = (int)ci->height;
+                            real[j].primary = primary && res->outputs[i] == primary;
+                        }
+                    }
                     XRRFreeCrtcInfo(ci);
-                    done = 1;
                 }
             }
             XRRFreeOutputInfo(oi);
-            if (done) {
-                XRRFreeScreenResources(res);
-                return;
-            }
         }
+        XRRFreeScreenResources(res);
     }
-    XRRFreeScreenResources(res);
+    /* Drop any the geometry pass could not place (raced a hotplug). */
+    int kept = 0;
+    for (int i = 0; i < n; i++)
+        if (real[i].w > 0 && real[i].h > 0)
+            real[kept++] = real[i];
+    n = kept;
+
+    if (n == 0) {
+        memset(&real[0], 0, sizeof(real[0]));
+        snprintf(real[0].xo.name, sizeof(real[0].xo.name), "*");
+        real[0].w = DisplayWidth(app->dpy, app->screen);
+        real[0].h = DisplayHeight(app->dpy, app->screen);
+        real[0].primary = 1;
+        return 1;
+    }
+    int any_primary = 0;
+    for (int i = 0; i < n; i++)
+        any_primary |= real[i].primary;
+    if (!any_primary)
+        real[0].primary = 1;
+    return n;
 }
 
-/* Grid area = output intersected with _NET_WORKAREA when the WM
- * publishes one, so a panel's strut keeps icons out from under it.
- * _NET_WORKAREA is per-desktop; the first entry is the best single
- * answer a sticky window can use. */
-static void update_grid_area(App *app)
+static const OutputCfg *cfg_matching(App *app, const XisOutput *xo)
 {
-    app->grid_x = 0;
-    app->grid_y = 0;
-    app->grid_w = app->win_w;
-    app->grid_h = app->win_h;
+    for (int i = 0; i < app->n_cfgs; i++)
+        if (xis_output_matches(xo, app->cfgs[i].id))
+            return &app->cfgs[i];
+    return NULL;
+}
 
+/* Whether this output gets icons. An explicit enabled= in its section
+ * wins either way (enabled=1 turns a non-primary output on even under
+ * outputs=primary; enabled=0 keeps one off even under outputs=all). */
+static int output_enabled(App *app, const RealOutput *r, const OutputCfg *cfg)
+{
+    if (cfg && cfg->has_enabled)
+        return cfg->enabled;
+    switch (app->outputs_mode) {
+    case OUTPUTS_ALL:
+        return 1;
+    case OUTPUTS_LIST:
+        for (int i = 0; i < app->n_outputs_list; i++)
+            if (xis_output_matches(&r->xo, app->outputs_list[i]))
+                return 1;
+        return 0;
+    case OUTPUTS_PRIMARY:
+    default:
+        return r->primary;
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* dock/panel avoidance                                                */
+/* ------------------------------------------------------------------ */
+
+/* Scanning other clients' windows races their destruction: a window
+ * can vanish between XQueryTree and the property read. Swallow X
+ * errors while a scan is in flight (and only then -- elsewhere an
+ * error is a bug worth hearing about, though a daemon still should
+ * not die of one, so report and carry on). */
+static App *g_app_for_errors;
+
+static int x_error_handler(Display *dpy, XErrorEvent *ev)
+{
+    (void)dpy;
+    if (g_app_for_errors && g_app_for_errors->x_trapped >= 0) {
+        g_app_for_errors->x_trapped++;
+        return 0;
+    }
+    fprintf(stderr, "xisdesk: X error %d (request %d.%d) on 0x%lx\n",
+            ev->error_code, ev->request_code, ev->minor_code,
+            (unsigned long)ev->resourceid);
+    return 0;
+}
+
+static int read_cardinals(App *app, Window win, Atom atom, long *out, int want)
+{
     Atom type;
     int format;
     unsigned long n, after;
     unsigned char *prop = NULL;
-    if (XGetWindowProperty(app->dpy, app->root, app->atom_workarea, 0, 4, False, XA_CARDINAL,
+    if (XGetWindowProperty(app->dpy, win, atom, 0, want, False, XA_CARDINAL,
+                           &type, &format, &n, &after, &prop) != Success ||
+        !prop || format != 32 || n < (unsigned long)want) {
+        if (prop)
+            XFree(prop);
+        return 0;
+    }
+    long *v = (long *)(void *)prop;
+    for (int i = 0; i < want; i++)
+        out[i] = v[i];
+    XFree(prop);
+    return 1;
+}
+
+static int window_is_dock(App *app, Window win)
+{
+    Atom type;
+    int format;
+    unsigned long n, after;
+    unsigned char *prop = NULL;
+    int dock = 0;
+    if (XGetWindowProperty(app->dpy, win, app->atom_wm_type, 0, 16, False, XA_ATOM,
                            &type, &format, &n, &after, &prop) == Success &&
-        prop && format == 32 && n >= 4) {
-        long *v = (long *)(void *)prop;
-        int wx = (int)v[0] - app->win_x, wy = (int)v[1] - app->win_y;
-        int ww = (int)v[2], wh = (int)v[3];
-        int x0 = wx > 0 ? wx : 0, y0 = wy > 0 ? wy : 0;
-        int x1 = wx + ww < app->win_w ? wx + ww : app->win_w;
-        int y1 = wy + wh < app->win_h ? wy + wh : app->win_h;
-        if (x1 > x0 && y1 > y0) {
-            app->grid_x = x0;
-            app->grid_y = y0;
-            app->grid_w = x1 - x0;
-            app->grid_h = y1 - y0;
-        }
+        prop && format == 32) {
+        Atom *atoms = (Atom *)(void *)prop;
+        for (unsigned long i = 0; i < n; i++)
+            if (atoms[i] == app->atom_type_dock)
+                dock = 1;
     }
     if (prop)
         XFree(prop);
+    return dock;
 }
+
+static int is_own_window(App *app, Window win)
+{
+    for (int i = 0; i < app->n_outs; i++)
+        if (app->outs[i].win == win)
+            return 1;
+    return 0;
+}
+
+/* Rebuild the dock list from the root's children. Only mapped docks
+ * reserve space: an autohidden panel that unmaps gives its edge back,
+ * and one that stays mapped with a zero strut reserves nothing either
+ * way. Each dock found gets PropertyChange+StructureNotify selected
+ * on it, so strut edits and moves/resizes trigger a rescan without
+ * waiting for the root-level events (which a reparenting WM may
+ * deliver against the frame instead). */
+static void scan_docks(App *app)
+{
+    Window root_ret, parent_ret, *children = NULL;
+    unsigned int n_children = 0;
+    app->n_docks = 0;
+
+    app->x_trapped = 0;
+    if (!XQueryTree(app->dpy, app->root, &root_ret, &parent_ret,
+                    &children, &n_children) || !children) {
+        app->x_trapped = -1;
+        if (children)
+            XFree(children);
+        return;
+    }
+    for (unsigned int i = 0; i < n_children; i++) {
+        Window win = children[i];
+        if (win == app->root || is_own_window(app, win))
+            continue;
+        if (!window_is_dock(app, win))
+            continue;
+        XWindowAttributes attrs;
+        if (!XGetWindowAttributes(app->dpy, win, &attrs))
+            continue;
+        if (attrs.map_state != IsViewable)
+            continue;
+        Dock d;
+        memset(&d, 0, sizeof(d));
+        d.win = win;
+        /* attrs.x/y are parent-relative (the WM frame, when there is
+         * one); the strut math wants root coordinates. */
+        int rx = attrs.x, ry = attrs.y;
+        Window child_ret;
+        if (XTranslateCoordinates(app->dpy, win, app->root, 0, 0,
+                                  &rx, &ry, &child_ret)) {
+            d.x = rx;
+            d.y = ry;
+        } else {
+            d.x = attrs.x;
+            d.y = attrs.y;
+        }
+        d.w = attrs.width;
+        d.h = attrs.height;
+        long v[12];
+        if (read_cardinals(app, win, app->atom_strut_partial, v, 12)) {
+            d.has_partial = 1;
+            memcpy(d.strut, v, sizeof(d.strut));
+            memcpy(d.range, v + 4, sizeof(d.range));
+        } else if (read_cardinals(app, win, app->atom_strut, v, 4)) {
+            memcpy(d.strut, v, sizeof(d.strut));
+        } else {
+            continue; /* a dock reserving nothing reserves nothing */
+        }
+        if (d.strut[0] <= 0 && d.strut[1] <= 0 && d.strut[2] <= 0 && d.strut[3] <= 0)
+            continue;
+        XSelectInput(app->dpy, win, PropertyChangeMask | StructureNotifyMask);
+        if (app->n_docks == app->cap_docks) {
+            app->cap_docks = app->cap_docks ? app->cap_docks * 2 : 8;
+            app->docks = xrealloc(app->docks, (size_t)app->cap_docks * sizeof(Dock));
+        }
+        app->docks[app->n_docks++] = d;
+    }
+    XFree(children);
+    XSync(app->dpy, False); /* collect any trapped BadWindow before untrapping */
+    app->x_trapped = -1;
+}
+
+/* Which output a dock belongs to: the one its center is inside, else
+ * the nearest -- kiwm's output_index_for_point() rule, and the reason
+ * one monitor's panel cannot eat into another's grid just for sharing
+ * a screen row/column with it. */
+static int dock_output_index(App *app, const Dock *d, const RealOutput *real, int n_real)
+{
+    (void)app;
+    int cx = d->x + d->w / 2, cy = d->y + d->h / 2;
+    int best = -1;
+    long best_d2 = 0;
+    for (int i = 0; i < n_real; i++) {
+        long dx = cx < real[i].x ? real[i].x - cx
+                  : cx >= real[i].x + real[i].w ? cx - (real[i].x + real[i].w - 1) : 0;
+        long dy = cy < real[i].y ? real[i].y - cy
+                  : cy >= real[i].y + real[i].h ? cy - (real[i].y + real[i].h - 1) : 0;
+        long d2 = dx * dx + dy * dy;
+        if (d2 == 0)
+            return i;
+        if (best < 0 || d2 < best_d2) {
+            best = i;
+            best_d2 = d2;
+        }
+    }
+    return best;
+}
+
+/* Grid area for one output: its rectangle minus the reserved edges
+ * of the docks attributed to it, mirroring kiwm's
+ * compute_output_workarea() -- struts are screen-absolute, so an
+ * output only loses space where its own rect overlaps the margin.
+ * _PARTIAL ranges are honored: a left strut spanning only the top
+ * half of the screen does not push icons on an output below it.
+ * Returns 1 when the grid rectangle changed. */
+static int update_grid_area(App *app, OutputState *out,
+                            const RealOutput *real, int n_real)
+{
+    int screen_w = DisplayWidth(app->dpy, app->screen);
+    int screen_h = DisplayHeight(app->dpy, app->screen);
+    long sl = 0, sr = 0, st = 0, sb = 0;
+
+    int my_index = -1;
+    for (int i = 0; i < n_real; i++)
+        if (strcmp(real[i].xo.name, out->name) == 0)
+            my_index = i;
+
+    for (int i = 0; i < app->n_docks; i++) {
+        const Dock *d = &app->docks[i];
+        if (my_index >= 0 && dock_output_index(app, d, real, n_real) != my_index)
+            continue;
+        /* Range spans: left/right run along y, top/bottom along x.
+         * No _PARTIAL (or a zero span) means the full edge. */
+        if (d->strut[0] > sl &&
+            (!d->has_partial || d->range[1] <= d->range[0] ||
+             (d->range[0] < out->y + out->h && d->range[1] >= out->y)))
+            sl = d->strut[0];
+        if (d->strut[1] > sr &&
+            (!d->has_partial || d->range[3] <= d->range[2] ||
+             (d->range[2] < out->y + out->h && d->range[3] >= out->y)))
+            sr = d->strut[1];
+        if (d->strut[2] > st &&
+            (!d->has_partial || d->range[5] <= d->range[4] ||
+             (d->range[4] < out->x + out->w && d->range[5] >= out->x)))
+            st = d->strut[2];
+        if (d->strut[3] > sb &&
+            (!d->has_partial || d->range[7] <= d->range[6] ||
+             (d->range[6] < out->x + out->w && d->range[7] >= out->x)))
+            sb = d->strut[3];
+    }
+
+    int ux = out->x > sl ? out->x : (int)sl;
+    int uy = out->y > st ? out->y : (int)st;
+    int right_edge = screen_w - (int)sr;
+    int bottom_edge = screen_h - (int)sb;
+    int orx = out->x + out->w < right_edge ? out->x + out->w : right_edge;
+    int ory = out->y + out->h < bottom_edge ? out->y + out->h : bottom_edge;
+
+    /* No dock windows at all but the WM publishes a workarea (it
+     * reserves space some other way): trust it only when there is a
+     * single output, the one case where the published rectangle is
+     * this output's and not every output's bounding box. */
+    if (app->n_docks == 0 && n_real == 1) {
+        long v[4];
+        if (read_cardinals(app, app->root, app->atom_workarea, v, 4)) {
+            if (v[0] > ux)
+                ux = (int)v[0];
+            if (v[1] > uy)
+                uy = (int)v[1];
+            if (v[0] + v[2] < orx)
+                orx = (int)(v[0] + v[2]);
+            if (v[1] + v[3] < ory)
+                ory = (int)(v[1] + v[3]);
+        }
+    }
+
+    int gx = ux - out->x, gy = uy - out->y;
+    int gw = orx > ux ? orx - ux : 0;
+    int gh = ory > uy ? ory - uy : 0;
+    if (gw <= 0 || gh <= 0) { /* struts ate the output; keep a sliver */
+        gx = 0;
+        gy = 0;
+        gw = out->w;
+        gh = out->h;
+    }
+    int changed = gx != out->grid_x || gy != out->grid_y ||
+                  gw != out->grid_w || gh != out->grid_h;
+    out->grid_x = gx;
+    out->grid_y = gy;
+    out->grid_w = gw;
+    out->grid_h = gh;
+    return changed;
+}
+
+/* Rescan docks and reorganize every grid they affect. */
+static void refresh_docks(App *app)
+{
+    scan_docks(app);
+    RealOutput real[XIS_MAX_OUTPUTS];
+    int n_real = list_real_outputs(app, real, XIS_MAX_OUTPUTS, 0);
+    app->n_real = n_real;
+    for (int i = 0; i < app->n_outs; i++) {
+        OutputState *out = &app->outs[i];
+        if (update_grid_area(app, out, real, n_real)) {
+            compute_layout(out);
+            redraw(app, out);
+        }
+    }
+}
+
+static void schedule_dock_rescan(App *app)
+{
+    /* Debounce: a panel animating, or a session starting twenty
+     * windows at once, is one rescan, not twenty. */
+    if (!app->dock_due_ms)
+        app->dock_due_ms = now_ms() + DOCK_RESCAN_DEBOUNCE_MS;
+}
+
+/* ------------------------------------------------------------------ */
+/* windows                                                             */
+/* ------------------------------------------------------------------ */
 
 static int compositor_present(App *app)
 {
@@ -930,46 +1435,34 @@ static Visual *find_argb_visual(App *app)
     return v;
 }
 
-static void destroy_window(App *app)
+static void destroy_output_window(App *app, OutputState *out)
 {
-    if (app->win_surf) {
-        cairo_surface_destroy(app->win_surf);
-        app->win_surf = NULL;
+    if (out->win_surf) {
+        cairo_surface_destroy(out->win_surf);
+        out->win_surf = NULL;
     }
-    if (app->scene) {
-        cairo_surface_destroy(app->scene);
-        app->scene = NULL;
+    if (out->scene) {
+        cairo_surface_destroy(out->scene);
+        out->scene = NULL;
     }
-    if (app->win != None) {
-        XDestroyWindow(app->dpy, app->win);
-        app->win = None;
+    if (out->win != None) {
+        XDestroyWindow(app->dpy, out->win);
+        out->win = None;
     }
-    if (app->colormap) {
-        XFreeColormap(app->dpy, app->colormap);
-        app->colormap = 0;
+    if (out->colormap) {
+        XFreeColormap(app->dpy, out->colormap);
+        out->colormap = 0;
     }
+    out->shape_hash = 0;
 }
 
-/* (Re)create the window on the current primary output, in ARGB mode
- * when a compositor owns _NET_WM_CM_S<screen> and a 32-bit visual
- * exists, shape-fallback mode otherwise. Called at startup and
- * whenever RandR or the compositor selection changes under us. */
-static void rebuild_window(App *app)
+static void create_output_window(App *app, OutputState *out)
 {
-    int x, y, w, h;
-    primary_output_rect(app, &x, &y, &w, &h);
-
-    Visual *argb = find_argb_visual(app);
-    app->argb_mode = argb && compositor_present(app);
-    app->visual = app->argb_mode ? argb : DefaultVisual(app->dpy, app->screen);
-    app->depth = app->argb_mode ? 32 : DefaultDepth(app->dpy, app->screen);
-
-    destroy_window(app);
-    app->shape_hash = 0; /* new window, no shapes applied yet */
-    app->win_x = x;
-    app->win_y = y;
-    app->win_w = w;
-    app->win_h = h;
+    destroy_output_window(app, out);
+    out->win_x = out->x;
+    out->win_y = out->y;
+    out->win_w = out->w;
+    out->win_h = out->h;
 
     XSetWindowAttributes attrs;
     memset(&attrs, 0, sizeof(attrs));
@@ -978,49 +1471,194 @@ static void rebuild_window(App *app)
     attrs.override_redirect = False;
     unsigned long mask = CWBackPixel | CWBorderPixel | CWOverrideRedirect;
     if (app->argb_mode) {
-        app->colormap = XCreateColormap(app->dpy, app->root, app->visual, AllocNone);
-        attrs.colormap = app->colormap;
+        out->colormap = XCreateColormap(app->dpy, app->root, app->visual, AllocNone);
+        attrs.colormap = out->colormap;
         mask |= CWColormap;
     }
-    app->win = XCreateWindow(app->dpy, app->root, x, y, (unsigned)w, (unsigned)h, 0,
+    out->win = XCreateWindow(app->dpy, app->root, out->x, out->y,
+                             (unsigned)out->w, (unsigned)out->h, 0,
                              app->depth, InputOutput, app->visual, mask, &attrs);
 
     char title[128];
-    snprintf(title, sizeof(title), "xisdesk:%s", app->output_name);
-    XStoreName(app->dpy, app->win, title);
+    snprintf(title, sizeof(title), "xisdesk:%s", out->name);
+    XStoreName(app->dpy, out->win, title);
     XClassHint ch = { (char *)"xisdesk", (char *)"xisdesk" };
-    XSetClassHint(app->dpy, app->win, &ch);
+    XSetClassHint(app->dpy, out->win, &ch);
 
-    Atom wm_type = XInternAtom(app->dpy, "_NET_WM_WINDOW_TYPE", False);
     Atom wm_type_desktop = XInternAtom(app->dpy, "_NET_WM_WINDOW_TYPE_DESKTOP", False);
-    XChangeProperty(app->dpy, app->win, wm_type, XA_ATOM, 32, PropModeReplace,
+    XChangeProperty(app->dpy, out->win, app->atom_wm_type, XA_ATOM, 32, PropModeReplace,
                     (unsigned char *)&wm_type_desktop, 1);
     Atom wm_desktop = XInternAtom(app->dpy, "_NET_WM_DESKTOP", False);
     long sticky = 0xFFFFFFFFL;
-    XChangeProperty(app->dpy, app->win, wm_desktop, XA_CARDINAL, 32, PropModeReplace,
+    XChangeProperty(app->dpy, out->win, wm_desktop, XA_CARDINAL, 32, PropModeReplace,
                     (unsigned char *)&sticky, 1);
     /* Prefer not to bypass the compositor, same as xisback: an
      * output-sized window is exactly what unredirect heuristics eat,
      * and this one's transparency only works composited. */
     Atom bypass = XInternAtom(app->dpy, "_NET_WM_BYPASS_COMPOSITOR", False);
     long bypass_val = 2;
-    XChangeProperty(app->dpy, app->win, bypass, XA_CARDINAL, 32, PropModeReplace,
+    XChangeProperty(app->dpy, out->win, bypass, XA_CARDINAL, 32, PropModeReplace,
                     (unsigned char *)&bypass_val, 1);
 
     XWMHints hints;
     memset(&hints, 0, sizeof(hints));
     hints.flags = InputHint;
     hints.input = True;
-    XSetWMHints(app->dpy, app->win, &hints);
+    XSetWMHints(app->dpy, out->win, &hints);
 
-    XSelectInput(app->dpy, app->win,
+    XSelectInput(app->dpy, out->win,
                  ButtonPressMask | KeyPressMask | ExposureMask | StructureNotifyMask);
 
-    app->win_surf = cairo_xlib_surface_create(app->dpy, app->win, app->visual, w, h);
-    update_grid_area(app);
-    compute_layout(app);
-    XMapWindow(app->dpy, app->win);
-    redraw(app);
+    out->win_surf = cairo_xlib_surface_create(app->dpy, out->win, app->visual,
+                                              out->w, out->h);
+    compute_layout(out);
+    XMapWindow(app->dpy, out->win);
+    redraw(app, out);
+}
+
+static void watch_output_dir(App *app, OutputState *out)
+{
+    out->inotify_wd = -1;
+    if (app->inotify_fd < 0)
+        return;
+    out->inotify_wd = inotify_add_watch(app->inotify_fd, out->desktop_dir,
+                                        IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO |
+                                            IN_MODIFY | IN_ATTRIB | IN_DELETE_SELF | IN_MOVE_SELF);
+}
+
+static void free_output_state(App *app, OutputState *out)
+{
+    destroy_output_window(app, out);
+    free_items(out);
+    if (app->inotify_fd >= 0 && out->inotify_wd >= 0)
+        inotify_rm_watch(app->inotify_fd, out->inotify_wd);
+}
+
+/* Identity for carrying state across a rebuild: the EDID id when the
+ * monitor has one (it survives connector renames), else the name. */
+static int same_output(const OutputState *out, const RealOutput *r)
+{
+    if (out->id[0] && r->xo.id[0])
+        return strcmp(out->id, r->xo.id) == 0;
+    return strcmp(out->name, r->xo.name) == 0;
+}
+
+/* (Re)build the enabled-output list from the live RandR state: at
+ * startup, on RandR changes (hotplug, primary change, geometry), and
+ * when the compositor comes or goes (the visual/depth may have to
+ * change, which means new windows). Outputs that survive with the
+ * same rectangle and mode keep their window, items and selection;
+ * selection is also carried by filename across a recreated window. */
+static void rebuild_outputs(App *app, int forced)
+{
+    Visual *argb = find_argb_visual(app);
+    int want_argb = argb && compositor_present(app);
+    int mode_changed = want_argb != app->argb_mode;
+    app->argb_mode = want_argb;
+    app->visual = app->argb_mode ? argb : DefaultVisual(app->dpy, app->screen);
+    app->depth = app->argb_mode ? 32 : DefaultDepth(app->dpy, app->screen);
+
+    RealOutput real[XIS_MAX_OUTPUTS];
+    int n_real = list_real_outputs(app, real, XIS_MAX_OUTPUTS, forced);
+    app->n_real = n_real;
+    scan_docks(app);
+
+    OutputState *old = app->outs;
+    int n_old = app->n_outs;
+    app->outs = NULL;
+    app->n_outs = 0;
+    app->cap_outs = 0;
+
+    for (int i = 0; i < n_real; i++) {
+        const OutputCfg *cfg = cfg_matching(app, &real[i].xo);
+        if (!output_enabled(app, &real[i], cfg))
+            continue;
+
+        OutputState out;
+        memset(&out, 0, sizeof(out));
+        out.selected = -1;
+        out.last_click_item = -1;
+        out.inotify_wd = -1;
+        snprintf(out.name, sizeof(out.name), "%s", real[i].xo.name);
+        snprintf(out.id, sizeof(out.id), "%s", real[i].xo.id);
+        out.x = real[i].x;
+        out.y = real[i].y;
+        out.w = real[i].w;
+        out.h = real[i].h;
+        out.primary = real[i].primary;
+        snprintf(out.desktop_dir, sizeof(out.desktop_dir), "%s",
+                 cfg && cfg->desktop_dir[0] ? cfg->desktop_dir : app->desktop_dir);
+        out.icon_size = cfg && cfg->icon_size ? cfg->icon_size : app->icon_size;
+
+        /* Carry the previous state for this output, if any. */
+        OutputState *prev = NULL;
+        for (int j = 0; j < n_old; j++)
+            if (same_output(&old[j], &real[i])) {
+                prev = &old[j];
+                break;
+            }
+        int keep_window = 0;
+        if (prev) {
+            out.items = prev->items;
+            out.n_items = prev->n_items;
+            out.selected = prev->selected;
+            out.last_click_item = prev->last_click_item;
+            out.last_click_ms = prev->last_click_ms;
+            out.warned_state = prev->warned_state;
+            snprintf(out.warned_dir, sizeof(out.warned_dir), "%s", prev->warned_dir);
+            prev->items = NULL;
+            prev->n_items = 0;
+            prev->selected = -1;
+            if (!mode_changed && prev->win != None &&
+                prev->win_x == out.x && prev->win_y == out.y &&
+                prev->win_w == out.w && prev->win_h == out.h &&
+                strcmp(prev->desktop_dir, out.desktop_dir) == 0 &&
+                prev->icon_size == out.icon_size) {
+                keep_window = 1;
+                out.win = prev->win;
+                out.colormap = prev->colormap;
+                out.win_surf = prev->win_surf;
+                out.scene = prev->scene;
+                out.win_x = prev->win_x;
+                out.win_y = prev->win_y;
+                out.win_w = prev->win_w;
+                out.win_h = prev->win_h;
+                out.grid_x = prev->grid_x;
+                out.grid_y = prev->grid_y;
+                out.grid_w = prev->grid_w;
+                out.grid_h = prev->grid_h;
+                out.shape_hash = prev->shape_hash;
+                out.inotify_wd = prev->inotify_wd;
+                prev->win = None;
+                prev->colormap = 0;
+                prev->win_surf = NULL;
+                prev->scene = NULL;
+                prev->inotify_wd = -1;
+            }
+        }
+
+        if (app->n_outs == app->cap_outs) {
+            app->cap_outs = app->cap_outs ? app->cap_outs * 2 : 4;
+            app->outs = xrealloc(app->outs, (size_t)app->cap_outs * sizeof(OutputState));
+        }
+        app->outs[app->n_outs] = out;
+        OutputState *o = &app->outs[app->n_outs];
+        app->n_outs++;
+
+        if (!keep_window) {
+            load_items(o); /* also restores selection by filename */
+            watch_output_dir(app, o);
+            update_grid_area(app, o, real, n_real);
+            create_output_window(app, o);
+        } else if (update_grid_area(app, o, real, n_real)) {
+            compute_layout(o);
+            redraw(app, o);
+        }
+    }
+
+    for (int j = 0; j < n_old; j++)
+        free_output_state(app, &old[j]);
+    free(old);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1068,11 +1706,11 @@ static char *strip_field_codes(const char *exec)
     return out;
 }
 
-static void launch_item(App *app, int idx)
+static void launch_item(App *app, OutputState *out, int idx)
 {
-    if (idx < 0 || idx >= app->n_items)
+    if (idx < 0 || idx >= out->n_items)
         return;
-    Item *it = &app->items[idx];
+    Item *it = &out->items[idx];
 
     char cmd[PATH_MAX + 512];
     if (it->url) {
@@ -1097,14 +1735,14 @@ static void launch_item(App *app, int idx)
 
     /* Launch feedback over the icon, same as the panel's launchers;
      * silently a no-op without a compositor. */
-    if (idx < app->visible) {
+    if (idx < out->visible) {
         int cx, cy;
-        cell_rect(app, idx, &cx, &cy);
-        cairo_surface_t *surf = icon_surface(app, it->icon);
+        cell_rect(out, idx, &cx, &cy);
+        cairo_surface_t *surf = icon_surface(app, out, it->icon);
         if (surf)
             xis_launchfx_trigger(app->dpy, app->screen, surf,
-                                 app->win_x + cx + app->cell_w / 2,
-                                 app->win_y + cy + app->icon_size / 2, app->icon_size);
+                                 out->win_x + cx + out->cell_w / 2,
+                                 out->win_y + cy + out->icon_size / 2, out->icon_size);
     }
     xis_spawn_detached(cmd);
 }
@@ -1113,72 +1751,80 @@ static void launch_item(App *app, int idx)
 /* events                                                              */
 /* ------------------------------------------------------------------ */
 
-static int item_at(App *app, int x, int y)
+static OutputState *output_for_window(App *app, Window win)
 {
-    for (int i = 0; i < app->visible; i++) {
+    for (int i = 0; i < app->n_outs; i++)
+        if (app->outs[i].win == win)
+            return &app->outs[i];
+    return NULL;
+}
+
+static int item_at(OutputState *out, int x, int y)
+{
+    for (int i = 0; i < out->visible; i++) {
         int cx, cy;
-        cell_rect(app, i, &cx, &cy);
-        if (x >= cx && x < cx + app->cell_w && y >= cy && y < cy + app->cell_h)
+        cell_rect(out, i, &cx, &cy);
+        if (x >= cx && x < cx + out->cell_w && y >= cy && y < cy + out->cell_h)
             return i;
     }
     return -1;
 }
 
-static void handle_button(App *app, XButtonEvent *ev)
+static void handle_button(App *app, OutputState *out, XButtonEvent *ev)
 {
     if (ev->button != Button1)
         return;
-    int idx = item_at(app, ev->x, ev->y);
+    int idx = item_at(out, ev->x, ev->y);
     if (idx < 0)
         return;
     /* Keyboard focus follows the click, like xisback's layer: arrow
      * keys and Enter only mean something once an icon is selected. */
-    XSetInputFocus(app->dpy, app->win, RevertToParent, CurrentTime);
+    XSetInputFocus(app->dpy, out->win, RevertToParent, CurrentTime);
     uint64_t now = now_ms();
-    int dbl = idx == app->last_click_item && now - app->last_click_ms <= DOUBLE_CLICK_MS;
-    app->last_click_item = idx;
-    app->last_click_ms = now;
-    app->selected = idx;
-    redraw(app);
+    int dbl = idx == out->last_click_item && now - out->last_click_ms <= DOUBLE_CLICK_MS;
+    out->last_click_item = idx;
+    out->last_click_ms = now;
+    out->selected = idx;
+    redraw(app, out);
     if (dbl)
-        launch_item(app, idx);
+        launch_item(app, out, idx);
 }
 
-static void handle_key(App *app, XKeyEvent *ev)
+static void handle_key(App *app, OutputState *out, XKeyEvent *ev)
 {
     KeySym ks = XLookupKeysym(ev, 0);
-    int sel = app->selected;
+    int sel = out->selected;
     switch (ks) {
     case XK_Up:
         sel = sel > 0 ? sel - 1 : 0;
         break;
     case XK_Down:
-        sel = sel < app->visible - 1 ? sel + 1 : sel;
-        if (sel < 0 && app->visible > 0)
+        sel = sel < out->visible - 1 ? sel + 1 : sel;
+        if (sel < 0 && out->visible > 0)
             sel = 0;
         break;
     case XK_Left:
-        sel = sel - app->rows >= 0 ? sel - app->rows : sel;
+        sel = sel - out->rows >= 0 ? sel - out->rows : sel;
         break;
     case XK_Right:
-        sel = sel + app->rows < app->visible ? sel + app->rows : sel;
-        if (sel < 0 && app->visible > 0)
+        sel = sel + out->rows < out->visible ? sel + out->rows : sel;
+        if (sel < 0 && out->visible > 0)
             sel = 0;
         break;
     case XK_Return:
     case XK_KP_Enter:
-        launch_item(app, app->selected);
+        launch_item(app, out, out->selected);
         return;
     case XK_Escape:
-        app->selected = -1;
-        redraw(app);
+        out->selected = -1;
+        redraw(app, out);
         return;
     default:
         return;
     }
-    if (sel >= 0 && sel < app->visible && sel != app->selected) {
-        app->selected = sel;
-        redraw(app);
+    if (sel >= 0 && sel < out->visible && sel != out->selected) {
+        out->selected = sel;
+        redraw(app, out);
     }
 }
 
@@ -1189,67 +1835,96 @@ static void handle_event(App *app, XEvent *ev)
 
     if (app->rr_event_base && ev->type == app->rr_event_base + RRScreenChangeNotify) {
         XRRUpdateConfiguration(ev);
-        rebuild_window(app);
+        rebuild_outputs(app, 1);
         return;
     }
     if (app->xfixes_event_base && ev->type == app->xfixes_event_base + XFixesSelectionNotify) {
         XFixesSelectionNotifyEvent *sev = (XFixesSelectionNotifyEvent *)ev;
         if (sev->selection == app->atom_cm) {
-            /* Compositor came or went: the window's visual/depth may
-             * have to change with it, which means a new window. */
+            /* Compositor came or went: the windows' visual/depth may
+             * have to change with it, which means new windows. */
             int want_argb = find_argb_visual(app) && compositor_present(app);
             if (want_argb != app->argb_mode)
-                rebuild_window(app);
+                rebuild_outputs(app, 0);
         }
         return;
     }
 
     switch (ev->type) {
-    case Expose:
-        if (ev->xexpose.window == app->win && ev->xexpose.count == 0)
-            redraw(app);
+    case Expose: {
+        OutputState *out = output_for_window(app, ev->xexpose.window);
+        if (out && ev->xexpose.count == 0)
+            redraw(app, out);
         break;
-    case ButtonPress:
-        if (ev->xbutton.window == app->win)
-            handle_button(app, &ev->xbutton);
+    }
+    case ButtonPress: {
+        OutputState *out = output_for_window(app, ev->xbutton.window);
+        if (out)
+            handle_button(app, out, &ev->xbutton);
         break;
-    case KeyPress:
-        if (ev->xkey.window == app->win)
-            handle_key(app, &ev->xkey);
+    }
+    case KeyPress: {
+        OutputState *out = output_for_window(app, ev->xkey.window);
+        if (out)
+            handle_key(app, out, &ev->xkey);
         break;
-    case ConfigureNotify:
-        if (ev->xconfigure.window == app->win &&
-            (ev->xconfigure.width != app->win_w || ev->xconfigure.height != app->win_h)) {
-            app->win_w = ev->xconfigure.width;
-            app->win_h = ev->xconfigure.height;
-            if (app->win_surf)
-                cairo_xlib_surface_set_size(app->win_surf, app->win_w, app->win_h);
-            update_grid_area(app);
-            compute_layout(app);
-            redraw(app);
+    }
+    case ConfigureNotify: {
+        OutputState *out = output_for_window(app, ev->xconfigure.window);
+        if (out) {
+            if (ev->xconfigure.width != out->win_w ||
+                ev->xconfigure.height != out->win_h ||
+                ev->xconfigure.x != out->win_x ||
+                ev->xconfigure.y != out->win_y) {
+                out->win_x = ev->xconfigure.x;
+                out->win_y = ev->xconfigure.y;
+                out->win_w = ev->xconfigure.width;
+                out->win_h = ev->xconfigure.height;
+                out->x = out->win_x;
+                out->y = out->win_y;
+                out->w = out->win_w;
+                out->h = out->win_h;
+                if (out->win_surf)
+                    cairo_xlib_surface_set_size(out->win_surf, out->win_w, out->win_h);
+                RealOutput real[XIS_MAX_OUTPUTS];
+                int n_real = list_real_outputs(app, real, XIS_MAX_OUTPUTS, 0);
+                update_grid_area(app, out, real, n_real);
+                compute_layout(out);
+                redraw(app, out);
+            }
+        } else if (ev->xconfigure.window != app->root) {
+            /* Some other top-level window moved/resized: it might be
+             * a dock (or a frame around one). Cheap filter: only a
+             * window whose type we have not checked costs a rescan,
+             * and the rescan itself is debounced. */
+            schedule_dock_rescan(app);
         }
         break;
+    }
+    case MapNotify:
+    case UnmapNotify:
+    case DestroyNotify:
+        /* A dock appearing, autohiding or going away changes the
+         * reserved edges. Our own windows are not docks. */
+        if (!is_own_window(app, ev->xmap.window))
+            schedule_dock_rescan(app);
+        break;
     case PropertyNotify:
-        if (ev->xproperty.window == app->root && ev->xproperty.atom == app->atom_workarea) {
-            update_grid_area(app);
-            compute_layout(app);
-            redraw(app);
+        if (ev->xproperty.window == app->root &&
+            ev->xproperty.atom == app->atom_workarea) {
+            schedule_dock_rescan(app);
+        } else if (ev->xproperty.atom == app->atom_strut_partial ||
+                   ev->xproperty.atom == app->atom_strut ||
+                   ev->xproperty.atom == app->atom_wm_type) {
+            /* Selected on dock windows in scan_docks(); a panel
+             * editing its strut (floating/gap flips, autohide
+             * thickness) reorganizes the grid without moving. */
+            schedule_dock_rescan(app);
         }
         break;
     default:
         break;
     }
-}
-
-static void watch_desktop_dir(App *app)
-{
-    app->inotify_fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
-    app->inotify_wd = -1;
-    if (app->inotify_fd < 0)
-        return;
-    app->inotify_wd = inotify_add_watch(app->inotify_fd, app->desktop_dir,
-                                        IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO |
-                                            IN_MODIFY | IN_ATTRIB | IN_DELETE_SELF | IN_MOVE_SELF);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1262,21 +1937,118 @@ static void usage(FILE *out)
             "usage: xisdesk [--desktop-dir PATH] [--icon-size N]\n"
             "               [--dump-items] [--help] [--version]\n"
             "\n"
-            "Desktop-icon layer over xisback. Config: ~/.config/xisdesk.conf\n"
-            "(icon_size, icon_theme, desktop_dir). See README.md.\n");
+            "Desktop-icon layer over xisback, one window per enabled\n"
+            "output. Config: ~/.config/xisdesk.conf (icon_size,\n"
+            "icon_theme, desktop_dir, outputs, [output:<id>] sections).\n"
+            "--desktop-dir/--icon-size override the global values;\n"
+            "per-output sections still win for their output.\n"
+            "--dump-items prints output<TAB>label<TAB>icon<TAB>path\n"
+            "per item of every enabled output, then exits.\n"
+            "See README.md.\n");
+}
+
+/* --dump-items without a display: the enabled set cannot be resolved
+ * against RandR, so name outputs as the config does (the primary is
+ * just "primary"). With a display, real connector names are used. */
+static int dump_items_no_display(App *app)
+{
+    typedef struct {
+        char name[XIS_OUTPUT_STR_LEN];
+        const OutputCfg *cfg;
+    } DumpOut;
+    DumpOut list[MAX_OUTPUT_CFGS];
+    int n = 0;
+    if (app->outputs_mode == OUTPUTS_LIST) {
+        for (int i = 0; i < app->n_outputs_list && n < MAX_OUTPUT_CFGS; i++) {
+            snprintf(list[n].name, sizeof(list[n].name), "%s", app->outputs_list[i]);
+            list[n].cfg = NULL;
+            for (int j = 0; j < app->n_cfgs; j++)
+                if (strcmp(app->cfgs[j].id, list[n].name) == 0)
+                    list[n].cfg = &app->cfgs[j];
+            if (!list[n].cfg || !list[n].cfg->has_enabled || list[n].cfg->enabled)
+                n++;
+        }
+    } else {
+        snprintf(list[0].name, sizeof(list[0].name), "%s",
+                 app->outputs_mode == OUTPUTS_ALL ? "all" : "primary");
+        list[0].cfg = NULL;
+        n = 1;
+    }
+    for (int j = 0; j < app->n_cfgs && n < MAX_OUTPUT_CFGS; j++) {
+        const OutputCfg *c = &app->cfgs[j];
+        if (!c->has_enabled || !c->enabled)
+            continue;
+        int dup = 0;
+        for (int i = 0; i < n; i++)
+            if (strcmp(list[i].name, c->id) == 0)
+                dup = 1;
+        if (!dup) {
+            snprintf(list[n].name, sizeof(list[n].name), "%s", c->id);
+            list[n].cfg = c;
+            n++;
+        }
+    }
+
+    for (int i = 0; i < n; i++) {
+        OutputState out;
+        memset(&out, 0, sizeof(out));
+        out.selected = -1;
+        out.inotify_wd = -1;
+        snprintf(out.name, sizeof(out.name), "%.*s", (int)sizeof(out.name) - 1, list[i].name);
+        snprintf(out.desktop_dir, sizeof(out.desktop_dir), "%s",
+                 list[i].cfg && list[i].cfg->desktop_dir[0]
+                     ? list[i].cfg->desktop_dir : app->desktop_dir);
+        out.icon_size = app->icon_size;
+        load_items(&out);
+        for (int k = 0; k < out.n_items; k++)
+            printf("%s\t%s\t%s\t%s\n", out.name, out.items[k].label,
+                   out.items[k].icon, out.items[k].path);
+        free_items(&out);
+    }
+    return 0;
+}
+
+static int dump_items(App *app)
+{
+    app->dpy = XOpenDisplay(NULL);
+    if (!app->dpy)
+        return dump_items_no_display(app);
+    app->screen = DefaultScreen(app->dpy);
+    app->root = RootWindow(app->dpy, app->screen);
+
+    RealOutput real[XIS_MAX_OUTPUTS];
+    int n_real = list_real_outputs(app, real, XIS_MAX_OUTPUTS, 1);
+    for (int i = 0; i < n_real; i++) {
+        const OutputCfg *cfg = cfg_matching(app, &real[i].xo);
+        if (!output_enabled(app, &real[i], cfg))
+            continue;
+        OutputState out;
+        memset(&out, 0, sizeof(out));
+        out.selected = -1;
+        out.inotify_wd = -1;
+        snprintf(out.name, sizeof(out.name), "%s", real[i].xo.name);
+        snprintf(out.desktop_dir, sizeof(out.desktop_dir), "%s",
+                 cfg && cfg->desktop_dir[0] ? cfg->desktop_dir : app->desktop_dir);
+        out.icon_size = app->icon_size;
+        load_items(&out);
+        for (int k = 0; k < out.n_items; k++)
+            printf("%s\t%s\t%s\t%s\n", out.name, out.items[k].label,
+                   out.items[k].icon, out.items[k].path);
+        free_items(&out);
+    }
+    XCloseDisplay(app->dpy);
+    return 0;
 }
 
 int main(int argc, char **argv)
 {
     App app;
     memset(&app, 0, sizeof(app));
-    app.selected = -1;
-    app.last_click_item = -1;
     app.inotify_fd = -1;
-    app.inotify_wd = -1;
+    app.x_trapped = -1;
     load_config(&app);
 
-    int dump_items = 0;
+    int do_dump = 0;
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
             usage(stdout);
@@ -1285,15 +2057,11 @@ int main(int argc, char **argv)
             printf("xisdesk %s\n", XISDESK_VERSION);
             return 0;
         } else if (strcmp(argv[i], "--dump-items") == 0) {
-            dump_items = 1;
+            do_dump = 1;
         } else if (strcmp(argv[i], "--desktop-dir") == 0 && i + 1 < argc) {
-            snprintf(app.desktop_dir, sizeof(app.desktop_dir), "%s", argv[++i]);
+            expand_home(argv[++i], app.desktop_dir, sizeof(app.desktop_dir));
         } else if (strcmp(argv[i], "--icon-size") == 0 && i + 1 < argc) {
-            app.icon_size = atoi(argv[++i]);
-            if (app.icon_size < 16)
-                app.icon_size = 16;
-            if (app.icon_size > 128)
-                app.icon_size = 128;
+            app.icon_size = clamp_icon_size(atoi(argv[++i]));
         } else {
             fprintf(stderr, "xisdesk: unknown option %s\n", argv[i]);
             usage(stderr);
@@ -1301,16 +2069,12 @@ int main(int argc, char **argv)
         }
     }
 
-    load_items(&app);
-    if (dump_items) {
-        for (int i = 0; i < app.n_items; i++)
-            printf("%s\t%s\t%s\n", app.items[i].label, app.items[i].icon, app.items[i].path);
-        return 0;
-    }
+    if (do_dump)
+        return dump_items(&app);
 
     /* One instance per session, flock'd like xisback's lock. A second
      * invocation has nothing useful to say to the first (no protocol
-     * in 0.0.1), so it just reports and exits. */
+     * yet), so it just reports and exits. */
     const char *rundir = getenv("XDG_RUNTIME_DIR");
     if (!rundir || !*rundir)
         rundir = "/tmp";
@@ -1334,10 +2098,16 @@ int main(int argc, char **argv)
     }
     app.screen = DefaultScreen(app.dpy);
     app.root = RootWindow(app.dpy, app.screen);
+    g_app_for_errors = &app;
+    XSetErrorHandler(x_error_handler);
     char cm_name[64];
     snprintf(cm_name, sizeof(cm_name), "_NET_WM_CM_S%d", app.screen);
     app.atom_cm = XInternAtom(app.dpy, cm_name, False);
     app.atom_workarea = XInternAtom(app.dpy, "_NET_WORKAREA", False);
+    app.atom_wm_type = XInternAtom(app.dpy, "_NET_WM_WINDOW_TYPE", False);
+    app.atom_type_dock = XInternAtom(app.dpy, "_NET_WM_WINDOW_TYPE_DOCK", False);
+    app.atom_strut = XInternAtom(app.dpy, "_NET_WM_STRUT", False);
+    app.atom_strut_partial = XInternAtom(app.dpy, "_NET_WM_STRUT_PARTIAL", False);
 
     int rr_error_base = 0;
     if (XRRQueryExtension(app.dpy, &app.rr_event_base, &rr_error_base))
@@ -1348,7 +2118,12 @@ int main(int argc, char **argv)
                                    XFixesSetSelectionOwnerNotifyMask |
                                        XFixesSelectionWindowDestroyNotifyMask |
                                        XFixesSelectionClientCloseNotifyMask);
-    XSelectInput(app.dpy, app.root, PropertyChangeMask);
+    /* PropertyChange for _NET_WORKAREA; SubstructureNotify so dock
+     * windows mapping/unmapping/moving (panels appearing, autohiding,
+     * being dragged to another edge) trigger a strut rescan. This
+     * fires for every top-level window, hence the debounce and the
+     * cheap filters in handle_event(). */
+    XSelectInput(app.dpy, app.root, PropertyChangeMask | SubstructureNotifyMask);
 
     struct sigaction sa;
     memset(&sa, 0, sizeof(sa));
@@ -1357,8 +2132,8 @@ int main(int argc, char **argv)
     sigaction(SIGINT, &sa, NULL);
     signal(SIGCHLD, SIG_IGN);
 
-    watch_desktop_dir(&app);
-    rebuild_window(&app);
+    app.inotify_fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+    rebuild_outputs(&app, 1);
 
     int xfd = ConnectionNumber(app.dpy);
     while (!g_stop) {
@@ -1373,13 +2148,24 @@ int main(int argc, char **argv)
             break;
 
         uint64_t now = now_ms();
-        if (app.reload_due_ms && now >= app.reload_due_ms) {
-            app.reload_due_ms = 0;
-            load_items(&app);
-            compute_layout(&app);
-            redraw(&app);
+        if (app.dock_due_ms && now >= app.dock_due_ms) {
+            app.dock_due_ms = 0;
+            refresh_docks(&app);
             continue;
         }
+        int reloaded = 0;
+        for (int i = 0; i < app.n_outs; i++) {
+            OutputState *out = &app.outs[i];
+            if (out->reload_due_ms && now >= out->reload_due_ms) {
+                out->reload_due_ms = 0;
+                load_items(out);
+                compute_layout(out);
+                redraw(&app, out);
+                reloaded = 1;
+            }
+        }
+        if (reloaded)
+            continue;
         xis_launchfx_tick(now);
 
         int timeout_ms = -1;
@@ -1389,8 +2175,13 @@ int main(int argc, char **argv)
             if (timeout_ms > 33)
                 timeout_ms = 33;
         }
-        if (app.reload_due_ms) {
-            int t = app.reload_due_ms > now ? (int)(app.reload_due_ms - now) : 0;
+        uint64_t due = app.dock_due_ms;
+        for (int i = 0; i < app.n_outs; i++)
+            if (app.outs[i].reload_due_ms &&
+                (!due || app.outs[i].reload_due_ms < due))
+                due = app.outs[i].reload_due_ms;
+        if (due) {
+            int t = due > now ? (int)(due - now) : 0;
             if (timeout_ms < 0 || t < timeout_ms)
                 timeout_ms = t;
         }
@@ -1415,14 +2206,25 @@ int main(int argc, char **argv)
         }
         if (nfds == 2 && (fds[1].revents & POLLIN)) {
             char buf[4096];
-            while (read(app.inotify_fd, buf, sizeof(buf)) > 0) {
+            ssize_t nread;
+            while ((nread = read(app.inotify_fd, buf, sizeof(buf))) > 0) {
+                for (char *p = buf; p < buf + nread;) {
+                    struct inotify_event *iev = (struct inotify_event *)(void *)p;
+                    for (int i = 0; i < app.n_outs; i++)
+                        if (app.outs[i].inotify_wd == iev->wd)
+                            /* Debounce: copying ten files in is one
+                             * reload, not ten. */
+                            app.outs[i].reload_due_ms = now_ms() + 100;
+                    p += sizeof(struct inotify_event) + iev->len;
+                }
             }
-            /* Debounce: copying ten files in is one reload, not ten. */
-            app.reload_due_ms = now_ms() + 100;
         }
     }
 
-    destroy_window(&app);
+    for (int i = 0; i < app.n_outs; i++)
+        free_output_state(&app, &app.outs[i]);
+    free(app.outs);
+    free(app.docks);
     if (app.inotify_fd >= 0)
         close(app.inotify_fd);
     XCloseDisplay(app.dpy);

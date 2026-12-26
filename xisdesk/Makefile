@@ -10,7 +10,8 @@ BINDIR := $(PREFIX)/bin
 # Shared sources are compiled directly in, same as every other program
 # here, so xisdesk stays independently buildable and installable (no
 # shared library to depend on at runtime). xis_icon.c is the themed
-# resolution xispanel also uses; xis_launchfx.c the launch feedback.
+# resolution xispanel also uses; xis_outputs.c the stable per-output
+# identity xisback uses; xis_launchfx.c the launch feedback.
 SHARED_SRC := ../shared/xis_icon.c ../shared/xis_icon_cache.c \
               ../shared/xis_outputs.c ../shared/xis_spawn.c \
               ../shared/xis_safefile.c ../shared/xis_launchfx.c \
