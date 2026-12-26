@@ -1835,12 +1835,14 @@ void toast_set_border_radius(int r);
  *
  * Unconditionally compiled (no headers/library needed to build this file
  * at all) -- pulse_available() is a runtime-only check for whether the
- * `pactl` binary exists in $PATH, cached after the first call. Every
- * other function here is a no-op / reports failure if it doesn't. */
+ * `pactl` binary exists in $PATH. Nothing here ever waits on pactl:
+ * queries read asyncmd.c's last completed snapshot (0/failure until
+ * the first background run lands, e.g. while the sound server is
+ * still coming up at login) and setters are detached. */
 int pulse_available(void);
-/* 1 on success, filling *out_pct (0-100ish, PulseAudio allows >100 with
- * boosted volume) and *out_muted. `sink`/`source` are pactl device
- * names/indices, or the literal "@DEFAULT_SINK@"/"@DEFAULT_SOURCE@". */
+/* 1 when a snapshot exists, filling *out_pct (0-100ish, PulseAudio allows
+ * >100 with boosted volume) and *out_muted. `sink`/`source` are pactl
+ * device names/indices, or "@DEFAULT_SINK@"/"@DEFAULT_SOURCE@". */
 int pulse_get_sink_state(const char *sink, int *out_pct, int *out_muted);
 int pulse_get_source_state(const char *source, int *out_pct, int *out_muted);
 void pulse_set_sink_volume_relative(const char *sink, int delta_pct); /* delta_pct may be negative */
@@ -1850,6 +1852,14 @@ void pulse_toggle_sink_mute(const char *sink);
  * audio_events.c's way of noticing the default device changed. */
 int pulse_get_default_sink_name(char *out, size_t outsz);
 int pulse_get_default_source_name(char *out, size_t outsz);
+/* Event-driven refresh: pulse_refresh_*() marks the snapshot stale and
+ * spawns the background re-query; the *_gen() queries return its
+ * generation so the caller can tell when the fresh answer landed
+ * (audio_events.c's toast checks). */
+void pulse_refresh_sink_state(void);
+uint64_t pulse_sink_state_gen(int *out_pct, int *out_muted, int *out_ok);
+void pulse_refresh_default_names(void);
+uint64_t pulse_default_names_gen(char *sink_out, size_t sink_sz, char *source_out, size_t source_sz, int *out_ok);
 
 /* ---- audio device/volume change notifications (audio_events.c) ----
  *

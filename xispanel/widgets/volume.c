@@ -194,23 +194,34 @@ static int volume_on_button(PanelWidget *w, int button, int local_x, int local_y
         return 1;
     case Button2:
         pulse_toggle_sink_mute("@DEFAULT_SINK@");
+        if (vp->have_sink) {
+            vp->sink_muted = !vp->sink_muted;
+        }
         break;
     case Button3:
         run_detached(vp->cmd_edit);
         break;
     case Button4:
-        pulse_set_sink_volume_relative("@DEFAULT_SINK@", vp->step);
+    case Button5: {
+        int delta = button == Button4 ? vp->step : -vp->step;
+        pulse_set_sink_volume_relative("@DEFAULT_SINK@", delta);
+        if (vp->have_sink) {
+            vp->sink_pct += delta;
+            if (vp->sink_pct > 100) {
+                vp->sink_pct = 100;
+            }
+            if (vp->sink_pct < 0) {
+                vp->sink_pct = 0;
+            }
+        }
         break;
-    case Button5:
-        pulse_set_sink_volume_relative("@DEFAULT_SINK@", -vp->step);
-        break;
+    }
     default:
         return 0;
     }
-    /* Reflect the change immediately rather than waiting up to 1s for
-     * the next tick -- scroll feedback in particular feels laggy
-     * otherwise. */
-    vp->have_sink = pulse_get_sink_state("@DEFAULT_SINK@", &vp->sink_pct, &vp->sink_muted);
+    /* Optimistic local update for instant scroll/mute feedback; the
+     * setters already scheduled a background re-query whose snapshot
+     * corrects this on arrival if the server disagreed. */
     w->panel->dirty = 1;
     return 1;
 }

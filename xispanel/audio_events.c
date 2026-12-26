@@ -36,15 +36,68 @@ static int g_last_muted = -1;
 static char g_last_sink_name[256] = "";
 static char g_last_source_name[256] = "";
 
-static void seed_baseline(void)
+/* pactl answers now arrive in the background (pulse.c/asyncmd.c), so
+ * an event only *asks* for a fresh snapshot; the compare-and-toast
+ * runs from check_pending() once the snapshot's generation moves.
+ * Until the first snapshots land, g_seeded stays 0 and they seed the
+ * baseline silently instead of toasting a jump from the -1/empty
+ * initial values -- at login that first answer can take a while
+ * (sound server still starting), and nothing here may wait for it. */
+static int g_seeded = 0;
+static int g_volume_pending = 0;
+static uint64_t g_volume_gen = 0;
+static int g_device_pending = 0;
+static uint64_t g_device_gen = 0;
+
+static void request_volume_check(void)
 {
-    pulse_get_sink_state("@DEFAULT_SINK@", &g_last_pct, &g_last_muted);
-    pulse_get_default_sink_name(g_last_sink_name, sizeof(g_last_sink_name));
-    pulse_get_default_source_name(g_last_source_name, sizeof(g_last_source_name));
+    int pct, muted, ok;
+    g_volume_gen = pulse_sink_state_gen(&pct, &muted, &ok);
+    g_volume_pending = 1;
+    pulse_refresh_sink_state();
 }
 
-static void toast_volume_change(void);
-static void toast_device_change(void);
+static void request_device_check(void)
+{
+    char sink[256], source[256];
+    int ok;
+    g_device_gen = pulse_default_names_gen(sink, sizeof(sink), source, sizeof(source), &ok);
+    g_device_pending = 1;
+    pulse_refresh_default_names();
+}
+
+static void toast_volume(int pct, int muted);
+static void toast_device(const char *sink_name, const char *source_name);
+
+static void check_pending(void)
+{
+    int pct, muted, ok;
+    uint64_t gen = pulse_sink_state_gen(&pct, &muted, &ok);
+    char sink_name[256], source_name[256];
+    int names_ok;
+    uint64_t names_gen = pulse_default_names_gen(sink_name, sizeof(sink_name), source_name,
+                                                  sizeof(source_name), &names_ok);
+    if (!g_seeded) {
+        if (ok && names_ok) {
+            g_last_pct = pct;
+            g_last_muted = muted;
+            snprintf(g_last_sink_name, sizeof(g_last_sink_name), "%s", sink_name);
+            snprintf(g_last_source_name, sizeof(g_last_source_name), "%s", source_name);
+            g_seeded = 1;
+            g_volume_pending = 0;
+            g_device_pending = 0;
+        }
+        return;
+    }
+    if (g_volume_pending && ok && gen != g_volume_gen) {
+        g_volume_pending = 0;
+        toast_volume(pct, muted);
+    }
+    if (g_device_pending && names_ok && names_gen != g_device_gen) {
+        g_device_pending = 0;
+        toast_device(sink_name, source_name);
+    }
+}
 
 /* Only reacts to the two (type, facility) pairs this file cares about;
  * everything else (new/remove, sink-input/source-output/module/client/card
@@ -62,9 +115,9 @@ static void on_pactl_event(const char *type, const char *facility, int index, vo
         return;
     }
     if (!strcmp(facility, "sink")) {
-        toast_volume_change();
+        request_volume_check();
     } else if (!strcmp(facility, "server")) {
-        toast_device_change();
+        request_device_check();
     }
 }
 
@@ -77,25 +130,24 @@ int audio_events_fd(void)
         g_sub = xis_pactl_subscribe_new(on_pactl_event, NULL);
     }
     int fd = xis_pactl_subscribe_fd(g_sub);
-    /* Baseline right as the stream comes up, not lazily on the first
-     * event -- otherwise the first genuine volume change after startup
-     * would show a jump from "whatever pct happened to be sitting in a
-     * -1-initialized variable" instead of the real prior value, and
-     * (since pct never legitimately equals -1) would always look like a
-     * change even when the event was for something else on the sink. */
+    /* Baseline as the stream comes up, not lazily on the first event
+     * -- otherwise the first genuine volume change after startup would
+     * toast a jump from the -1 initial value. The queries run in the
+     * background; check_pending() seeds silently when they land. A
+     * stream that died and respawned (sound server restart) re-seeds
+     * the same way rather than toasting the restart as a change. */
     if (fd >= 0 && !g_was_running) {
-        seed_baseline();
+        g_seeded = 0;
+        request_volume_check();
+        request_device_check();
     }
     g_was_running = fd >= 0;
+    check_pending();
     return fd;
 }
 
-static void toast_volume_change(void)
+static void toast_volume(int pct, int muted)
 {
-    int pct, muted;
-    if (!pulse_get_sink_state("@DEFAULT_SINK@", &pct, &muted)) {
-        return;
-    }
     if (pct == g_last_pct && muted == g_last_muted) {
         return; /* this sink event was about something else (port, latency, ...) */
     }
@@ -109,25 +161,28 @@ static void toast_volume_change(void)
                     "volume");
 }
 
-static void toast_device_change(void)
+static void toast_device(const char *sink_name, const char *source_name)
 {
-    char name[256];
-    if (pulse_get_default_sink_name(name, sizeof(name)) && strcmp(name, g_last_sink_name) != 0) {
-        snprintf(g_last_sink_name, sizeof(g_last_sink_name), "%s", name);
+    if (strcmp(sink_name, g_last_sink_name) != 0) {
+        snprintf(g_last_sink_name, sizeof(g_last_sink_name), "%s", sink_name);
         char summary[300];
-        snprintf(summary, sizeof(summary), _("Saida de audio: %s"), name);
+        snprintf(summary, sizeof(summary), _("Saida de audio: %s"), sink_name);
         toast_show_osd(xispanel_first_panel_icon("audio-card", 40), summary, NULL, -1, TOAST_URGENCY_NORMAL, 0,
                         "audio-sink");
         /* The switch is also a real volume baseline change (a different
          * device very likely has a different level/mute) -- re-seeding
-         * here avoids the *next* sink "change" event being compared
-         * against the old device's now-meaningless pct/muted. */
-        pulse_get_sink_state("@DEFAULT_SINK@", &g_last_pct, &g_last_muted);
+         * avoids the *next* sink "change" event being compared against
+         * the old device's now-meaningless pct/muted. The fresh state
+         * lands in the background and check_pending() adopts it
+         * silently while g_seeded is 0. */
+        g_seeded = 0;
+        request_volume_check();
+        request_device_check();
     }
-    if (pulse_get_default_source_name(name, sizeof(name)) && strcmp(name, g_last_source_name) != 0) {
-        snprintf(g_last_source_name, sizeof(g_last_source_name), "%s", name);
+    if (strcmp(source_name, g_last_source_name) != 0) {
+        snprintf(g_last_source_name, sizeof(g_last_source_name), "%s", source_name);
         char summary[300];
-        snprintf(summary, sizeof(summary), _("Entrada de audio: %s"), name);
+        snprintf(summary, sizeof(summary), _("Entrada de audio: %s"), source_name);
         toast_show_osd(xispanel_first_panel_icon("audio-input-microphone", 40), summary, NULL, -1,
                         TOAST_URGENCY_NORMAL, 0, "audio-source");
     }

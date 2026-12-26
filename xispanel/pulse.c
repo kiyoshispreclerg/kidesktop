@@ -13,12 +13,22 @@
  * too, so it's present on both actual PulseAudio and PipeWire-with-
  * pulse-compat systems).
  *
- * `pactl` presence is checked once (pulse_available()) via a cheap
- * `pactl --version` run through popen() -- if it's missing, every
- * function below just reports "no audio" instead of erroring, same
- * fail-soft shape as mpris.c/sni.c's dlopen() failure path, just via a
- * missing binary instead of a missing shared library. No build-time
- * dependency at all (no headers, nothing to link) -- this file compiles
+ * Nothing here waits on pactl. Every query reads asyncmd.c's snapshot
+ * of the last completed run and schedules the next one in the
+ * background; setters are fire-and-forget detached commands. This
+ * matters most at login, when the sound server may not be up yet:
+ * a synchronous pactl then blocks connecting (or autospawning the
+ * server) for seconds, and the volume widget's first tick plus
+ * audio_events.c's baseline seeding used to stack several of those
+ * inside the panel's single select() loop, delaying the whole panel.
+ * Now the panel paints immediately with "no sink yet" and the real
+ * state lands whenever the background runs finish.
+ *
+ * `pactl` presence is itself one of those background queries
+ * (`pactl --version`, which doesn't connect to the server): until it
+ * first completes, pulse_available() reports 0 and callers simply
+ * retry on their next tick/loop pass. No build-time dependency at
+ * all (no headers, nothing to link) -- this file compiles
  * unconditionally.
  *
  * Every `pactl` invocation forces `LC_ALL=C` so its output is
@@ -33,170 +43,143 @@
 #include <stdlib.h>
 #include <string.h>
 
-static int g_checked = 0;
-static int g_available = 0;
+#define VERSION_CMD "pactl --version 2>/dev/null"
+/* State snapshots refresh at the volume widget's own tick cadence;
+ * event-driven callers (audio_events.c) invalidate instead of asking
+ * for a fast refresh, so without a volume widget nothing polls. */
+#define STATE_REFRESH_MS 1000
+#define NAME_REFRESH_MS (3600u * 1000u)
 
 int pulse_available(void)
 {
-    if (g_checked) {
-        return g_available;
-    }
-    g_checked = 1;
-    FILE *f = popen("pactl --version 2>/dev/null", "r");
-    if (!f) {
-        g_available = 0;
-        return 0;
-    }
-    char buf[64];
-    g_available = fgets(buf, sizeof(buf), f) != NULL;
-    pclose(f);
-    return g_available;
+    const char *text;
+    uint64_t gen = asyncmd_get(VERSION_CMD, 60000, &text);
+    return gen != 0 && text[0] != 0;
 }
 
-/* Runs `pactl <args>` and returns its stdout, or NULL on failure. Caller
- * pclose()s the returned stream. */
-static FILE *pactl_run(const char *args)
+/* 1 only once the version query has completed empty -- pactl really
+ * isn't installed, so don't keep spawning doomed queries every tick.
+ * While it's still in flight, queries go ahead (they're background
+ * anyway) so the first real snapshot isn't delayed behind it. */
+static int pulse_known_missing(void)
 {
-    char cmd[256];
-    snprintf(cmd, sizeof(cmd), "LC_ALL=C pactl %s 2>/dev/null", args);
-    return popen(cmd, "r");
-}
-
-/* Fire-and-forget variant for set-* commands, whose output nothing reads. */
-static void pactl_run_fire(const char *args)
-{
-    FILE *f = pactl_run(args);
-    if (f) {
-        pclose(f);
-    }
+    const char *text;
+    uint64_t gen = asyncmd_get(VERSION_CMD, 60000, &text);
+    return gen != 0 && text[0] == 0;
 }
 
 /* Parses the first "NN%" out of a `pactl get-{sink,source}-volume`
  * reply's first line (e.g. "Volume: front-left: 19661 /  30% / ..."),
  * ignoring everything else -- multi-channel volumes can differ slightly
  * per channel, but a single representative percentage is all a panel
- * icon needs. */
-static int parse_volume_pct(FILE *f)
+ * icon needs. -1 when the snapshot has no volume line (server not up
+ * yet, no such device, first run still in flight). */
+static int parse_volume_pct(const char *text)
 {
-    char line[256];
-    if (!fgets(line, sizeof(line), f)) {
-        return -1;
-    }
-    char *pct = strchr(line, '%');
+    const char *pct = strchr(text, '%');
     if (!pct) {
         return -1;
     }
-    char *p = pct;
-    while (p > line && (isdigit((unsigned char)p[-1]) || p[-1] == ' ')) {
+    const char *p = pct;
+    while (p > text && (isdigit((unsigned char)p[-1]) || p[-1] == ' ')) {
         p--;
     }
     return atoi(p);
 }
 
-static int parse_mute(FILE *f)
+static void state_cmd(char *cmd, size_t cmdsz, const char *kind, const char *dev)
 {
-    char line[64];
-    if (!fgets(line, sizeof(line), f)) {
+    snprintf(cmd, cmdsz, "LC_ALL=C pactl get-%s-volume %s; LC_ALL=C pactl get-%s-mute %s", kind, dev, kind, dev);
+}
+
+static int get_state(const char *kind, const char *dev, int *out_pct, int *out_muted, uint64_t *out_gen)
+{
+    if (pulse_known_missing()) {
+        if (out_gen) {
+            *out_gen = 0;
+        }
         return 0;
     }
-    return strstr(line, "yes") != NULL;
+    char cmd[256];
+    state_cmd(cmd, sizeof(cmd), kind, dev);
+    const char *text;
+    uint64_t gen = asyncmd_get(cmd, STATE_REFRESH_MS, &text);
+    if (out_gen) {
+        *out_gen = gen;
+    }
+    int pct = gen ? parse_volume_pct(text) : -1;
+    if (pct < 0) {
+        return 0;
+    }
+    *out_pct = pct;
+    *out_muted = strstr(text, "Mute: yes") != NULL;
+    return 1;
 }
 
 int pulse_get_sink_state(const char *sink, int *out_pct, int *out_muted)
 {
-    if (!pulse_available()) {
-        return 0;
-    }
-    char args[128];
-    snprintf(args, sizeof(args), "get-sink-volume %s", sink);
-    FILE *f = pactl_run(args);
-    if (!f) {
-        return 0;
-    }
-    int pct = parse_volume_pct(f);
-    pclose(f);
-    if (pct < 0) {
-        return 0;
-    }
-
-    snprintf(args, sizeof(args), "get-sink-mute %s", sink);
-    f = pactl_run(args);
-    int muted = 0;
-    if (f) {
-        muted = parse_mute(f);
-        pclose(f);
-    }
-
-    *out_pct = pct;
-    *out_muted = muted;
-    return 1;
+    return get_state("sink", sink, out_pct, out_muted, NULL);
 }
 
 int pulse_get_source_state(const char *source, int *out_pct, int *out_muted)
 {
-    if (!pulse_available()) {
-        return 0;
-    }
-    char args[128];
-    snprintf(args, sizeof(args), "get-source-volume %s", source);
-    FILE *f = pactl_run(args);
-    if (!f) {
-        return 0;
-    }
-    int pct = parse_volume_pct(f);
-    pclose(f);
-    if (pct < 0) {
-        return 0;
-    }
+    return get_state("source", source, out_pct, out_muted, NULL);
+}
 
-    snprintf(args, sizeof(args), "get-source-mute %s", source);
-    f = pactl_run(args);
-    int muted = 0;
-    if (f) {
-        muted = parse_mute(f);
-        pclose(f);
-    }
+/* Generation of the default sink's state snapshot, for callers that
+ * asked for a refresh (pulse_refresh_sink_state()) and need to know
+ * when the answer actually landed. Also schedules the background run
+ * if the snapshot is stale, like every query here. */
+uint64_t pulse_sink_state_gen(int *out_pct, int *out_muted, int *out_ok)
+{
+    uint64_t gen;
+    *out_ok = get_state("sink", "@DEFAULT_SINK@", out_pct, out_muted, &gen);
+    return gen;
+}
 
-    *out_pct = pct;
-    *out_muted = muted;
-    return 1;
+void pulse_refresh_sink_state(void)
+{
+    char cmd[256];
+    state_cmd(cmd, sizeof(cmd), "sink", "@DEFAULT_SINK@");
+    asyncmd_invalidate(cmd);
+    const char *text;
+    asyncmd_get(cmd, STATE_REFRESH_MS, &text); /* spawn now unless in flight */
 }
 
 void pulse_set_sink_volume_relative(const char *sink, int delta_pct)
 {
-    if (!pulse_available()) {
-        return;
-    }
     /* The panel never pushes a sink above 100% (boosting is opt-in in
      * xisserve --audio), so a relative "+N%" is turned into an absolute,
-     * clamped value. */
+     * clamped value -- from the cached snapshot, never a fresh query.
+     * With no snapshot yet (server still coming up) the relative form
+     * is sent as-is rather than dropping the user's scroll. */
+    char cmd[256];
     int pct, muted;
-    if (!pulse_get_sink_state(sink, &pct, &muted)) {
-        return;
+    if (pulse_get_sink_state(sink, &pct, &muted)) {
+        int target = pct + delta_pct;
+        if (delta_pct > 0 && pct >= 100) {
+            return;
+        }
+        if (target > 100) {
+            target = 100;
+        }
+        if (target < 0) {
+            target = 0;
+        }
+        snprintf(cmd, sizeof(cmd), "pactl set-sink-volume %s %d%%", sink, target);
+    } else {
+        snprintf(cmd, sizeof(cmd), "pactl set-sink-volume %s %+d%%", sink, delta_pct);
     }
-    int target = pct + delta_pct;
-    if (delta_pct > 0 && pct >= 100) {
-        return;
-    }
-    if (target > 100) {
-        target = 100;
-    }
-    if (target < 0) {
-        target = 0;
-    }
-    char args[128];
-    snprintf(args, sizeof(args), "set-sink-volume %s %d%%", sink, target);
-    pactl_run_fire(args);
+    run_detached(cmd);
+    pulse_refresh_sink_state();
 }
 
 void pulse_toggle_sink_mute(const char *sink)
 {
-    if (!pulse_available()) {
-        return;
-    }
-    char args[128];
-    snprintf(args, sizeof(args), "set-sink-mute %s toggle", sink);
-    pactl_run_fire(args);
+    char cmd[256];
+    snprintf(cmd, sizeof(cmd), "pactl set-sink-mute %s toggle", sink);
+    run_detached(cmd);
+    pulse_refresh_sink_state();
 }
 
 static void rstrip(char *s)
@@ -207,77 +190,90 @@ static void rstrip(char *s)
     }
 }
 
-/* `pactl get-default-sink`/`get-default-source`'s own one-line reply --
- * the technical device name (e.g. "alsa_output.pci-0000_00_1f.3.analog-
- * stereo"); the public wrappers below swap it for the Description. */
-static int pulse_get_default_name(const char *which, char *out, size_t outsz)
+/* Default device name + its Description, one background command:
+ * `get-default-<kind>`'s one line, then just the Name:/Description:
+ * lines of `list <kind>s` (grep keeps the snapshot small). */
+static void name_cmd(char *cmd, size_t cmdsz, const char *kind)
 {
-    out[0] = 0;
-    if (!pulse_available()) {
-        return 0;
-    }
-    char args[32];
-    snprintf(args, sizeof(args), "get-default-%s", which);
-    FILE *f = pactl_run(args);
-    if (!f) {
-        return 0;
-    }
-    int ok = fgets(out, (int)outsz, f) != NULL;
-    pclose(f);
-    if (ok) {
-        rstrip(out);
-    }
-    return ok && out[0];
+    snprintf(cmd, cmdsz,
+             "LC_ALL=C pactl get-default-%s; LC_ALL=C pactl list %ss | grep -E '^[[:space:]]*(Name|Description):'",
+             kind, kind);
 }
 
-/* Human-readable "Description:" of the sink/source called `dev` (what
- * xisserve --audio shows), or `dev` itself when it can't be found. */
-static void pulse_describe(const char *which, const char *dev, char *out, size_t outsz)
+static int get_default_name(const char *kind, char *out, size_t outsz, uint64_t *out_gen)
 {
-    char args[32];
-    snprintf(args, sizeof(args), "list %ss", which);
-    FILE *f = pactl_run(args);
-    if (!f) {
-        return;
+    out[0] = 0;
+    if (pulse_known_missing()) {
+        if (out_gen) {
+            *out_gen = 0;
+        }
+        return 0;
     }
+    char cmd[256];
+    name_cmd(cmd, sizeof(cmd), kind);
+    const char *text;
+    uint64_t gen = asyncmd_get(cmd, NAME_REFRESH_MS, &text);
+    if (out_gen) {
+        *out_gen = gen;
+    }
+    if (!gen) {
+        return 0;
+    }
+    /* First line is the technical name; the Description of its block
+     * in the listing replaces it when present. */
+    char dev[256] = "";
+    const char *p = text;
     char line[512];
+    if (!asyncmd_next_line(&p, dev, sizeof(dev)) || !dev[0]) {
+        return 0;
+    }
+    rstrip(dev);
+    snprintf(out, outsz, "%s", dev);
     int in_block = 0;
-    while (fgets(line, sizeof(line), f)) {
+    while (asyncmd_next_line(&p, line, sizeof(line))) {
         rstrip(line);
-        if (line[0] != '\t') {
-            in_block = 0;
-        } else if (!strncmp(line, "\tName: ", 7)) {
-            in_block = strcmp(line + 7, dev) == 0;
-        } else if (in_block && !strncmp(line, "\tDescription: ", 14)) {
-            if (line[14]) {
-                snprintf(out, outsz, "%s", line + 14);
-            }
+        const char *name = strstr(line, "Name: ");
+        const char *desc = strstr(line, "Description: ");
+        if (name) {
+            in_block = strcmp(name + 6, dev) == 0;
+        } else if (in_block && desc && desc[13]) {
+            snprintf(out, outsz, "%s", desc + 13);
             break;
         }
     }
-    pclose(f);
+    return out[0] != 0;
 }
 
 int pulse_get_default_sink_name(char *out, size_t outsz)
 {
-    char dev[256];
-    if (!pulse_get_default_name("sink", dev, sizeof(dev))) {
-        out[0] = 0;
-        return 0;
-    }
-    snprintf(out, outsz, "%s", dev);
-    pulse_describe("sink", dev, out, outsz);
-    return 1;
+    return get_default_name("sink", out, outsz, NULL);
 }
 
 int pulse_get_default_source_name(char *out, size_t outsz)
 {
-    char dev[256];
-    if (!pulse_get_default_name("source", dev, sizeof(dev))) {
-        out[0] = 0;
-        return 0;
-    }
-    snprintf(out, outsz, "%s", dev);
-    pulse_describe("source", dev, out, outsz);
-    return 1;
+    return get_default_name("source", out, outsz, NULL);
+}
+
+/* Like pulse_sink_state_gen(), for the two default-device names:
+ * audio_events.c invalidates on a `server` event and waits for the
+ * generation to move before comparing/toasting. */
+uint64_t pulse_default_names_gen(char *sink_out, size_t sink_sz, char *source_out, size_t source_sz, int *out_ok)
+{
+    uint64_t sink_gen, source_gen;
+    int sink_ok = get_default_name("sink", sink_out, sink_sz, &sink_gen);
+    int source_ok = get_default_name("source", source_out, source_sz, &source_gen);
+    *out_ok = sink_ok && source_ok;
+    return sink_gen + source_gen;
+}
+
+void pulse_refresh_default_names(void)
+{
+    char cmd[256];
+    const char *text;
+    name_cmd(cmd, sizeof(cmd), "sink");
+    asyncmd_invalidate(cmd);
+    asyncmd_get(cmd, NAME_REFRESH_MS, &text);
+    name_cmd(cmd, sizeof(cmd), "source");
+    asyncmd_invalidate(cmd);
+    asyncmd_get(cmd, NAME_REFRESH_MS, &text);
 }
