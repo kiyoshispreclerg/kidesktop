@@ -1347,17 +1347,35 @@ void windows_flush_events(void)
 
 static void damage_create(CompWindow *w)
 {
-    if (!comp.caps.damage || w->damage != XCB_NONE || w->input_only)
+    if (!comp.caps.damage || w->input_only)
         return;
-    w->damage = xcb_generate_id(comp.conn);
-    /* NON_EMPTY: one event per damage region until we subtract, which is
+    if (w->damage != XCB_NONE &&
+        (w->client == XCB_NONE || w->client == w->id ||
+         w->client_damage != XCB_NONE))
+        return;
+    if (w->damage == XCB_NONE) {
+        w->damage = xcb_generate_id(comp.conn);
+        /* NON_EMPTY: one event per damage region until we subtract, which is
      * all a whole-output repaint needs -- and the cheapest of the report
      * levels in event traffic. */
-    xcb_damage_create(comp.conn, w->damage, w->id, XCB_DAMAGE_REPORT_LEVEL_NON_EMPTY);
+        xcb_damage_create(comp.conn, w->damage, w->id,
+                          XCB_DAMAGE_REPORT_LEVEL_NON_EMPTY);
+    }
+    if (w->client != XCB_NONE && w->client != w->id &&
+        w->client_damage == XCB_NONE) {
+        w->client_damage = xcb_generate_id(comp.conn);
+        xcb_damage_create(comp.conn, w->client_damage, w->client,
+                          XCB_DAMAGE_REPORT_LEVEL_NON_EMPTY);
+    }
 }
 
 static void damage_destroy(CompWindow *w)
 {
+    if (w->client_damage != XCB_NONE) {
+        xcb_discard_reply(comp.conn,
+            xcb_damage_destroy_checked(comp.conn, w->client_damage).sequence);
+        w->client_damage = XCB_NONE;
+    }
     if (w->damage == XCB_NONE)
         return;
     /* Checked, and the error thrown away: a Damage dies with its window,
@@ -1623,12 +1641,13 @@ void window_map(xcb_window_t id)
     /* The contents pixmap of an unmapped window is meaningless, so a
      * fresh one is named on the next paint. */
     renderer_window_invalidate(w);
-    damage_create(w);
-    window_update_opacity(w);
     /* A frame created empty has its client by now -- kiwm reparents
-     * before mapping, but the CreateNotify reached us first. */
+     * before mapping, but the CreateNotify reached us first. Read
+     * before damage_create so the client's own Damage exists too. */
     if (w->type == COMP_WINDOW_UNKNOWN)
         read_window_kind(w);
+    damage_create(w);
+    window_update_opacity(w);
     /* An override-redirect window's properties are set after it is created
      * and before it is mapped, so the read made at CreateNotify may have
      * found nothing: its _NET_WM_PID is what ties a menu to the marked

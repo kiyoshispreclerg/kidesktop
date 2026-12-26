@@ -69,6 +69,7 @@ typedef struct CompDensitySource {
     xcb_window_t window;
     xcb_pixmap_t pixmap;            /* NameWindowPixmap; 0 while unusable */
     xcb_damage_damage_t damage;
+
     int width, height;              /* the pixmap's */
     uint8_t depth;
     bool damage_pending;
@@ -468,6 +469,14 @@ typedef struct CompWindow {
     CompRect pending_from;
 
     xcb_damage_damage_t damage;
+
+    /* A second Damage, on the client inside the frame, when there is
+     * one: the frame's own damage also fires for the decoration the
+     * WM redraws at the new size, which says nothing about whether
+     * the client has painted yet. Only this one ends a resize wait
+     * (damage.c). */
+    xcb_damage_damage_t client_damage;
+    bool client_damage_pending;
 
     /* The server has damage waiting for this window, not yet collected.
      * Nothing is asked of the server when the event arrives: the Damage

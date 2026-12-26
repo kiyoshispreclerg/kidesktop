@@ -22,14 +22,11 @@
  * rectangles through the region, the renderer and the presenter. */
 #define MAX_RECTS_PER_WINDOW 8
 
-void damage_window_reported(CompWindow *w)
+static void content_arrived(CompWindow *w)
 {
     /* No request, no reply, nothing. The server keeps accumulating into
      * the Damage object and won't report again until the subtract at
      * frame time, which is also what fetches all of it at once. */
-    w->damage_pending = true;
-    w->damage_seq++;
-
     /* Real pixels changed, so if this is the first report since a resize,
      * whatever the client drew is there now -- comp.h's content_ready,
      * which the drawing path checks to stop preferring the stashed
@@ -50,6 +47,31 @@ void damage_window_reported(CompWindow *w)
             renderer_stash_release(w);
     }
     w->content_ready = true;
+}
+
+void damage_window_reported(CompWindow *w)
+{
+    /* No request, no reply, nothing. The server keeps accumulating into
+     * the Damage object and won't report again until the subtract at
+     * frame time, which is also what fetches all of it at once. */
+    w->damage_pending = true;
+    w->damage_seq++;
+
+    /* A framed window's damage is not proof the client painted: the
+     * WM redraws the decoration at the new size first, and releasing
+     * the resize hold on that frame is exactly the gap between
+     * decoration and content seen during a drag. The client's own
+     * Damage (damage_client_reported) is the proof. Unframed, this
+     * window is its own client and its damage is the proof. */
+    if (w->client == XCB_NONE || w->client == w->id ||
+        w->client_damage == XCB_NONE)
+        content_arrived(w);
+}
+
+void damage_client_reported(CompWindow *w)
+{
+    w->client_damage_pending = true;
+    content_arrived(w);
 }
 
 /* On screen only to be photographed (comp.h's held), and nothing open
@@ -134,6 +156,17 @@ void damage_collect(void)
         return;
 
     collect_sources();
+
+    /* The clients' own Damage objects carry no region anyone wants --
+     * the frame's already covers the pixels -- they only had to say
+     * the client painted. Taken so they report again next time. */
+    for (CompWindow *w = comp.stack; w; w = w->next) {
+        if (!w->client_damage_pending)
+            continue;
+        w->client_damage_pending = false;
+        if (w->client_damage != XCB_NONE)
+            damage_discard(w->client_damage);
+    }
 
     CompWindow *windows[MAX_COLLECT];
     enum collected kinds[MAX_COLLECT];

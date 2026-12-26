@@ -102,7 +102,12 @@ void scene_build(CompScene *s, CompOutput *o)
          * stretching the old picture over the new geometry for the
          * frames in between. A mesh effect overrides the node
          * anyway; this is the plain path. */
+        /* A client that never paints the new size (hung, or content
+         * that does not change with size) must not hold the old
+         * geometry forever: past a second the live picture, gap and
+         * all, is the honest one. */
         if (comp.resize_hold && !w->content_ready &&
+            comp_now_ms() - w->resize_wait_since < 1000.0 &&
             renderer_window_has_stash(w)) {
             CompRect was = renderer_window_stash_rect(w);
             if (was.w > 0 && was.h > 0)

@@ -25,6 +25,10 @@
  * collect and returns; the region itself is fetched at frame time. */
 void damage_window_reported(CompWindow *w);
 
+/* A DamageNotify for the client inside this window's frame: the only
+ * report that ends a resize wait. */
+void damage_client_reported(CompWindow *w);
+
 /* Collects everything waiting into the outputs' damage regions. Called
  * once per iteration of the main loop, before painting. */
 void damage_collect(void);

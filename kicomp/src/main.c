@@ -31,7 +31,7 @@
 
 #define _GNU_SOURCE             /* ppoll */
 
-#define KICOMP_VERSION "0.4.19"
+#define KICOMP_VERSION "0.4.16"
 
 #include "../../shared/xis_i18n.h"
 
@@ -825,7 +825,12 @@ static void handle_event(xcb_generic_event_t *ev)
     if (comp.caps.damage && type == comp.damage_event + XCB_DAMAGE_NOTIFY) {
         xcb_damage_notify_event_t *e = (xcb_damage_notify_event_t *)ev;
         CompWindow *w = window_find(e->drawable);
-        if (w) {
+        if (!w && (w = window_find_by_client(e->drawable)) != NULL &&
+            w->client != w->id) {
+            /* The client inside a frame painted: that, not the
+             * frame's decoration damage, ends a resize wait. */
+            damage_client_reported(w);
+        } else if (w) {
             /* Only noted, not answered: the region is collected once per
              * frame, for every window at once (damage.h). A window
              * damaging itself five hundred times between two frames costs
