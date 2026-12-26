@@ -61,6 +61,15 @@
  * to kiconfd.conf's. kitheme.conf, kiconfd.conf and the central
  * colors file are watched with inotify, so changing the theme in
  * kiconf repaints the desktop without a restart.
+ *
+ * Right-clicking an icon (or Menu/Shift+F10 on the selected one)
+ * opens a small kitheme-drawn context menu: Open, and Move to
+ * trash. Delete does the same as the menu's trash entry. Trashing
+ * is the freedesktop trash, done by hand (no GIO), and only after
+ * confirmation through `xisserve --question` -- no toolkit in this
+ * process, and nothing is deleted when the dialog is dismissed or
+ * xisserve cannot run. kisession starts xisdesk as a supervised
+ * service by default (SERVICE xisdesk 0 turns it off).
  */
 
 #include <X11/Xatom.h>
@@ -96,10 +105,12 @@
 #include <sys/file.h>
 #include <sys/inotify.h>
 #include <sys/stat.h>
+#include <sys/types.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
-#define XISDESK_VERSION "0.0.3"
+#define XISDESK_VERSION "0.1.0"
 #define MAX_ITEMS 512
 #define MAX_OUTPUT_CFGS 32
 #define DOUBLE_CLICK_MS 400
@@ -211,6 +222,38 @@ typedef struct {
     int wd;
 } ThemeWatch;
 
+/* The icon context menu, when open (win == None when closed). Item
+ * identity is copied out of the output, which may reload under it. */
+typedef struct {
+    Window win;
+    Colormap colormap;
+    cairo_surface_t *surf;
+    int x, y, w, h;
+    int item_h, sep_h, pad;
+    int hover; /* action index, -1 = none */
+    int open_x, open_y; /* root coords of the opening click */
+    uint64_t open_ms;
+    char *path, *filename, *label, *icon;
+    char out_name[XIS_OUTPUT_STR_LEN];
+    char out_id[XIS_OUTPUT_STR_LEN];
+    char desktop_dir[PATH_MAX];
+    char font[FONT_DESC_LEN];
+    int font_px;
+} MenuState;
+
+/* A pending trash confirmation (xisserve --question child + its
+ * stdout pipe). pid < 0 = none; only one at a time. */
+typedef struct {
+    pid_t pid;
+    int pipe_fd;
+    char *path, *filename, *label;
+    char desktop_dir[PATH_MAX];
+    char out_name[XIS_OUTPUT_STR_LEN];
+    char out_id[XIS_OUTPUT_STR_LEN];
+    char buf[64];
+    size_t len;
+} ConfirmState;
+
 struct App {
     /* config */
     int icon_size;
@@ -263,7 +306,13 @@ struct App {
     ThemeWatch watch_kiconfd;
     ThemeWatch watch_central; /* <central theme dir>/colors */
     uint64_t theme_due_ms;    /* pending theme reload, 0 = none */
+
+    MenuState menu;
+    ConfirmState confirm;
 };
+
+static void menu_close(App *app);
+static void menu_redraw(App *app);
 
 static volatile sig_atomic_t g_stop;
 
@@ -1441,6 +1490,7 @@ static void apply_theme_reload(App *app)
         compute_layout(out);
         redraw(app, out);
     }
+    menu_redraw(app); /* no-op when closed */
 }
 
 /* ------------------------------------------------------------------ */
@@ -1608,6 +1658,8 @@ static int window_is_dock(App *app, Window win)
 
 static int is_own_window(App *app, Window win)
 {
+    if (win != None && win == app->menu.win)
+        return 1;
     for (int i = 0; i < app->n_outs; i++)
         if (app->outs[i].win == win)
             return 1;
@@ -1965,6 +2017,7 @@ static int same_output(const OutputState *out, const RealOutput *r)
  * selection is also carried by filename across a recreated window. */
 static void rebuild_outputs(App *app, int forced)
 {
+    menu_close(app); /* outputs are about to move under it */
     Visual *argb = find_argb_visual(app);
     int want_argb = argb && compositor_present(app);
     int mode_changed = want_argb != app->argb_mode;
@@ -2165,6 +2218,791 @@ static void launch_item(App *app, OutputState *out, int idx)
 }
 
 /* ------------------------------------------------------------------ */
+/* context menu, trash, confirmation                                   */
+/* ------------------------------------------------------------------ */
+
+/* Menu labels follow LANG (pt vs en; xisdesk has no po/ catalog yet,
+ * so this is a two-language table rather than gettext). */
+static int lang_is_pt(void)
+{
+    const char *v = getenv("LC_ALL");
+    if (!v || !*v)
+        v = getenv("LC_MESSAGES");
+    if (!v || !*v)
+        v = getenv("LANG");
+    return v && (v[0] == 'p' || v[0] == 'P') && (v[1] == 't' || v[1] == 'T');
+}
+
+static const char *tr(const char *pt, const char *en)
+{
+    return lang_is_pt() ? pt : en;
+}
+
+enum { MENU_OPEN = 0, MENU_TRASH = 1, MENU_N_ACTIONS = 2 };
+
+static void menu_close(App *app)
+{
+    MenuState *m = &app->menu;
+    if (m->win == None)
+        return;
+    XUngrabPointer(app->dpy, CurrentTime);
+    XUngrabKeyboard(app->dpy, CurrentTime);
+    if (m->surf)
+        cairo_surface_destroy(m->surf);
+    XDestroyWindow(app->dpy, m->win);
+    if (m->colormap)
+        XFreeColormap(app->dpy, m->colormap);
+    free(m->path);
+    free(m->filename);
+    free(m->label);
+    free(m->icon);
+    memset(m, 0, sizeof(*m));
+    m->hover = -1;
+    XFlush(app->dpy);
+}
+
+static int menu_row_y(const MenuState *m, int action)
+{
+    /* open row, separator, trash row */
+    return m->pad + action * m->item_h + (action > 0 ? m->sep_h : 0);
+}
+
+static int menu_action_at(const MenuState *m, int x, int y)
+{
+    if (x < 0 || x >= m->w || y < 0 || y >= m->h)
+        return -1;
+    for (int a = 0; a < MENU_N_ACTIONS; a++) {
+        int ry = menu_row_y(m, a);
+        if (y >= ry && y < ry + m->item_h)
+            return a;
+    }
+    return -1;
+}
+
+static void menu_redraw(App *app)
+{
+    MenuState *m = &app->menu;
+    if (m->win == None || !m->surf)
+        return;
+    const KtTheme *t = &app->theme;
+    cairo_t *cr = cairo_create(m->surf);
+    cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
+    cairo_set_source_rgba(cr, 0, 0, 0, 0);
+    cairo_paint(cr);
+    cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
+    kt_draw_menu(t, cr, 0, 0, m->w, m->h);
+
+    const char *labels[MENU_N_ACTIONS] = {
+        tr("Abrir", "Open"),
+        tr("Mover para a lixeira", "Move to trash"),
+    };
+    /* A throwaway OutputState just to reuse the icon cache keying and
+     * label font resolution of the output the menu came from. */
+    OutputState tmp;
+    memset(&tmp, 0, sizeof(tmp));
+    tmp.icon_size = 16;
+    snprintf(tmp.font, sizeof(tmp.font), "%s", m->font);
+    tmp.font_px = m->font_px;
+    tmp.selected = -1;
+    tmp.inotify_wd = -1;
+
+    for (int a = 0; a < MENU_N_ACTIONS; a++) {
+        int ry = menu_row_y(m, a);
+        int hot = a == m->hover;
+        if (hot)
+            kt_draw_menuitem(t, cr, m->pad - 2, ry, m->w - 2 * (m->pad - 2),
+                             m->item_h, 0);
+        const char *icon = a == MENU_OPEN ? m->icon : "user-trash";
+        cairo_surface_t *surf = icon_surface_fallback(app, &tmp, icon, 1);
+        if (surf)
+            xis_icon_draw_scaled(cr, surf, m->pad + 2,
+                                 ry + (m->item_h - 16) / 2.0, 16);
+        PangoLayout *layout = pango_cairo_create_layout(cr);
+        PangoFontDescription *desc = label_font_desc(&tmp);
+        pango_layout_set_font_description(layout, desc);
+        pango_layout_set_text(layout, labels[a], -1);
+        int tw = 0, th = 0;
+        pango_layout_get_pixel_size(layout, &tw, &th);
+        KtColor fg = hot ? t->selection_fg : t->menu_fg;
+        cairo_set_source_rgba(cr, fg.r, fg.g, fg.b, 1);
+        cairo_move_to(cr, m->pad + 24, ry + (m->item_h - th) / 2.0);
+        pango_cairo_show_layout(cr, layout);
+        pango_font_description_free(desc);
+        g_object_unref(layout);
+    }
+
+    /* Separator between the actions. */
+    int sy = m->pad + m->item_h + m->sep_h / 2;
+    cairo_set_source_rgba(cr, t->menu_fg.r, t->menu_fg.g, t->menu_fg.b, 0.25);
+    cairo_set_line_width(cr, 1);
+    cairo_move_to(cr, m->pad + 2, sy + 0.5);
+    cairo_line_to(cr, m->w - m->pad - 2, sy + 0.5);
+    cairo_stroke(cr);
+
+    cairo_destroy(cr);
+    cairo_surface_flush(m->surf);
+    XFlush(app->dpy);
+}
+
+/* Open the context menu for one item at root coordinates (rx, ry),
+ * clamped inside its output. The item's identity is copied: outputs
+ * may be rebuilt (hotplug) while the menu is up -- rebuild closes it
+ * first, but a folder reload can still swap the item list under us. */
+static void menu_open(App *app, OutputState *out, int idx, int rx, int ry)
+{
+    if (idx < 0 || idx >= out->n_items)
+        return;
+    menu_close(app);
+    MenuState *m = &app->menu;
+    Item *it = &out->items[idx];
+    m->path = xstrdup(it->path);
+    m->filename = xstrdup(it->filename);
+    m->label = xstrdup(it->label);
+    m->icon = xstrdup(it->icon);
+    snprintf(m->out_name, sizeof(m->out_name), "%s", out->name);
+    snprintf(m->out_id, sizeof(m->out_id), "%s", out->id);
+    snprintf(m->desktop_dir, sizeof(m->desktop_dir), "%s", out->desktop_dir);
+    snprintf(m->font, sizeof(m->font), "%s", out->font);
+    m->font_px = out->font_px;
+    m->hover = -1;
+    m->pad = 6;
+    m->sep_h = 7;
+
+    /* Measure with the output's label font. */
+    cairo_surface_t *tmp_surf =
+        cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1, 1);
+    cairo_t *cr = cairo_create(tmp_surf);
+    const char *labels[MENU_N_ACTIONS] = {
+        tr("Abrir", "Open"),
+        tr("Mover para a lixeira", "Move to trash"),
+    };
+    int text_w = 0, line_h = 0;
+    for (int a = 0; a < MENU_N_ACTIONS; a++) {
+        PangoLayout *layout = pango_cairo_create_layout(cr);
+        PangoFontDescription *desc = label_font_desc(out);
+        pango_layout_set_font_description(layout, desc);
+        pango_layout_set_text(layout, labels[a], -1);
+        int tw = 0, th = 0;
+        pango_layout_get_pixel_size(layout, &tw, &th);
+        if (tw > text_w)
+            text_w = tw;
+        if (th > line_h)
+            line_h = th;
+        pango_font_description_free(desc);
+        g_object_unref(layout);
+    }
+    cairo_destroy(cr);
+    cairo_surface_destroy(tmp_surf);
+
+    m->item_h = line_h + 10;
+    if (m->item_h < 24)
+        m->item_h = 24;
+    m->w = m->pad * 2 + 24 + text_w + 12;
+    m->h = m->pad * 2 + MENU_N_ACTIONS * m->item_h + m->sep_h;
+    m->x = rx;
+    m->y = ry;
+    if (m->x + m->w > out->x + out->w)
+        m->x = out->x + out->w - m->w;
+    if (m->y + m->h > out->y + out->h)
+        m->y = out->y + out->h - m->h;
+    if (m->x < out->x)
+        m->x = out->x;
+    if (m->y < out->y)
+        m->y = out->y;
+    m->open_x = rx;
+    m->open_y = ry;
+    m->open_ms = now_ms();
+
+    XSetWindowAttributes attrs;
+    memset(&attrs, 0, sizeof(attrs));
+    attrs.background_pixel = 0;
+    attrs.border_pixel = 0;
+    attrs.override_redirect = True;
+    unsigned long mask = CWBackPixel | CWBorderPixel | CWOverrideRedirect;
+    if (app->argb_mode) {
+        m->colormap = XCreateColormap(app->dpy, app->root, app->visual,
+                                      AllocNone);
+        attrs.colormap = m->colormap;
+        mask |= CWColormap;
+    }
+    m->win = XCreateWindow(app->dpy, app->root, m->x, m->y,
+                           (unsigned)m->w, (unsigned)m->h, 0, app->depth,
+                           InputOutput, app->visual, mask, &attrs);
+    Atom wm_type_menu = XInternAtom(app->dpy, "_NET_WM_WINDOW_TYPE_MENU", False);
+    XChangeProperty(app->dpy, m->win, app->atom_wm_type, XA_ATOM, 32,
+                    PropModeReplace, (unsigned char *)&wm_type_menu, 1);
+    XClassHint ch = {(char *)"xisdesk-menu", (char *)"xisdesk"};
+    XSetClassHint(app->dpy, m->win, &ch);
+    XStoreName(app->dpy, m->win, "xisdesk-menu");
+    XSelectInput(app->dpy, m->win,
+                 ButtonPressMask | ButtonReleaseMask | PointerMotionMask |
+                     KeyPressMask | ExposureMask | StructureNotifyMask);
+
+    /* Clip the corners to kitheme's menu radius, like its toolkit
+     * adapters do (the menu background is opaque; without the clip
+     * the square corners would show outside the curve). */
+    double radius = kt_menu_radius(&app->theme);
+    if (radius > 0) {
+        Pixmap mask_pm = XCreatePixmap(app->dpy, m->win, (unsigned)m->w,
+                                       (unsigned)m->h, 1);
+        cairo_surface_t *ms = cairo_xlib_surface_create_for_bitmap(
+            app->dpy, mask_pm, DefaultScreenOfDisplay(app->dpy), m->w, m->h);
+        cairo_t *mcr = cairo_create(ms);
+        cairo_set_source_rgba(mcr, 0, 0, 0, 0);
+        cairo_set_operator(mcr, CAIRO_OPERATOR_SOURCE);
+        cairo_paint(mcr);
+        cairo_set_operator(mcr, CAIRO_OPERATOR_OVER);
+        cairo_set_source_rgba(mcr, 1, 1, 1, 1);
+        rounded_rect(mcr, 0, 0, m->w, m->h, radius);
+        cairo_fill(mcr);
+        cairo_destroy(mcr);
+        cairo_surface_flush(ms);
+        cairo_surface_destroy(ms);
+        XShapeCombineMask(app->dpy, m->win, ShapeBounding, 0, 0, mask_pm,
+                          ShapeSet);
+        XFreePixmap(app->dpy, mask_pm);
+    }
+
+    m->surf = cairo_xlib_surface_create(app->dpy, m->win, app->visual,
+                                        m->w, m->h);
+    XMapRaised(app->dpy, m->win);
+    menu_redraw(app);
+    /* Grab so a click anywhere else lands here and just closes, and
+     * the keyboard drives the menu while it is up. If a grab fails
+     * (someone else holds it), the menu still works by direct clicks
+     * on it; Esc/outside-click just may not reach us. */
+    XGrabPointer(app->dpy, m->win, False,
+                 ButtonPressMask | ButtonReleaseMask | PointerMotionMask,
+                 GrabModeAsync, GrabModeAsync, None, None, CurrentTime);
+    XGrabKeyboard(app->dpy, m->win, False, GrabModeAsync, GrabModeAsync,
+                  CurrentTime);
+    XFlush(app->dpy);
+}
+
+static OutputState *output_by_identity(App *app, const char *name,
+                                       const char *id)
+{
+    for (int i = 0; i < app->n_outs; i++) {
+        OutputState *out = &app->outs[i];
+        if (id[0] && out->id[0] && strcmp(out->id, id) == 0)
+            return out;
+        if (strcmp(out->name, name) == 0)
+            return out;
+    }
+    return NULL;
+}
+
+static void request_trash(App *app, const char *path, const char *filename,
+                          const char *label, const char *desktop_dir,
+                          const char *out_name, const char *out_id);
+
+static void menu_activate(App *app, int action)
+{
+    MenuState *m = &app->menu;
+    if (m->win == None || action < 0 || action >= MENU_N_ACTIONS)
+        return;
+    char *path = xstrdup(m->path);
+    char *filename = xstrdup(m->filename);
+    char *label = xstrdup(m->label);
+    char desktop_dir[PATH_MAX], out_name[XIS_OUTPUT_STR_LEN],
+        out_id[XIS_OUTPUT_STR_LEN];
+    snprintf(desktop_dir, sizeof(desktop_dir), "%s", m->desktop_dir);
+    snprintf(out_name, sizeof(out_name), "%s", m->out_name);
+    snprintf(out_id, sizeof(out_id), "%s", m->out_id);
+    menu_close(app);
+
+    if (action == MENU_OPEN) {
+        OutputState *out = output_by_identity(app, out_name, out_id);
+        if (out) {
+            for (int i = 0; i < out->n_items; i++)
+                if (strcmp(out->items[i].filename, filename) == 0) {
+                    out->selected = i;
+                    redraw(app, out);
+                    launch_item(app, out, i);
+                    break;
+                }
+        }
+    } else {
+        request_trash(app, path, filename, label, desktop_dir, out_name,
+                      out_id);
+    }
+    free(path);
+    free(filename);
+    free(label);
+}
+
+/* Returns 1 when the event was the menu's. */
+static int menu_handle_event(App *app, XEvent *ev)
+{
+    MenuState *m = &app->menu;
+    if (m->win == None)
+        return 0;
+    switch (ev->type) {
+    case Expose:
+        if (ev->xexpose.window == m->win && ev->xexpose.count == 0) {
+            menu_redraw(app);
+            return 1;
+        }
+        return 0;
+    case MotionNotify: {
+        int hover = menu_action_at(m, ev->xmotion.x, ev->xmotion.y);
+        if (hover != m->hover) {
+            m->hover = hover;
+            menu_redraw(app);
+        }
+        return 1;
+    }
+    case ButtonPress: {
+        int action = menu_action_at(m, ev->xbutton.x, ev->xbutton.y);
+        if (action < 0) {
+            menu_close(app); /* click outside (or on the separator) */
+            return 1;
+        }
+        if (ev->xbutton.button == Button1)
+            menu_activate(app, action);
+        /* Button3 press inside: wait for the release (drag-style). */
+        return 1;
+    }
+    case ButtonRelease: {
+        if (ev->xbutton.button != Button3)
+            return 1;
+        int action = menu_action_at(m, ev->xbutton.x, ev->xbutton.y);
+        /* The release of the very click that opened the menu (no
+         * drag, no pause) must not activate or close it. A drag to
+         * an item, or a deliberate second right-click, does. */
+        int dragged = abs(ev->xbutton.x_root - m->open_x) > 4 ||
+                      abs(ev->xbutton.y_root - m->open_y) > 4;
+        if (!dragged && now_ms() - m->open_ms < 300)
+            return 1;
+        if (action >= 0)
+            menu_activate(app, action);
+        else
+            menu_close(app);
+        return 1;
+    }
+    case KeyPress: {
+        KeySym ks = XLookupKeysym(&ev->xkey, 0);
+        switch (ks) {
+        case XK_Escape:
+            menu_close(app);
+            break;
+        case XK_Up:
+            m->hover = m->hover <= 0 ? MENU_N_ACTIONS - 1 : m->hover - 1;
+            menu_redraw(app);
+            break;
+        case XK_Down:
+            m->hover = m->hover >= MENU_N_ACTIONS - 1 ? 0 : m->hover + 1;
+            menu_redraw(app);
+            break;
+        case XK_Return:
+        case XK_KP_Enter:
+            if (m->hover >= 0)
+                menu_activate(app, m->hover);
+            break;
+        default:
+            break;
+        }
+        return 1;
+    }
+    default:
+        return 0;
+    }
+}
+
+/* ---- trash (freedesktop spec, manual: no GIO) ---- */
+
+static int mkdir_p(const char *path)
+{
+    char tmp[PATH_MAX];
+    snprintf(tmp, sizeof(tmp), "%s", path);
+    for (char *p = tmp + 1; *p; p++) {
+        if (*p == '/') {
+            *p = '\0';
+            if (mkdir(tmp, 0700) != 0 && errno != EEXIST)
+                return -1;
+            *p = '/';
+        }
+    }
+    if (mkdir(tmp, 0700) != 0 && errno != EEXIST)
+        return -1;
+    return 0;
+}
+
+static void percent_encode_path(const char *in, char *out, size_t outsz)
+{
+    static const char hex[] = "0123456789ABCDEF";
+    size_t o = 0;
+    for (const unsigned char *p = (const unsigned char *)in; *p; p++) {
+        unsigned char c = *p;
+        int keep = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                   (c >= '0' && c <= '9') || c == '/' || c == '-' ||
+                   c == '_' || c == '.' || c == '~';
+        if (keep) {
+            if (o + 1 < outsz)
+                out[o++] = (char)c;
+        } else if (o + 3 < outsz) {
+            out[o++] = '%';
+            out[o++] = hex[c >> 4];
+            out[o++] = hex[c & 15];
+        }
+    }
+    out[o] = '\0';
+}
+
+/* Recursive copy for the EXDEV case; symlinks are recreated as links,
+ * never followed. Removes the source as it goes (move semantics);
+ * on failure the partial destination is left for the caller to
+ * report -- deleting it could destroy the only copy of a file whose
+ * source half was already removed. */
+static int copy_move_recursive(const char *src, const char *dst)
+{
+    struct stat lst;
+    if (lstat(src, &lst) != 0)
+        return -1;
+    if (S_ISLNK(lst.st_mode)) {
+        char target[PATH_MAX];
+        ssize_t n = readlink(src, target, sizeof(target) - 1);
+        if (n < 0)
+            return -1;
+        target[n] = '\0';
+        if (symlink(target, dst) != 0)
+            return -1;
+        return unlink(src);
+    }
+    if (S_ISDIR(lst.st_mode)) {
+        if (mkdir(dst, lst.st_mode & 0777) != 0)
+            return -1;
+        DIR *dir = opendir(src);
+        if (!dir)
+            return -1;
+        int rc = 0;
+        struct dirent *de;
+        while ((de = readdir(dir)) != NULL) {
+            if (strcmp(de->d_name, ".") == 0 || strcmp(de->d_name, "..") == 0)
+                continue;
+            char sp[PATH_MAX], dp[PATH_MAX];
+            if (snprintf(sp, sizeof(sp), "%s/%s", src, de->d_name) >=
+                    (int)sizeof(sp) ||
+                snprintf(dp, sizeof(dp), "%s/%s", dst, de->d_name) >=
+                    (int)sizeof(dp) ||
+                copy_move_recursive(sp, dp) != 0)
+                rc = -1;
+        }
+        closedir(dir);
+        if (rc == 0 && rmdir(src) != 0)
+            rc = -1;
+        return rc;
+    }
+    if (!S_ISREG(lst.st_mode)) {
+        errno = EINVAL;
+        return -1;
+    }
+    int in = open(src, O_RDONLY);
+    if (in < 0)
+        return -1;
+    int out = open(dst, O_WRONLY | O_CREAT | O_EXCL, lst.st_mode & 0777);
+    if (out < 0) {
+        close(in);
+        return -1;
+    }
+    char buf[65536];
+    ssize_t n;
+    int rc = 0;
+    while ((n = read(in, buf, sizeof(buf))) > 0) {
+        ssize_t off = 0;
+        while (off < n) {
+            ssize_t w = write(out, buf + off, (size_t)(n - off));
+            if (w < 0) {
+                if (errno == EINTR)
+                    continue;
+                rc = -1;
+                break;
+            }
+            off += w;
+        }
+        if (rc != 0)
+            break;
+    }
+    if (n < 0)
+        rc = -1;
+    if (close(out) != 0)
+        rc = -1;
+    close(in);
+    if (rc == 0 && unlink(src) != 0)
+        rc = -1;
+    return rc;
+}
+
+/* Move `path` (a direct child of desktop_dir) to the trash.
+ * Returns 0, or -1 with a message in err. */
+static int trash_path(const char *path, const char *desktop_dir, char *err,
+                      size_t errsz)
+{
+    size_t dlen = strlen(desktop_dir);
+    const char *base = NULL;
+    if (strncmp(path, desktop_dir, dlen) == 0 && path[dlen] == '/' &&
+        path[dlen + 1] && !strchr(path + dlen + 1, '/'))
+        base = path + dlen + 1;
+    if (!base || strcmp(base, ".") == 0 || strcmp(base, "..") == 0) {
+        snprintf(err, errsz, "%s",
+                 tr("caminho fora da pasta da área de trabalho",
+                    "path is outside the desktop folder"));
+        return -1;
+    }
+    struct stat lst;
+    if (lstat(path, &lst) != 0) {
+        snprintf(err, errsz, "%s", strerror(errno));
+        return -1;
+    }
+
+    char trash[PATH_MAX - 16];
+    const char *xdg_data = getenv("XDG_DATA_HOME");
+    const char *home = getenv("HOME");
+    if (xdg_data && xdg_data[0] == '/')
+        snprintf(trash, sizeof(trash), "%s/Trash", xdg_data);
+    else
+        snprintf(trash, sizeof(trash), "%s/.local/share/Trash",
+                 home && *home ? home : "/tmp");
+    char files_dir[PATH_MAX], info_dir[PATH_MAX];
+    snprintf(files_dir, sizeof(files_dir), "%s/files", trash);
+    snprintf(info_dir, sizeof(info_dir), "%s/info", trash);
+    if (mkdir_p(files_dir) != 0 || mkdir_p(info_dir) != 0) {
+        snprintf(err, errsz, "%s", strerror(errno));
+        return -1;
+    }
+
+    /* Claim a unique name by creating the .trashinfo with O_EXCL
+     * first (collision: name, name.2, name.3, ...); only then move
+     * the file onto the claimed name. */
+    char dest[PATH_MAX], info[PATH_MAX];
+    int info_fd = -1;
+    for (int i = 1; i < 10000; i++) {
+        char name[PATH_MAX];
+        if (i == 1)
+            snprintf(name, sizeof(name), "%s", base);
+        else
+            snprintf(name, sizeof(name), "%s.%d", base, i);
+        if (snprintf(dest, sizeof(dest), "%s/%s", files_dir, name) >=
+                (int)sizeof(dest) ||
+            snprintf(info, sizeof(info), "%s/%s.trashinfo", info_dir, name) >=
+                (int)sizeof(info)) {
+            snprintf(err, errsz, "%s", strerror(ENAMETOOLONG));
+            return -1;
+        }
+        struct stat st;
+        if (lstat(dest, &st) == 0)
+            continue;
+        info_fd = open(info, O_WRONLY | O_CREAT | O_EXCL, 0600);
+        if (info_fd >= 0)
+            break;
+        if (errno != EEXIST) {
+            snprintf(err, errsz, "%s", strerror(errno));
+            return -1;
+        }
+    }
+    if (info_fd < 0) {
+        snprintf(err, errsz, "%s", strerror(EEXIST));
+        return -1;
+    }
+
+    char encoded[PATH_MAX * 3];
+    percent_encode_path(path, encoded, sizeof(encoded));
+    char date[32];
+    time_t now = time(NULL);
+    struct tm tmv;
+    localtime_r(&now, &tmv);
+    strftime(date, sizeof(date), "%Y-%m-%dT%H:%M:%S", &tmv);
+    dprintf(info_fd, "[Trash Info]\nPath=%s\nDeletionDate=%s\n", encoded, date);
+    close(info_fd);
+
+    if (rename(path, dest) == 0)
+        return 0;
+    if (errno == EXDEV && copy_move_recursive(path, dest) == 0)
+        return 0;
+    int saved = errno;
+    /* The move failed; do not leave a .trashinfo pointing at a file
+     * that never arrived (unless the EXDEV copy half-moved it, in
+     * which case dest exists and the info is the only record). */
+    struct stat st;
+    if (lstat(dest, &st) != 0)
+        unlink(info);
+    snprintf(err, errsz, "%s", strerror(saved));
+    return -1;
+}
+
+/* ---- confirmation through xisserve --question ---- */
+
+/* Fire-and-forget error dialog; the generic reaper collects it. */
+static void show_error_dialog(const char *text)
+{
+    pid_t pid = fork();
+    if (pid == 0) {
+        char btn[64];
+        snprintf(btn, sizeof(btn), "--button=%s:0", tr("OK", "OK"));
+        char text_arg[1200];
+        snprintf(text_arg, sizeof(text_arg), "--text=%s", text);
+        execlp("xisserve", "xisserve", "--question", "--title=xisdesk",
+               text_arg, btn, (char *)NULL);
+        _exit(127);
+    }
+}
+
+static void confirm_finish(App *app)
+{
+    ConfirmState *c = &app->confirm;
+    if (c->pipe_fd >= 0)
+        close(c->pipe_fd);
+    c->pipe_fd = -1;
+
+    /* Only an explicit stdout "11" confirms. Cancel (10), dismissal
+     * (exit 1, no stdout), a missing xisserve (127, no stdout) and
+     * anything else all mean: delete nothing. */
+    int confirmed = strncmp(c->buf, "11", 2) == 0 &&
+                    (c->buf[2] == '\n' || c->buf[2] == '\0');
+    if (!confirmed) {
+        if (c->buf[0] == '\0')
+            fprintf(stderr,
+                    "xisdesk: trash of %s not confirmed (xisserve "
+                    "dismissed or unavailable); nothing deleted\n",
+                    c->path);
+        goto done;
+    }
+    {
+        char err[512];
+        if (trash_path(c->path, c->desktop_dir, err, sizeof(err)) != 0) {
+            fprintf(stderr, "xisdesk: could not trash %s: %s\n", c->path, err);
+            char text[1024];
+            snprintf(text, sizeof(text),
+                     tr("Não foi possível mover \"%s\" para a lixeira: %s",
+                        "Could not move \"%s\" to the trash: %s"),
+                     c->label, err);
+            show_error_dialog(text);
+            goto done;
+        }
+        /* Reload that output now (inotify would too, a beat later)
+         * and keep the selection where the icon was: the next item
+         * slides into its place. */
+        OutputState *out = output_by_identity(app, c->out_name, c->out_id);
+        if (out) {
+            int idx = -1;
+            for (int i = 0; i < out->n_items; i++)
+                if (strcmp(out->items[i].filename, c->filename) == 0)
+                    idx = i;
+            load_items(out);
+            compute_layout(out);
+            out->selected = out->n_items == 0
+                                ? -1
+                                : (idx >= 0 && idx < out->n_items
+                                       ? idx
+                                       : out->n_items - 1);
+            redraw(app, out);
+        }
+    }
+done:
+    free(c->path);
+    free(c->filename);
+    free(c->label);
+    memset(c, 0, sizeof(*c));
+    c->pipe_fd = -1;
+    c->pid = -1;
+}
+
+/* Drain the confirmation pipe; called when it is readable and once
+ * per loop pass while pending. EOF decides. */
+static void confirm_poll(App *app)
+{
+    ConfirmState *c = &app->confirm;
+    if (c->pid < 0 || c->pipe_fd < 0)
+        return;
+    for (;;) {
+        char buf[64];
+        ssize_t n = read(c->pipe_fd, buf, sizeof(buf));
+        if (n > 0) {
+            size_t room = sizeof(c->buf) - 1 - c->len;
+            size_t take = (size_t)n < room ? (size_t)n : room;
+            memcpy(c->buf + c->len, buf, take);
+            c->len += take;
+            c->buf[c->len] = '\0';
+            continue;
+        }
+        if (n == 0) {
+            confirm_finish(app);
+            return;
+        }
+        if (errno == EINTR)
+            continue;
+        return; /* EAGAIN: still waiting for the user */
+    }
+}
+
+static void request_trash(App *app, const char *path, const char *filename,
+                          const char *label, const char *desktop_dir,
+                          const char *out_name, const char *out_id)
+{
+    ConfirmState *c = &app->confirm;
+    if (c->pid >= 0)
+        return; /* one confirmation at a time; later requests ignored */
+
+    int pipefd[2];
+    if (pipe(pipefd) != 0) {
+        fprintf(stderr, "xisdesk: pipe: %s; nothing deleted\n",
+                strerror(errno));
+        return;
+    }
+    char text[1024];
+    snprintf(text, sizeof(text),
+             tr("Mover \"%s\" para a lixeira?", "Move \"%s\" to the trash?"),
+             label);
+    char text_arg[1088], btn_cancel[128], btn_trash[128];
+    snprintf(text_arg, sizeof(text_arg), "--text=%s", text);
+    /* Values 10/11, not 0/1: dismissing the dialog exits 1 with no
+     * stdout, which must never read as a confirmation. */
+    snprintf(btn_cancel, sizeof(btn_cancel), "--button=%s:10",
+             tr("Cancelar", "Cancel"));
+    snprintf(btn_trash, sizeof(btn_trash), "--button=%s:11",
+             tr("Mover para a lixeira", "Move to trash"));
+
+    pid_t pid = fork();
+    if (pid < 0) {
+        fprintf(stderr, "xisdesk: fork: %s; nothing deleted\n",
+                strerror(errno));
+        close(pipefd[0]);
+        close(pipefd[1]);
+        return;
+    }
+    if (pid == 0) {
+        dup2(pipefd[1], STDOUT_FILENO);
+        close(pipefd[0]);
+        close(pipefd[1]);
+        execlp("xisserve", "xisserve", "--question", "--title=xisdesk",
+               text_arg, btn_cancel, btn_trash, (char *)NULL);
+        _exit(127);
+    }
+    close(pipefd[1]);
+    int flags = fcntl(pipefd[0], F_GETFL, 0);
+    fcntl(pipefd[0], F_SETFL, flags | O_NONBLOCK);
+    c->pid = pid;
+    c->pipe_fd = pipefd[0];
+    c->path = xstrdup(path);
+    c->filename = xstrdup(filename);
+    c->label = xstrdup(label);
+    snprintf(c->desktop_dir, sizeof(c->desktop_dir), "%s", desktop_dir);
+    snprintf(c->out_name, sizeof(c->out_name), "%s", out_name);
+    snprintf(c->out_id, sizeof(c->out_id), "%s", out_id);
+    c->len = 0;
+    c->buf[0] = '\0';
+}
+
+static void request_trash_item(App *app, OutputState *out, int idx)
+{
+    if (idx < 0 || idx >= out->n_items)
+        return;
+    Item *it = &out->items[idx];
+    request_trash(app, it->path, it->filename, it->label, out->desktop_dir,
+                  out->name, out->id);
+}
+
+/* ------------------------------------------------------------------ */
 /* events                                                              */
 /* ------------------------------------------------------------------ */
 
@@ -2189,11 +3027,18 @@ static int item_at(OutputState *out, int x, int y)
 
 static void handle_button(App *app, OutputState *out, XButtonEvent *ev)
 {
-    if (ev->button != Button1)
+    if (ev->button != Button1 && ev->button != Button3)
         return;
     int idx = item_at(out, ev->x, ev->y);
     if (idx < 0)
         return;
+    if (ev->button == Button3) {
+        XSetInputFocus(app->dpy, out->win, RevertToParent, CurrentTime);
+        out->selected = idx;
+        redraw(app, out);
+        menu_open(app, out, idx, ev->x_root, ev->y_root);
+        return;
+    }
     /* Keyboard focus follows the click, like xisback's layer: arrow
      * keys and Enter only mean something once an icon is selected. */
     XSetInputFocus(app->dpy, out->win, RevertToParent, CurrentTime);
@@ -2232,6 +3077,29 @@ static void handle_key(App *app, OutputState *out, XKeyEvent *ev)
     case XK_KP_Enter:
         launch_item(app, out, out->selected);
         return;
+    case XK_Delete:
+    case XK_KP_Delete:
+        request_trash_item(app, out, out->selected);
+        return;
+    case XK_Menu:
+        if (out->selected >= 0 && out->selected < out->visible) {
+            int cx, cy;
+            cell_rect(out, out->selected, &cx, &cy);
+            menu_open(app, out, out->selected,
+                      out->win_x + cx + out->cell_w / 2,
+                      out->win_y + cy + out->icon_size);
+        }
+        return;
+    case XK_F10:
+        if ((ev->state & ShiftMask) && out->selected >= 0 &&
+            out->selected < out->visible) {
+            int cx, cy;
+            cell_rect(out, out->selected, &cx, &cy);
+            menu_open(app, out, out->selected,
+                      out->win_x + cx + out->cell_w / 2,
+                      out->win_y + cy + out->icon_size);
+        }
+        return;
     case XK_Escape:
         out->selected = -1;
         redraw(app, out);
@@ -2247,6 +3115,8 @@ static void handle_key(App *app, OutputState *out, XKeyEvent *ev)
 
 static void handle_event(App *app, XEvent *ev)
 {
+    if (menu_handle_event(app, ev))
+        return;
     if (xis_launchfx_handle_event(ev))
         return;
 
@@ -2363,6 +3233,8 @@ static void usage(FILE *out)
             "per-output sections still win for their output.\n"
             "--dump-items prints output<TAB>label<TAB>icon<TAB>path\n"
             "per item of every enabled output, then exits.\n"
+            "Right-click an icon for Open / Move to trash; Delete\n"
+            "trashes the selected icon after confirmation.\n"
             "See README.md.\n");
 }
 
@@ -2468,6 +3340,9 @@ int main(int argc, char **argv)
     app.watch_kitheme.wd = -1;
     app.watch_kiconfd.wd = -1;
     app.watch_central.wd = -1;
+    app.menu.hover = -1;
+    app.confirm.pid = -1;
+    app.confirm.pipe_fd = -1;
     load_config(&app);
     load_theme_state(&app);
 
@@ -2553,7 +3428,10 @@ int main(int argc, char **argv)
     sa.sa_handler = on_signal;
     sigaction(SIGTERM, &sa, NULL);
     sigaction(SIGINT, &sa, NULL);
-    signal(SIGCHLD, SIG_IGN);
+    /* No SIG_IGN for SIGCHLD: the trash confirmation child is
+     * waitpid()ed by the loop's reaper. Detached launches
+     * (xis_spawn_detached) double-fork and tolerate either
+     * disposition. */
 
     app.inotify_fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
     arm_theme_watches(&app);
@@ -2561,6 +3439,11 @@ int main(int argc, char **argv)
 
     int xfd = ConnectionNumber(app.dpy);
     while (!g_stop) {
+        /* Reap children (confirmation dialog, error dialogs); the
+         * confirmation decision itself comes from its stdout pipe. */
+        while (waitpid(-1, NULL, WNOHANG) > 0)
+            ;
+        confirm_poll(&app);
         while (XPending(app.dpy) > 0) {
             XEvent ev;
             XNextEvent(app.dpy, &ev);
@@ -2617,16 +3500,28 @@ int main(int argc, char **argv)
                 timeout_ms = t;
         }
 
-        struct pollfd fds[2];
+        if (app.confirm.pid >= 0 &&
+            (timeout_ms < 0 || timeout_ms > 100))
+            timeout_ms = 100;
+        struct pollfd fds[3];
         fds[0].fd = xfd;
         fds[0].events = POLLIN;
         fds[0].revents = 0;
         int nfds = 1;
+        int inotify_slot = -1, confirm_slot = -1;
         if (app.inotify_fd >= 0) {
-            fds[1].fd = app.inotify_fd;
-            fds[1].events = POLLIN;
-            fds[1].revents = 0;
-            nfds = 2;
+            inotify_slot = nfds;
+            fds[nfds].fd = app.inotify_fd;
+            fds[nfds].events = POLLIN;
+            fds[nfds].revents = 0;
+            nfds++;
+        }
+        if (app.confirm.pipe_fd >= 0) {
+            confirm_slot = nfds;
+            fds[nfds].fd = app.confirm.pipe_fd;
+            fds[nfds].events = POLLIN;
+            fds[nfds].revents = 0;
+            nfds++;
         }
         XFlush(app.dpy);
         int r = poll(fds, nfds, timeout_ms);
@@ -2635,7 +3530,9 @@ int main(int argc, char **argv)
                 continue;
             break;
         }
-        if (nfds == 2 && (fds[1].revents & POLLIN)) {
+        if (confirm_slot >= 0 && (fds[confirm_slot].revents & (POLLIN | POLLHUP)))
+            confirm_poll(&app);
+        if (inotify_slot >= 0 && (fds[inotify_slot].revents & POLLIN)) {
             char buf[4096];
             ssize_t nread;
             while ((nread = read(app.inotify_fd, buf, sizeof(buf))) > 0) {
@@ -2659,6 +3556,12 @@ int main(int argc, char **argv)
         }
     }
 
+    menu_close(&app);
+    if (app.confirm.pipe_fd >= 0)
+        close(app.confirm.pipe_fd);
+    free(app.confirm.path);
+    free(app.confirm.filename);
+    free(app.confirm.label);
     for (int i = 0; i < app.n_outs; i++)
         free_output_state(&app, &app.outs[i]);
     free(app.outs);

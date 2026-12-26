@@ -85,6 +85,8 @@ notifications, system monitor and more widgets.
 
 **[xisback](xisback/)** -- wallpaper daemon.
 
+**[xisdesk](xisdesk/)** -- desktop icons daemon.
+
 ### Settings
 
 **[kiconf](kiconf/)** -- the settings app: appearance, shortcuts, screens,

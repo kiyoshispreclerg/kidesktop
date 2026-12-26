@@ -206,7 +206,7 @@ typedef struct {
 } KisessionServiceDef;
 
 extern const KisessionServiceDef KISESSION_SERVICES[];
-#define N_KISESSION_SERVICES 18
+#define N_KISESSION_SERVICES 19
 
 typedef struct {
     char wm[NAME_LEN];

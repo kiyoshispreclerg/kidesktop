@@ -80,7 +80,7 @@
 #include <unistd.h>
 #include "../shared/xis_safefile.h"
 
-#define KISESSION_VERSION "0.1.23"
+#define KISESSION_VERSION "0.1.24"
 
 #define MAX_ARGS 16
 #define MAX_PIDS_PER_SVC 4
@@ -155,6 +155,7 @@ static const char *const ARGV_KICONFD[] = {"kiconfd", NULL};
 static const char *const ARGV_XISMENU[] = {"xismenu", NULL};
 static const char *const ARGV_XISBACK[] = {"xisback", NULL};
 static const char *const ARGV_XISPANEL[] = {"xispanel", NULL};
+static const char *const ARGV_XISDESK[] = {"xisdesk", NULL};
 static const char *const ARGV_XISKEYS[] = {"xiskeys", NULL};
 static const char *const ARGV_KICOMP[] = {"kicomp", NULL};
 static const char *const ARGV_KIMEMORYD[] = {"kimemoryd", NULL};
@@ -185,6 +186,11 @@ static const SvcDef SERVICES[] = {
     {"xismenu", SVC_SUPERVISED, ARGV_XISMENU, 1, "application menu registrar (global menu)", 0},
     {"xisback", SVC_SUPERVISED, ARGV_XISBACK, 1, "wallpaper", 0},
     {"xispanel", SVC_SUPERVISED, ARGV_XISPANEL, 1, "panel/taskbar", 0},
+    /* After xisback (wallpaper under the icons) and xispanel (its
+     * strut is already up, though xisdesk subscribes to dock changes
+     * and would reorganize anyway). No readiness gate: nothing waits
+     * on the icons, and service_ready() defaults to ready. */
+    {"xisdesk", SVC_SUPERVISED, ARGV_XISDESK, 1, "desktop icons", 0},
     {"xiskeys", SVC_SUPERVISED, ARGV_XISKEYS, 1, "global hotkeys", 0},
     /* Before the WM and autostart, so the first windows of the session
      * are already in the history; both just wait for _NET_CLIENT_LIST /

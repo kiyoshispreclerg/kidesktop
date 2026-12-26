@@ -59,7 +59,26 @@ the config names them, the primary as `primary`).
 Single click selects, double click (or Enter after selecting, arrow
 keys move the selection, Esc clears) opens: folders in kifiles,
 `.desktop` entries by their `Exec=` (`Type=Link` by URL), everything
-else through `xdg-open`. Each output's folder is watched with
+else through `xdg-open`.
+
+Right-clicking an icon (or Menu/Shift+F10 on the selected one) opens
+a context menu — **Open** and **Move to trash**, drawn with kitheme's
+menu colors and the theme font, clamped inside the output, driven by
+hover, arrow keys and Enter, closed by Esc or a click outside. The
+**Delete** key trashes the selected icon the same way. Trashing is
+the freedesktop trash done by hand (no GIO): the item moves to
+`$XDG_DATA_HOME/Trash/files` (default `~/.local/share/Trash`) with a
+`.trashinfo` beside it (percent-encoded `Path=`, `DeletionDate=`);
+name collisions get `.2`, `.3`, ... appended, directories move whole,
+symlinks move as links, and a cross-filesystem move falls back to a
+recursive copy. It only happens after confirmation through
+`xisserve --question` — dismissing the dialog, cancelling, or
+xisserve being unavailable deletes nothing. One confirmation at a
+time; further Delete/menu requests while one is up are ignored.
+
+kisession starts xisdesk as a supervised service by default, after
+xisback and xispanel; `SERVICE xisdesk 0` in `kisession.conf` (or the
+kiconf autostart tab) turns it off. Each output's folder is watched with
 inotify and reloaded on change, keeping the selection by filename.
 Hotplug and primary changes rebuild the output set, preserving
 selection per output. Only one instance runs per session (flock
@@ -141,9 +160,8 @@ output only, XDG Desktop folder.
 
 ## Not yet
 
-Drag/repositioning (the grid is the layout), context menu,
-thumbnails, XDND, rename/delete,
-kisession autostart wiring, a kiconf tab, and debian packaging.
+Drag/repositioning (the grid is the layout), thumbnails, XDND,
+rename, a kiconf tab, and debian packaging.
 `.desktop` files launch on double click regardless of the
 executable bit; whether to require it (the GNOME "trusted" model)
 is still an open decision.

@@ -759,6 +759,7 @@ const KisessionServiceDef KISESSION_SERVICES[] = {
     {"xismenu", N_("Registrador do menu de aplicativos (menu global)"), 1},
     {"xisback", N_("Papel de parede"), 1},
     {"xispanel", N_("Painel/barra de tarefas"), 1},
+    {"xisdesk", N_("Icones da area de trabalho"), 1},
     {"xiskeys", N_("Atalhos globais de teclado"), 1},
     {"kimemoryd", N_("Historico da area de transferencia"), 1},
     {"kistoryd", N_("Historico de atividade da area de trabalho"), 0},
