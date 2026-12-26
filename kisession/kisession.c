@@ -80,7 +80,7 @@
 #include <unistd.h>
 #include "../shared/xis_safefile.h"
 
-#define KISESSION_VERSION "0.1.24"
+#define KISESSION_VERSION "0.1.25"
 
 #define MAX_ARGS 16
 #define MAX_PIDS_PER_SVC 4
@@ -229,8 +229,9 @@ typedef struct {
     int enabled;
     pid_t pids[MAX_PIDS_PER_SVC];
     int n_pids;
-    /* wm only: a pid we did not fork (an external `--replace`), so
-     * waitpid() can never see it and it has to be polled instead. */
+    /* wm and xisdesk only: a pid we did not fork (an external
+     * `--replace`), so waitpid() can never see it and it has to be
+     * polled instead. */
     int adopted;
     /* Oneshot services are started exactly once per session, and that has
      * to be remembered independently of whether a process is still
@@ -590,6 +591,7 @@ static void run_and_wait(const char *const *argv)
 /* ------------------------------------------------------------------ */
 
 static void schedule_restart(int idx);
+static int adopt_xisdesk_replacement(int idx, pid_t exited);
 
 static void svc_record_pid(int idx, pid_t pid)
 {
@@ -752,6 +754,13 @@ static void start_service(int idx)
                     st->enabled = 0;
                     return;
                 }
+            }
+            /* A --replace may have taken the lock since the exit that
+             * scheduled this start; adopt it instead of spawning an
+             * instance that would only exit "already running". */
+            if (strcmp(def->name, "xisdesk") == 0 &&
+                adopt_xisdesk_replacement(idx, -1)) {
+                return;
             }
             fprintf(stderr, "kisession: starting %s\n", def->argv[0]);
             pid_t pid = spawn_const(def->argv);
@@ -1707,6 +1716,65 @@ static void handle_wm_exit(int idx)
     schedule_restart(idx);
 }
 
+/* xisdesk --replace adoption, the same idea as the WM's: the
+ * replacement writes its pid into the instance lock file, so when
+ * our supervised xisdesk exits and a different, live xisdesk already
+ * holds the lock, adopt and supervise that one instead of respawning
+ * a second instance that would only exit "already running" and
+ * back off forever against the replacement. */
+static pid_t xisdesk_lock_pid(void)
+{
+    char path[PATH_MAX];
+    snprintf(path, sizeof(path), "%s/xisdesk.lock",
+             env_or("XDG_RUNTIME_DIR", "/tmp"));
+    FILE *f = fopen(path, "r");
+    if (!f) {
+        return -1;
+    }
+    long pid = -1;
+    if (fscanf(f, "%ld", &pid) != 1 || pid <= 1) {
+        pid = -1;
+    }
+    fclose(f);
+    if (pid < 0 || kill((pid_t)pid, 0) != 0) {
+        return -1;
+    }
+    char cmdpath[64];
+    snprintf(cmdpath, sizeof(cmdpath), "/proc/%ld/cmdline", pid);
+    f = fopen(cmdpath, "r");
+    if (!f) {
+        return -1;
+    }
+    char buf[PATH_MAX];
+    size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+    fclose(f);
+    if (n == 0) {
+        return -1;
+    }
+    buf[n] = '\0';
+    const char *base = strrchr(buf, '/');
+    base = base ? base + 1 : buf;
+    return strcmp(base, "xisdesk") == 0 ? (pid_t)pid : -1;
+}
+
+static int adopt_xisdesk_replacement(int idx, pid_t exited)
+{
+    pid_t other = xisdesk_lock_pid();
+    if (other < 0 || other == exited) {
+        return 0;
+    }
+    SvcState *st = &g_state[idx];
+    fprintf(stderr, "kisession: detected external xisdesk replace (pid %ld), adopting it\n",
+            (long)other);
+    st->pids[0] = other;
+    st->n_pids = 1;
+    st->adopted = 1;
+    st->started_at = time(NULL);
+    st->next_start = 0;
+    st->fail_count = 0;
+    return 1;
+}
+
 static void reap_children(void)
 {
     pid_t pid;
@@ -1734,7 +1802,9 @@ static void reap_children(void)
             handle_wm_exit(idx);
             break;
         case SVC_SUPERVISED:
-            if (g_state[idx].n_pids == 0) {
+            if (g_state[idx].n_pids == 0 &&
+                !(strcmp(SERVICES[idx].name, "xisdesk") == 0 &&
+                  adopt_xisdesk_replacement(idx, pid))) {
                 schedule_restart(idx);
             }
             break;
@@ -1770,6 +1840,31 @@ static void check_adopted_wm(void)
     st->adopted = 0;
     if (!g_quit) {
         handle_wm_exit(idx);
+    }
+}
+
+/* Same polling as the adopted WM, for an adopted xisdesk: when it
+ * exits, another --replace may already have taken the lock (adopt
+ * that one), otherwise the service restarts as usual. */
+static void check_adopted_xisdesk(void)
+{
+    int idx = svc_index("xisdesk");
+    if (idx < 0) {
+        return;
+    }
+    SvcState *st = &g_state[idx];
+    if (!st->adopted || st->n_pids == 0) {
+        return;
+    }
+    if (kill(st->pids[0], 0) == 0) {
+        return;
+    }
+    pid_t exited = st->pids[0];
+    fprintf(stderr, "kisession: adopted xisdesk (pid %ld) exited\n", (long)exited);
+    st->n_pids = 0;
+    st->adopted = 0;
+    if (!g_quit && st->enabled && !adopt_xisdesk_replacement(idx, exited)) {
+        schedule_restart(idx);
     }
 }
 
@@ -2195,7 +2290,9 @@ static void shutdown_session(void)
         kill(g_autostart_pids[i], SIGTERM);
     }
     for (int i = N_SERVICES - 1; i >= 0; i--) {
-        if (!g_state[i].adopted) {
+        /* An adopted WM is not ours to stop; an adopted xisdesk is
+         * (it is this session's icon layer, whoever started it). */
+        if (!g_state[i].adopted || strcmp(SERVICES[i].name, "xisdesk") == 0) {
             stop_service(i, SIGTERM);
         }
     }
@@ -2208,7 +2305,8 @@ static void shutdown_session(void)
         }
         for (int i = 0; i < N_SERVICES; i++) {
             for (int j = 0; j < g_state[i].n_pids; j++) {
-                if (!g_state[i].adopted && kill(g_state[i].pids[j], 0) == 0) {
+                if ((!g_state[i].adopted || strcmp(SERVICES[i].name, "xisdesk") == 0) &&
+                kill(g_state[i].pids[j], 0) == 0) {
                     alive = 1;
                 }
             }
@@ -2221,7 +2319,7 @@ static void shutdown_session(void)
     }
 
     for (int i = N_SERVICES - 1; i >= 0; i--) {
-        if (!g_state[i].adopted) {
+        if (!g_state[i].adopted || strcmp(SERVICES[i].name, "xisdesk") == 0) {
             stop_service(i, SIGKILL);
         }
     }
@@ -2251,6 +2349,10 @@ static int loop_timeout_ms(void)
     int wm_idx = svc_index("wm");
     if (g_state[wm_idx].adopted && (timeout < 0 || timeout > 1000)) {
         timeout = 1000; /* an adopted WM can only be polled */
+    }
+    int xd_idx = svc_index("xisdesk");
+    if (xd_idx >= 0 && g_state[xd_idx].adopted && (timeout < 0 || timeout > 1000)) {
+        timeout = 1000; /* an adopted xisdesk can only be polled */
     }
     if (g_logging_out && (timeout < 0 || timeout > LOGOUT_TICK_MS)) {
         timeout = LOGOUT_TICK_MS;
@@ -2364,6 +2466,7 @@ int main(int argc, char **argv)
             reload_config();
         }
         check_adopted_wm();
+        check_adopted_xisdesk();
         if (g_quit) {
             break;
         }

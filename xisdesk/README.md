@@ -46,7 +46,7 @@ labels; semi-transparent edges fringe slightly in that mode.
 ## Usage
 
 ```
-xisdesk [--desktop-dir PATH] [--icon-size N]
+xisdesk [--desktop-dir PATH] [--icon-size N] [--replace]
 xisdesk --dump-items   # output<TAB>label<TAB>icon<TAB>path per item, then exit
 xisdesk --help | --version
 ```
@@ -55,6 +55,17 @@ xisdesk --help | --version
 per-output sections still win for their output. `--dump-items`
 lists every enabled output (without a display, outputs are named as
 the config names them, the primary as `primary`).
+
+`--replace` restarts the daemon: it SIGTERMs the running instance
+(verified through the pid in the lock file — a lock held by
+anything that is not a xisdesk is refused, never signalled), waits
+for the lock, and takes its place in the foreground. With nothing
+running it just starts. There is no SIGKILL escalation if the old
+instance does not exit. Under kisession, the replacement is adopted
+as the supervised service (the same adoption an external
+`some-wm --replace` gets), so the session does not respawn a second
+instance against it; when the replacement exits, kisession starts
+its own again.
 
 Single click selects, double click (or Enter after selecting, arrow
 keys move the selection, Esc clears) opens: folders in kifiles,
@@ -84,7 +95,7 @@ kiconf autostart tab) turns it off. Each output's folder is watched with
 inotify and reloaded on change, keeping the selection by filename.
 Hotplug and primary changes rebuild the output set, preserving
 selection per output. Only one instance runs per session (flock
-under `XDG_RUNTIME_DIR`). A missing or empty folder is reported on
+under `XDG_RUNTIME_DIR`, with the holder's pid in the lock file). A missing or empty folder is reported on
 stderr, naming the folder, instead of showing a silently empty
 desktop.
 

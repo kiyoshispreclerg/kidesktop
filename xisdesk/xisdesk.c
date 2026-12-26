@@ -110,7 +110,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define XISDESK_VERSION "0.1.1"
+#define XISDESK_VERSION "0.1.2"
 #define MAX_ITEMS 512
 #define MAX_OUTPUT_CFGS 32
 #define DOUBLE_CLICK_MS 400
@@ -3275,7 +3275,7 @@ static void handle_event(App *app, XEvent *ev)
 static void usage(FILE *out)
 {
     fprintf(out,
-            "usage: xisdesk [--desktop-dir PATH] [--icon-size N]\n"
+            "usage: xisdesk [--desktop-dir PATH] [--icon-size N] [--replace]\n"
             "               [--dump-items] [--help] [--version]\n"
             "\n"
             "Desktop-icon layer over xisback, one window per enabled\n"
@@ -3285,6 +3285,9 @@ static void usage(FILE *out)
             "font the session theme, both reloaded live.\n"
             "--desktop-dir/--icon-size override the global values;\n"
             "per-output sections still win for their output.\n"
+            "--replace stops the running instance (SIGTERM) and\n"
+            "takes its place in the foreground, like restarting\n"
+            "the daemon; with none running it just starts.\n"
             "--dump-items prints output<TAB>label<TAB>icon<TAB>path\n"
             "per item of every enabled output, then exits.\n"
             "Right-click an icon for Open / Move to trash; Delete\n"
@@ -3385,6 +3388,125 @@ static int dump_items(App *app)
     return 0;
 }
 
+/* ------------------------------------------------------------------ */
+/* single instance + --replace                                         */
+/* ------------------------------------------------------------------ */
+
+/* The lock file carries the holder's pid, written only after the
+ * flock is held, so a refused second instance never clobbers it and
+ * --replace (and kisession's adoption check) can find who to talk
+ * to. A stale pid in an unlocked file means nothing: the flock is
+ * the truth, the pid is just a name tag. */
+static void lock_write_pid(int fd)
+{
+    char buf[32];
+    int n = snprintf(buf, sizeof(buf), "%ld\n", (long)getpid());
+    if (ftruncate(fd, 0) == 0 && pwrite(fd, buf, (size_t)n, 0) == n)
+        fsync(fd);
+}
+
+static pid_t lock_read_pid(int fd)
+{
+    char buf[64];
+    ssize_t n = pread(fd, buf, sizeof(buf) - 1, 0);
+    if (n <= 0)
+        return -1;
+    buf[n] = '\0';
+    char *end = NULL;
+    long pid = strtol(buf, &end, 10);
+    if (end == buf || pid <= 1 || pid == (long)getpid())
+        return -1;
+    return (pid_t)pid;
+}
+
+/* Before --replace signals anything, the pid from the lock file has
+ * to actually be a xisdesk: a recycled pid or a lock held by some
+ * other program must never get a SIGTERM from us. argv[0]'s basename
+ * is the check; an unreadable or empty cmdline (zombie, other user)
+ * fails it. */
+static int pid_is_xisdesk(pid_t pid)
+{
+    char path[64];
+    snprintf(path, sizeof(path), "/proc/%ld/cmdline", (long)pid);
+    FILE *f = fopen(path, "r");
+    if (!f)
+        return 0;
+    char buf[PATH_MAX];
+    size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+    fclose(f);
+    if (n == 0)
+        return 0;
+    buf[n] = '\0'; /* argv[0] ends at the first NUL */
+    const char *base = strrchr(buf, '/');
+    base = base ? base + 1 : buf;
+    return strcmp(base, "xisdesk") == 0;
+}
+
+/* Take the instance lock, or return -1. With replace, a held lock
+ * means: verify the holder, SIGTERM it, and wait for the flock.
+ * No SIGKILL escalation -- a wedged instance is the user's call.
+ * If the pid in the file changes while waiting, someone else (a
+ * second --replace, or kisession respawning the service) took over
+ * first; that instance is left alone and we exit instead of
+ * fighting it for the lock. */
+static int acquire_instance_lock(int replace)
+{
+    const char *rundir = getenv("XDG_RUNTIME_DIR");
+    if (!rundir || !*rundir)
+        rundir = "/tmp";
+    char lockpath[PATH_MAX];
+    snprintf(lockpath, sizeof(lockpath), "%s/xisdesk.lock", rundir);
+    int fd = open(lockpath, O_CREAT | O_RDWR, 0600);
+    if (fd < 0) {
+        perror("xisdesk: open lock");
+        return -1;
+    }
+    if (flock(fd, LOCK_EX | LOCK_NB) == 0) {
+        lock_write_pid(fd);
+        return fd;
+    }
+    if (!replace) {
+        fprintf(stderr, "xisdesk: already running\n");
+        close(fd);
+        return -1;
+    }
+
+    pid_t old = lock_read_pid(fd);
+    if (old < 0 || !pid_is_xisdesk(old)) {
+        fprintf(stderr, "xisdesk: --replace: lock is held but its pid "
+                        "cannot be verified as xisdesk; not signalling anything\n");
+        close(fd);
+        return -1;
+    }
+    if (kill(old, SIGTERM) != 0 && errno != ESRCH) {
+        fprintf(stderr, "xisdesk: --replace: cannot signal pid %ld: %s\n",
+                (long)old, strerror(errno));
+        close(fd);
+        return -1;
+    }
+    fprintf(stderr, "xisdesk: --replace: stopping pid %ld\n", (long)old);
+
+    for (int waited = 0; waited < 5000; waited += 50) {
+        struct timespec ts = {0, 50L * 1000L * 1000L};
+        nanosleep(&ts, NULL);
+        if (flock(fd, LOCK_EX | LOCK_NB) == 0) {
+            lock_write_pid(fd);
+            return fd;
+        }
+        pid_t now = lock_read_pid(fd);
+        if (now > 0 && now != old) {
+            fprintf(stderr, "xisdesk: --replace: pid %ld took over first; "
+                            "leaving it running\n", (long)now);
+            close(fd);
+            return -1;
+        }
+    }
+    fprintf(stderr, "xisdesk: --replace: pid %ld did not exit within 5s; "
+                    "not escalating to SIGKILL\n", (long)old);
+    close(fd);
+    return -1;
+}
+
 int main(int argc, char **argv)
 {
     App app;
@@ -3401,6 +3523,7 @@ int main(int argc, char **argv)
     load_theme_state(&app);
 
     int do_dump = 0;
+    int do_replace = 0;
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
             usage(stdout);
@@ -3408,6 +3531,8 @@ int main(int argc, char **argv)
         } else if (strcmp(argv[i], "--version") == 0) {
             printf("xisdesk %s\n", XISDESK_VERSION);
             return 0;
+        } else if (strcmp(argv[i], "--replace") == 0) {
+            do_replace = 1;
         } else if (strcmp(argv[i], "--dump-items") == 0) {
             do_dump = 1;
         } else if (strcmp(argv[i], "--desktop-dir") == 0 && i + 1 < argc) {
@@ -3425,23 +3550,11 @@ int main(int argc, char **argv)
         return dump_items(&app);
 
     /* One instance per session, flock'd like xisback's lock. A second
-     * invocation has nothing useful to say to the first (no protocol
-     * yet), so it just reports and exits. */
-    const char *rundir = getenv("XDG_RUNTIME_DIR");
-    if (!rundir || !*rundir)
-        rundir = "/tmp";
-    char lockpath[PATH_MAX];
-    snprintf(lockpath, sizeof(lockpath), "%s/xisdesk.lock", rundir);
-    int lockfd = open(lockpath, O_CREAT | O_RDWR, 0600);
-    if (lockfd < 0) {
-        perror("xisdesk: open lock");
+     * invocation just reports and exits, unless --replace asks it to
+     * stop the first and take its place. */
+    int lockfd = acquire_instance_lock(do_replace);
+    if (lockfd < 0)
         return 1;
-    }
-    if (flock(lockfd, LOCK_EX | LOCK_NB) != 0) {
-        fprintf(stderr, "xisdesk: already running\n");
-        close(lockfd);
-        return 1;
-    }
 
     app.dpy = XOpenDisplay(NULL);
     if (!app.dpy) {

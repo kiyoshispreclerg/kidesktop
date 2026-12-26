@@ -34,7 +34,7 @@ still takes precedence over them (XDG_DATA_HOME comes first).
 | xismenu | supervised | on | application menu registrar (global menu); must be up before any app starts |
 | xisback | supervised | on | wallpaper |
 | xispanel | supervised | on | panel/taskbar |
-| xisdesk | supervised | on | desktop icons |
+| xisdesk | supervised | on | desktop icons; an external `xisdesk --replace` is adopted, like the WM |
 | xiskeys | supervised | on | global hotkeys |
 | kimemoryd | supervised | on | clipboard history (see `../kimemory/`) |
 | kistoryd | supervised | off | desktop activity history (see `../kistory/`) |
