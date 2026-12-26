@@ -59,7 +59,9 @@ the config names them, the primary as `primary`).
 Single click selects, double click (or Enter after selecting, arrow
 keys move the selection, Esc clears) opens: folders in kifiles,
 `.desktop` entries by their `Exec=` (`Type=Link` by URL), everything
-else through `xdg-open`.
+else through `xdg-open`. Losing keyboard focus clears the
+selection on every output (the context menu and the trash
+confirmation keep it).
 
 Right-clicking an icon (or Menu/Shift+F10 on the selected one) opens
 a context menu — **Open** and **Move to trash**, drawn with kitheme's

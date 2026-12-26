@@ -110,7 +110,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define XISDESK_VERSION "0.1.0"
+#define XISDESK_VERSION "0.1.1"
 #define MAX_ITEMS 512
 #define MAX_OUTPUT_CFGS 32
 #define DOUBLE_CLICK_MS 400
@@ -1973,7 +1973,8 @@ static void create_output_window(App *app, OutputState *out)
     XSetWMHints(app->dpy, out->win, &hints);
 
     XSelectInput(app->dpy, out->win,
-                 ButtonPressMask | KeyPressMask | ExposureMask | StructureNotifyMask);
+                 ButtonPressMask | KeyPressMask | ExposureMask |
+                     StructureNotifyMask | FocusChangeMask);
 
     out->win_surf = cairo_xlib_surface_create(app->dpy, out->win, app->visual,
                                               out->w, out->h);
@@ -3025,6 +3026,19 @@ static int item_at(OutputState *out, int x, int y)
     return -1;
 }
 
+/* One selection across every output: selecting here (or losing
+ * focus, below) clears the others. */
+static void clear_selection_except(App *app, OutputState *keep)
+{
+    for (int i = 0; i < app->n_outs; i++) {
+        OutputState *o = &app->outs[i];
+        if (o != keep && o->selected >= 0) {
+            o->selected = -1;
+            redraw(app, o);
+        }
+    }
+}
+
 static void handle_button(App *app, OutputState *out, XButtonEvent *ev)
 {
     if (ev->button != Button1 && ev->button != Button3)
@@ -3034,6 +3048,7 @@ static void handle_button(App *app, OutputState *out, XButtonEvent *ev)
         return;
     if (ev->button == Button3) {
         XSetInputFocus(app->dpy, out->win, RevertToParent, CurrentTime);
+        clear_selection_except(app, out);
         out->selected = idx;
         redraw(app, out);
         menu_open(app, out, idx, ev->x_root, ev->y_root);
@@ -3046,6 +3061,7 @@ static void handle_button(App *app, OutputState *out, XButtonEvent *ev)
     int dbl = idx == out->last_click_item && now - out->last_click_ms <= DOUBLE_CLICK_MS;
     out->last_click_item = idx;
     out->last_click_ms = now;
+    clear_selection_except(app, out);
     out->selected = idx;
     redraw(app, out);
     if (dbl)
@@ -3113,6 +3129,41 @@ static void handle_key(App *app, OutputState *out, XKeyEvent *ev)
     }
 }
 
+/* Losing keyboard focus clears the selection on every output --
+ * a highlighted icon the keyboard no longer drives is just stale.
+ * Three exceptions, all focus moves that are still "us":
+ *  - grab transitions (NotifyGrab/Ungrab): the context menu's
+ *    keyboard grab must keep the icon it acts on selected, and
+ *    releasing it is not a focus loss either;
+ *  - the menu being open at all (belt and braces over the grab
+ *    modes, e.g. a grab that failed);
+ *  - a trash confirmation pending: focus sits in the xisserve
+ *    dialog, and the selection has to survive a cancel (after a
+ *    confirm, the usual slide-into-place logic applies).
+ * Focus moving between our own output windows also keeps it:
+ * clicking an icon on another output selects there, and the
+ * FocusOut from the previous window is only delivered after that
+ * click -- clearing then would erase the new selection. The
+ * event alone does not name the destination, so ask the server
+ * where focus actually is now. */
+static void handle_focus_out(App *app, XFocusChangeEvent *ev)
+{
+    if (!output_for_window(app, ev->window))
+        return;
+    if (ev->mode == NotifyGrab || ev->mode == NotifyUngrab)
+        return;
+    if (ev->detail == NotifyInferior)
+        return;
+    if (app->menu.win != None || app->confirm.pid >= 0)
+        return;
+    Window focus = None;
+    int revert = RevertToNone;
+    XGetInputFocus(app->dpy, &focus, &revert);
+    if (is_own_window(app, focus))
+        return;
+    clear_selection_except(app, NULL);
+}
+
 static void handle_event(App *app, XEvent *ev)
 {
     if (menu_handle_event(app, ev))
@@ -3156,6 +3207,9 @@ static void handle_event(App *app, XEvent *ev)
             handle_key(app, out, &ev->xkey);
         break;
     }
+    case FocusOut:
+        handle_focus_out(app, &ev->xfocus);
+        break;
     case ConfigureNotify: {
         OutputState *out = output_for_window(app, ev->xconfigure.window);
         if (out) {
