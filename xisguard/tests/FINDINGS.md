@@ -35,6 +35,7 @@ uma linha acima. O relatório fica em `--out`, copie-o se quiser guardar.
 | 10 | "Deny" permanente no modo seguro continua perguntando toda vez | xisguard | corrigido |
 | 11 | `ALLOW ALL <guard>` no perms.conf rebaixa o guard: o servidor passa a recusá-lo | servidor | corrigido |
 | 12 | Sem regras de sistema o guard não recebe REPORTs; mensagem recusada conta como heartbeat | servidor | corrigido |
+| 13 | `perms.conf` com mais de 200 regras: as demais nunca chegam ao servidor e o Trust anexa cópias para sempre | xisguard | em andamento |
 
 ---
 
@@ -365,6 +366,41 @@ vivo (heartbeat do mesmo uid aceito, comandos de regra ignorados). O heartbeat
 do fim do poll só conta se alguma mensagem confiável chegou.
 
 **Status:** corrigido (servidor, 2026-10-28)
+
+---
+
+## 13. `perms.conf` com mais de 200 regras nunca sincroniza inteiro
+
+**Sintoma:** com ~500 linhas no `perms.conf`, a cada login os programas
+precisam ser aprovados de novo. O botão Confiar grava `ALLOW ALL` no arquivo
+e vale na sessão, mas no próximo login pergunta outra vez — e grava outra
+cópia da mesma linha, fazendo o arquivo crescer sem parar.
+
+**Causa:** `load_user_config()` parava em `MAX_IGNORED` (200) regras: só as
+200 primeiras entravam na memória e iam ao servidor no `send_all_permissions_to_xserver()`
+da subida. Regra nova é anexada no fim do arquivo, ou seja, já nasce além do
+teto. Para piorar, a deduplicação do `save_rule()` comparava a ação gravada
+(`""` para ALL) com `"ALL"`, nunca casava, e nem comparava ALLOW/DENY — cada
+Confiar anexava uma cópia. E `REMOVE_RULE`/`REVOKE_ACCESS` reescrevem o
+arquivo a partir da memória, truncando-o nas 200 regras carregadas.
+
+O servidor (XiS) não tem teto de regras: lista/hash dinâmicos em
+`Xext/xnotify/xnotify.c`, e o socket datagram Unix bloqueia o remetente
+quando a fila enche, então a rajada da sincronização não perde datagramas.
+
+**Correção:** array de regras dinâmico (sem teto), duplicatas exatas puladas
+na carga e deduplicação do `save_rule()` corrigida (ALL e ALLOW/DENY).
+`MAX_IGNORED` fica só para o `ignore.conf`.
+
+**Status:** em andamento
+
+**Notas / histórico:**
+- 2026-12-26: reproduzido com servidor falso e `perms.conf` de 500 linhas
+  (450 únicas + 50 duplicatas): antes, 200 `ALLOW_ALL` enviados, regra da
+  linha 450 ausente, Confiar repetido anexando cópias e `REMOVE_RULE`
+  truncando o arquivo para 199 linhas; depois, as 450 únicas enviadas,
+  duplicatas ignoradas e nenhuma cópia nova ao salvar regra existente.
+  Falta testar na sessão real.
 
 ---
 

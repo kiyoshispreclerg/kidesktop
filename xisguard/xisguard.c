@@ -24,13 +24,17 @@
 #include "../shared/xis_safefile.h"
 
 #define MAX_ALERTS          100
+/* Cap for ignore.conf report patterns only. perms.conf rules live in a
+ * dynamically grown array (ignored_cmds below): a fixed cap there silently
+ * dropped every rule past it, so those programs were asked about again at
+ * every login and each new Trust appended another copy past the cap. */
 #define MAX_IGNORED         200
 #define BUF_SIZE            4096
 #define CTL_BUF_SIZE        65536
 #define REPORT_THROTTLE_S   1
 #define MAX_SUBSCRIBERS     8
 
-#define XISGUARD_VERSION    "0.4.26"
+#define XISGUARD_VERSION    "0.4.27"
 
 #define XNOTIFY_ATTACH           1
 #define XNOTIFY_SELECTION        2
@@ -318,8 +322,41 @@ struct IgnoredEntry {
     int  rule_type;   /* 0 = ALLOW, 1 = DENY */
 };
 
-struct IgnoredEntry ignored_cmds[MAX_IGNORED];
-int ignored_count = 0;
+static struct IgnoredEntry *ignored_cmds = NULL;
+static int ignored_count = 0;
+static int ignored_cap = 0;
+
+/* Grows ignored_cmds to hold at least `need` rules. Caller holds
+ * ignored_lock, like every reader of the array. Returns 0 on OOM, leaving
+ * the array untouched. */
+static int ignored_reserve(int need) {
+    if (need <= ignored_cap)
+        return 1;
+    int cap = ignored_cap ? ignored_cap : 64;
+    while (cap < need)
+        cap *= 2;
+    struct IgnoredEntry *grown = realloc(ignored_cmds, (size_t)cap * sizeof(*grown));
+    if (!grown)
+        return 0;
+    ignored_cmds = grown;
+    ignored_cap = cap;
+    return 1;
+}
+
+/* Whether an identical rule is already loaded. `action` is "" or "ALL" for
+ * an all-actions rule (stored as ""), otherwise the action name. Caller
+ * holds ignored_lock. */
+static int rule_exists_locked(const char *pattern, const char *action, int rule_type) {
+    const char *want = (action && action[0] && strcasecmp(action, "ALL") != 0) ? action : "";
+    for (int i = 0; i < ignored_count; i++) {
+        if (ignored_cmds[i].rule_type != rule_type)
+            continue;
+        if (strcmp(ignored_cmds[i].exe_pattern, pattern) == 0 &&
+            strcasecmp(ignored_cmds[i].action, want) == 0)
+            return 1;
+    }
+    return 0;
+}
 
 static char config_dir[256] = "";
 static char perms_file[512] = {0};
@@ -514,15 +551,11 @@ void load_user_config(void) {
     }
 
     char line[BUF_SIZE];
+    int duplicates = 0;
     while (fgets(line, sizeof(line), file)) {
         line[strcspn(line, "\n")] = 0;
         char *trimmed = trim(line);
         if (strlen(trimmed) == 0 || trimmed[0] == '#') continue;
-
-        if (ignored_count >= MAX_IGNORED) {
-            log_msg("Warning: maximum number of rules (%d) reached", MAX_IGNORED);
-            continue;
-        }
 
         char *cmd = strtok(trimmed, " \t\r\n");
         if (!cmd) continue;
@@ -546,32 +579,44 @@ void load_user_config(void) {
             char action_name[64] = {0};
 
             if (action == -1) {                      /* ALL */
-                if (token2) {
-                    strncpy(pattern, token2, sizeof(pattern)-1);
-                    strcpy(ignored_cmds[ignored_count].exe_pattern, pattern);
-                    ignored_cmds[ignored_count].action[0] = '\0';
-                    ignored_cmds[ignored_count].rule_type = is_allow ? 0 : 1;
-                    ignored_count++;
-                }
+                if (!token2) continue;
+                strncpy(pattern, token2, sizeof(pattern)-1);
+                action_name[0] = '\0';
             } else if (action > 0) {
                 if (token2) {
                     strncpy(pattern, token2, sizeof(pattern)-1);
-                    strncpy(action_name, token1, sizeof(action_name)-1);
                 } else {
                     strcpy(pattern, "*");
-                    strncpy(action_name, token1, sizeof(action_name)-1);
                 }
-
-                snprintf(ignored_cmds[ignored_count].exe_pattern, sizeof(ignored_cmds[ignored_count].exe_pattern), "%s", pattern);
-                snprintf(ignored_cmds[ignored_count].action, sizeof(ignored_cmds[ignored_count].action), "%s", action_name);
-                ignored_cmds[ignored_count].rule_type = is_allow ? 0 : 1;
-                ignored_count++;
+                strncpy(action_name, token1, sizeof(action_name)-1);
+            } else {
+                continue;
             }
+
+            /* An exact duplicate can never match anything the first copy
+             * does not, and old versions appended one on every Trust past
+             * the rule cap: skip it instead of resending it forever. */
+            if (rule_exists_locked(pattern, action_name, is_allow ? 0 : 1)) {
+                duplicates++;
+                continue;
+            }
+            if (!ignored_reserve(ignored_count + 1)) {
+                log_msg("Warning: out of memory loading %s, remaining rules skipped", perms_file);
+                break;
+            }
+            snprintf(ignored_cmds[ignored_count].exe_pattern, sizeof(ignored_cmds[ignored_count].exe_pattern), "%s", pattern);
+            snprintf(ignored_cmds[ignored_count].action, sizeof(ignored_cmds[ignored_count].action), "%s", action_name);
+            ignored_cmds[ignored_count].rule_type = is_allow ? 0 : 1;
+            ignored_count++;
         }
     }
     fclose(file);
     last_config_mtime = time(NULL);
-    log_filtered(3, "%d rules loaded", ignored_count);
+    if (duplicates > 0)
+        log_filtered(2, "%d rules loaded (%d duplicate lines in %s ignored)",
+                     ignored_count, duplicates, perms_file);
+    else
+        log_filtered(3, "%d rules loaded", ignored_count);
     pthread_mutex_unlock(&ignored_lock);
 }
 
@@ -810,13 +855,10 @@ void save_rule(const char *exe, int action_id, int is_allow) {
     const char *action_str = action_to_string(action_id);
 
     pthread_mutex_lock(&ignored_lock);
-    for (int i = 0; i < ignored_count; i++) {
-        if (strcmp(ignored_cmds[i].exe_pattern, exe) == 0 &&
-            strcmp(ignored_cmds[i].action, action_str) == 0) {
-            pthread_mutex_unlock(&ignored_lock);
-            log_msg("Rule already exists: %s %s %s", is_allow ? "ALLOW" : "DENY", action_str, trim_exe_for_log(exe));
-            return;
-        }
+    if (rule_exists_locked(exe, action_str, is_allow ? 0 : 1)) {
+        pthread_mutex_unlock(&ignored_lock);
+        log_msg("Rule already exists: %s %s %s", is_allow ? "ALLOW" : "DENY", action_str, trim_exe_for_log(exe));
+        return;
     }
 
     /* Grava enquanto o mutex está preso — check+write atômico. */
@@ -1461,13 +1503,10 @@ void save_ignored_entry(const char *exe, int action_id) {
 
     pthread_mutex_lock(&ignored_lock);
 
-    for (int i = 0; i < ignored_count; i++) {
-        if (strcmp(ignored_cmds[i].exe_pattern, exe) == 0 &&
-            strcmp(ignored_cmds[i].action, action_str) == 0) {
-            pthread_mutex_unlock(&ignored_lock);
-            log_msg("Rule already exists: %s:%s", trim_exe_for_log(exe), action_str);
-            return;
-        }
+    if (rule_exists_locked(exe, action_str, 0)) {
+        pthread_mutex_unlock(&ignored_lock);
+        log_msg("Rule already exists: %s:%s", trim_exe_for_log(exe), action_str);
+        return;
     }
 
     /* Grava enquanto o mutex está preso — check+write atômico. */
@@ -2562,7 +2601,7 @@ static void handle_control_message(const char *req, char *resp, size_t resp_sz) 
                     i++;
                 }
             }
-            if (ignored_count < MAX_IGNORED) {
+            if (ignored_reserve(ignored_count + 1)) {
                 for (int j = ignored_count; j > 0; j--)
                     ignored_cmds[j] = ignored_cmds[j - 1];
                 memset(&ignored_cmds[0], 0, sizeof(ignored_cmds[0]));
