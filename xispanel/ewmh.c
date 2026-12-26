@@ -1209,31 +1209,37 @@ void draw_fallback_icon(cairo_t *cr, double x, double y, double size, const char
     cairo_restore(cr);
 }
 
-/* Placeholder mark for the `xisserve` launcher widget (widgets/xisserve.c)
- * when no icon= is configured: a round "start button" badge (same idea as
- * KDE's Kickoff or the Windows Start flag -- a fixed, theme-independent
- * brand color rather than draw_fallback_icon()'s translucent-square-plus-
- * first-letter treatment those use, which reads as "no icon found" rather
- * than as an actual button) with a bold stylized "K" -- standing in for
- * "Kickoff-alike" today, and the intended seed of a real KiDesktop mark
- * later (same glyph, so swapping in a proper drawn logo down the line
- * won't change what users already recognize in the panel). Self-contained
- * on `size` alone (no panel font_size_px input) so it scales cleanly at
- * any icon_px a panel's thickness produces. */
+/* The KiDesktop mark for the `xisserve` launcher widget
+ * (widgets/xisserve.c) when no icon= is configured: a stylized katakana
+ * ki (キ) -- two slightly slanted horizontals crossed by one long
+ * vertical -- drawn white with no background, since xispanel's default
+ * theme is dark and a fresh install should read correctly as-is. The
+ * same glyph ships as installable icons for users who prefer another
+ * variant (kidesktop-ki-white/black/green.svg, installed into the
+ * hicolor theme; point icon= at one of them): white, black for light
+ * panels, and white on a green rounded square. Drawn with plain cairo
+ * strokes rather than loaded from the installed SVG so the default
+ * button never depends on the icon theme being installed or resolvable,
+ * and self-contained on `size` alone so it scales cleanly at any icon_px
+ * a panel's thickness produces. Coordinates are the 48x48 SVG's, scaled. */
 void draw_start_badge_icon(cairo_t *cr, double x, double y, double size)
 {
+    static const double strokes[][4] = {
+        {10.9, 15.4, 37.1, 12.4},
+        {10.9, 26.3, 37.1, 23.3},
+        {24.0, 7.5, 22.1, 40.5},
+    };
     cairo_save(cr);
-    double r = size / 2.0;
-    double cx = x + r, cy = y + r;
-    cairo_arc(cr, cx, cy, r, 0, 2 * M_PI);
-    cairo_set_source_rgb(cr, 0.0, 0.6, 0.0); /* #009900 */
-    cairo_fill(cr);
-
-    double font_size_px = size * 0.58;
-    double tw;
-    pango_text_extents_ellipsized(cr, "K", font_size_px, 0, &tw, NULL);
+    cairo_translate(cr, x, y);
+    cairo_scale(cr, size / 48.0, size / 48.0);
     cairo_set_source_rgb(cr, 1, 1, 1);
-    pango_show_text_boxed_bold(cr, x + (size - tw) / 2.0, y, size, 0, font_size_px, "K", 1, NULL, NULL);
+    cairo_set_line_width(cr, 4.9);
+    cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+    for (size_t i = 0; i < sizeof(strokes) / sizeof(strokes[0]); i++) {
+        cairo_move_to(cr, strokes[i][0], strokes[i][1]);
+        cairo_line_to(cr, strokes[i][2], strokes[i][3]);
+        cairo_stroke(cr);
+    }
     cairo_restore(cr);
 }
 

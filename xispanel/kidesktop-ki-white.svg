@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48">
+  <!-- KiDesktop mark: a stylized katakana ki (キ), white on transparent.
+       Default icon of the xisserve launcher widget (dark panel). -->
+  <g fill="none" stroke="#ffffff" stroke-width="4.9" stroke-linecap="round">
+    <line x1="10.9" y1="15.4" x2="37.1" y2="12.4"/>
+    <line x1="10.9" y1="26.3" x2="37.1" y2="23.3"/>
+    <line x1="24" y1="7.5" x2="22.1" y2="40.5"/>
+  </g>
+</svg>

@@ -133,6 +133,11 @@ LIBDIR ?= $(PREFIX)/lib
 WIDGETDIR := $(LIBDIR)/xispanel/widgets
 INCLUDEDIR := $(PREFIX)/include
 CPPFLAGS += -DXISPANEL_WIDGETDIR='"$(WIDGETDIR)"'
+# Independent of PREFIX like kiterm's/kifiles': the standard freedesktop
+# icon-theme location, so the KiDesktop ki marks (the xisserve widget's
+# default glyph in white/black/green variants, for icon=) resolve by name
+# from any theme-aware lookup.
+ICONDIR ?= /usr/share/icons/hicolor/scalable/apps
 # gettext is part of glibc, so -lintl there would just fail to link (no
 # separate library to find) -- only add it where it's actually a separate
 # lib (musl, *BSD): try linking a trivial program against it and see.
@@ -190,13 +195,17 @@ po/%.mo: po/%.po
 install: xispanel mo
 	install -Dm755 xispanel $(DESTDIR)$(BINDIR)/xispanel
 	install -Dm644 xispanel_widget.h $(DESTDIR)$(INCLUDEDIR)/xispanel/xispanel_widget.h
+	install -Dm644 kidesktop-ki-white.svg $(DESTDIR)$(ICONDIR)/kidesktop-ki-white.svg
+	install -Dm644 kidesktop-ki-black.svg $(DESTDIR)$(ICONDIR)/kidesktop-ki-black.svg
+	install -Dm644 kidesktop-ki-green.svg $(DESTDIR)$(ICONDIR)/kidesktop-ki-green.svg
+	if [ -z "$(DESTDIR)" ]; then gtk-update-icon-cache -f -t $(dir $(patsubst %/,%,$(dir $(patsubst %/,%,$(ICONDIR))))) 2>/dev/null; fi; true
 	install -d $(DESTDIR)$(WIDGETDIR)
 	for lang in $(LINGUAS); do \
 		install -Dm644 po/$$lang.mo $(DESTDIR)$(LOCALEDIR)/$$lang/LC_MESSAGES/xispanel.mo; \
 	done
 
 uninstall:
-	rm -f $(DESTDIR)$(BINDIR)/xispanel $(DESTDIR)$(INCLUDEDIR)/xispanel/xispanel_widget.h
+	rm -f $(DESTDIR)$(BINDIR)/xispanel $(DESTDIR)$(INCLUDEDIR)/xispanel/xispanel_widget.h $(DESTDIR)$(ICONDIR)/kidesktop-ki-white.svg $(DESTDIR)$(ICONDIR)/kidesktop-ki-black.svg $(DESTDIR)$(ICONDIR)/kidesktop-ki-green.svg
 	for lang in $(LINGUAS); do \
 		rm -f $(DESTDIR)$(LOCALEDIR)/$$lang/LC_MESSAGES/xispanel.mo; \
 	done

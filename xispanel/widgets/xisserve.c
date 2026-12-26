@@ -59,6 +59,12 @@ static int xisserve_init(PanelWidget *w)
         snprintf(xp->name, sizeof(xp->name), _("Applications"));
     }
 
+    /* icon= overrides the default mark (the white KiDesktop ki drawn by
+     * draw_start_badge_icon() in ewmh.c -- white because the default
+     * panel theme is dark). The same glyph is installed in three
+     * variants for icon= to point at: kidesktop-ki-white.svg,
+     * kidesktop-ki-black.svg (light panels) and kidesktop-ki-green.svg
+     * (white on a green rounded square). */
     char icon_path[PATH_MAX];
     if (kv_get(w->config_kv, "icon", icon_path, sizeof(icon_path)) && icon_path[0]) {
         /* w->thickness isn't resolved yet this early -- see the same fix
