@@ -401,6 +401,14 @@ na carga e deduplicação do `save_rule()` corrigida (ALL e ALLOW/DENY).
   truncando o arquivo para 199 linhas; depois, as 450 únicas enviadas,
   duplicatas ignoradas e nenhuma cópia nova ao salvar regra existente.
   Falta testar na sessão real.
+- 2026-12-26: o guard ficou bom na sessão real. A pedido, o kiconf ganhou o
+  botão "Remover duplicados" na aba de regras de usuário: o `LIST_RULES`
+  passou a reportar `duplicates` e o comando novo `REMOVE_DUPLICATES`
+  reescreve o `perms.conf` sem as linhas duplicadas (primeira ocorrência e
+  comentários/linhas estranhas preservados, backup pelo safefile), com
+  confirmação mostrando a contagem. A tabela do kiconf também parava em 256
+  regras (`MAX_XG_RULES`), agora 1024 (o teto real passa a ser a resposta de
+  64 KB do socket de controle).
 
 ---
 

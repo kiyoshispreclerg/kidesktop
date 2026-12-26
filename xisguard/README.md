@@ -120,7 +120,11 @@ otherwise require a dialog confirmation. One JSON line in, one JSON line
 back per connection:
 
 `PING`, `GET_STATUS`, `SET_STATUS` (toggles the same runtime flags as the
-CLI options above), `LIST_RULES`, `ADD_RULE`, `REMOVE_RULE`, `RELOAD`,
+CLI options above), `LIST_RULES` (also reports `duplicates`: exact duplicate
+rule lines still in `perms.conf`, skipped on load), `ADD_RULE`, `REMOVE_RULE`,
+`REMOVE_DUPLICATES` (rewrites `perms.conf` without those duplicate lines,
+keeping the first occurrence of each rule and every other line verbatim;
+answers how many lines it removed), `RELOAD`,
 `GET_SYSTEM_RULES_PATH` (the server's `xnotify.conf.d` directory and its
 `xnotify.conf` file), `LIST_IGNORED`, `ADD_IGNORED`, `REMOVE_IGNORED`
 (the programs of `ignore.conf`, by `pattern`), `LIST_ACTIVE` (programs that

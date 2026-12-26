@@ -320,7 +320,10 @@ static void xisguard_get_status(XgStatus *st)
     }
 }
 
-#define MAX_XG_RULES 256
+/* The table used to stop at 256 rules, hiding the rest of a large
+ * perms.conf. The real ceiling now is the 64 KB control-socket reply
+ * (JSON_BUF_LEN on both sides), roughly 700+ rules with typical paths. */
+#define MAX_XG_RULES 1024
 typedef struct {
     char type[16], action[32], pattern[192];
     int order;
@@ -708,6 +711,80 @@ static void on_xg_add_rule(GtkWidget *widget, gpointer data)
     }
     g_free(action_disp);
     g_free(type);
+}
+
+/* Duplicate rule lines still sitting in perms.conf, as counted by the
+ * guard's last load (LIST_RULES "duplicates"); the table itself never
+ * shows them, the guard skips them on load. -1 when the guard does not
+ * answer or is too old to report the count. */
+static int xisguard_duplicate_count(void)
+{
+    char path[PATH_MAX];
+    xisguard_ctl_path(path, sizeof(path));
+    char resp[JSON_BUF_LEN];
+    if (!json_line_send(path, "{\"cmd\":\"LIST_RULES\"}", resp, sizeof(resp)) || !json_ok(resp)) {
+        return -1;
+    }
+    return json_get_int(resp, "duplicates", -1);
+}
+
+/* Asks the guard to rewrite perms.conf without the duplicate lines.
+ * Returns how many lines it removed, or -1 on failure. */
+static int xisguard_remove_duplicates(void)
+{
+    char path[PATH_MAX];
+    xisguard_ctl_path(path, sizeof(path));
+    char resp[JSON_BUF_LEN];
+    if (!json_line_send(path, "{\"cmd\":\"REMOVE_DUPLICATES\"}", resp, sizeof(resp)) || !json_ok(resp)) {
+        return -1;
+    }
+    return json_get_int(resp, "removed", -1);
+}
+
+static void xg_message(GtkMessageType type, const char *text)
+{
+    GtkWidget *dlg = gtk_message_dialog_new(NULL, GTK_DIALOG_MODAL, type, GTK_BUTTONS_NONE, "%s", text);
+    dialog_add_answers(dlg, GTK_BUTTONS_CLOSE);
+    gtk_dialog_run(GTK_DIALOG(dlg));
+    gtk_widget_destroy(dlg);
+}
+
+static void on_xg_remove_duplicates(GtkWidget *widget, gpointer data)
+{
+    (void)widget;
+    (void)data;
+    if (!g_xg_baseline.online) {
+        return;
+    }
+    int duplicates = xisguard_duplicate_count();
+    if (duplicates < 0) {
+        xg_message(GTK_MESSAGE_ERROR,
+                   _("O xisguard nao informou as regras duplicadas. Ele esta rodando e atualizado?"));
+        return;
+    }
+    if (duplicates == 0) {
+        xg_message(GTK_MESSAGE_INFO, _("Nao ha regras duplicadas no perms.conf."));
+        return;
+    }
+    char text[512];
+    snprintf(text, sizeof(text),
+             _("Remover %d linha(s) duplicada(s) do perms.conf?\n\n"
+               "A primeira ocorrencia de cada regra fica, e comentarios e as demais linhas nao mudam. "
+               "As regras em vigor nao mudam."),
+             duplicates);
+    GtkWidget *dlg = gtk_message_dialog_new(NULL, GTK_DIALOG_MODAL, GTK_MESSAGE_QUESTION, GTK_BUTTONS_NONE,
+                                            "%s", text);
+    dialog_add_answers(dlg, GTK_BUTTONS_OK_CANCEL);
+    int ok = gtk_dialog_run(GTK_DIALOG(dlg)) == GTK_RESPONSE_OK;
+    gtk_widget_destroy(dlg);
+    if (!ok) {
+        return;
+    }
+    if (xisguard_remove_duplicates() < 0) {
+        xg_message(GTK_MESSAGE_ERROR, _("O xisguard nao conseguiu remover as duplicadas do perms.conf."));
+        return;
+    }
+    refresh_xg_rules();
 }
 
 static void on_xg_remove_rule(GtkWidget *widget, gpointer data)
@@ -1296,12 +1373,15 @@ GtkWidget *build_permissions_tab(void)
     GtkWidget *add_btn = gtk_button_new_with_label(_("Adicionar regra"));
     GtkWidget *remove_btn = gtk_button_new_with_label(_("Remover selecionada"));
     GtkWidget *reload_btn = gtk_button_new_with_label(_("Recarregar (RELOAD)"));
+    GtkWidget *dedupe_btn = gtk_button_new_with_label(_("Remover duplicados"));
     g_signal_connect(add_btn, "clicked", G_CALLBACK(on_xg_add_rule), NULL);
     g_signal_connect(remove_btn, "clicked", G_CALLBACK(on_xg_remove_rule), g_xg_rules_view);
     g_signal_connect(reload_btn, "clicked", G_CALLBACK(on_xg_reload), NULL);
+    g_signal_connect(dedupe_btn, "clicked", G_CALLBACK(on_xg_remove_duplicates), NULL);
     gtk_box_pack_start(GTK_BOX(rules_btnbox), add_btn, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(rules_btnbox), remove_btn, FALSE, FALSE, 0);
     gtk_box_pack_end(GTK_BOX(rules_btnbox), reload_btn, FALSE, FALSE, 0);
+    gtk_box_pack_end(GTK_BOX(rules_btnbox), dedupe_btn, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(rules_box), rules_btnbox, FALSE, FALSE, 0);
 
     gtk_widget_set_sensitive(rules_box, g_xg_baseline.online);

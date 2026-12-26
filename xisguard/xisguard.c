@@ -34,7 +34,7 @@
 #define REPORT_THROTTLE_S   1
 #define MAX_SUBSCRIBERS     8
 
-#define XISGUARD_VERSION    "0.4.27"
+#define XISGUARD_VERSION    "0.4.28"
 
 #define XNOTIFY_ATTACH           1
 #define XNOTIFY_SELECTION        2
@@ -325,6 +325,9 @@ struct IgnoredEntry {
 static struct IgnoredEntry *ignored_cmds = NULL;
 static int ignored_count = 0;
 static int ignored_cap = 0;
+/* Exact duplicate rule lines skipped by the last load_user_config(): they
+ * are still in perms.conf until REMOVE_DUPLICATES rewrites it. */
+static int ignored_duplicates = 0;
 
 /* Grows ignored_cmds to hold at least `need` rules. Caller holds
  * ignored_lock, like every reader of the array. Returns 0 on OOM, leaving
@@ -346,16 +349,20 @@ static int ignored_reserve(int need) {
 /* Whether an identical rule is already loaded. `action` is "" or "ALL" for
  * an all-actions rule (stored as ""), otherwise the action name. Caller
  * holds ignored_lock. */
-static int rule_exists_locked(const char *pattern, const char *action, int rule_type) {
+static int rule_index_locked(const char *pattern, const char *action, int rule_type) {
     const char *want = (action && action[0] && strcasecmp(action, "ALL") != 0) ? action : "";
     for (int i = 0; i < ignored_count; i++) {
         if (ignored_cmds[i].rule_type != rule_type)
             continue;
         if (strcmp(ignored_cmds[i].exe_pattern, pattern) == 0 &&
             strcasecmp(ignored_cmds[i].action, want) == 0)
-            return 1;
+            return i;
     }
-    return 0;
+    return -1;
+}
+
+static int rule_exists_locked(const char *pattern, const char *action, int rule_type) {
+    return rule_index_locked(pattern, action, rule_type) >= 0;
 }
 
 static char config_dir[256] = "";
@@ -530,94 +537,181 @@ pattern_matches(const char *s, const char *p) {
 
 /* ====================== CONFIG (USER ONLY) ====================== */
 
-void load_user_config(void) {
+/* One perms.conf rule line: "ALLOW|DENY ACTION pattern" or
+ * "ALLOW|DENY ALL pattern" (action_name "" then); a missing pattern means
+ * "*" (the action for everyone). The pattern is the rest of the line:
+ * EXACT rules are "exe|args" and the args hold spaces. `line` is modified.
+ * Returns 1 and fills the outputs for a rule, 0 for anything else
+ * (blank, comment, unknown command or action). */
+static int parse_user_rule(char *line, int *is_allow, char *action_name, size_t action_sz,
+                           char *pattern, size_t pattern_sz) {
+    char *trimmed = trim(line);
+    if (strlen(trimmed) == 0 || trimmed[0] == '#')
+        return 0;
+
+    char *cmd = strtok(trimmed, " \t\r\n");
+    if (!cmd || (strcasecmp(cmd, "ALLOW") != 0 && strcasecmp(cmd, "DENY") != 0))
+        return 0;
+    *is_allow = (strcasecmp(cmd, "ALLOW") == 0);
+
+    char *token1 = strtok(NULL, " \t\r\n");   /* action or ALL */
+    char *token2 = strtok(NULL, "\r\n");
+    if (token2) {
+        token2 = trim(token2);
+        if (*token2 == '\0') token2 = NULL;
+    }
+    if (!token1)
+        return 0;
+
+    int action = string_to_action(token1);
+    if (action == -1) {                      /* ALL */
+        if (!token2)
+            return 0;
+        action_name[0] = '\0';
+        snprintf(pattern, pattern_sz, "%s", token2);
+    } else if (action > 0) {
+        snprintf(action_name, action_sz, "%s", token1);
+        snprintf(pattern, pattern_sz, "%s", token2 ? token2 : "*");
+    } else {
+        return 0;
+    }
+    return 1;
+}
+
+/* Caller holds ignored_lock. */
+static void load_user_config_locked(void) {
+    ignored_count = 0;
+    ignored_duplicates = 0;
+
     if (secure_mode) {
-        pthread_mutex_lock(&ignored_lock);
-        ignored_count = 0;
-        pthread_mutex_unlock(&ignored_lock);
         last_config_mtime = time(NULL);
         log_filtered(2, "Secure mode: %s is disabled, only the server's own rules and session grants apply", perms_file);
         return;
     }
 
-    pthread_mutex_lock(&ignored_lock);
-    ignored_count = 0;
-
     FILE *file = xis_fopen_read(perms_file, xis_check_usable);
     if (!file) {
         log_filtered(2, "No user config found at %s (normal on first run)", perms_file);
-        pthread_mutex_unlock(&ignored_lock);
         return;
     }
 
     char line[BUF_SIZE];
-    int duplicates = 0;
     while (fgets(line, sizeof(line), file)) {
-        line[strcspn(line, "\n")] = 0;
-        char *trimmed = trim(line);
-        if (strlen(trimmed) == 0 || trimmed[0] == '#') continue;
+        int is_allow;
+        char pattern[PATH_MAX];
+        char action_name[64];
+        if (!parse_user_rule(line, &is_allow, action_name, sizeof(action_name),
+                             pattern, sizeof(pattern)))
+            continue;
 
-        char *cmd = strtok(trimmed, " \t\r\n");
-        if (!cmd) continue;
-
-        if (strcasecmp(cmd, "ALLOW") == 0 || strcasecmp(cmd, "DENY") == 0) {
-            int is_allow = (strcasecmp(cmd, "ALLOW") == 0);
-            char *token1 = strtok(NULL, " \t\r\n");   /* action or ALL */
-            /* pattern = rest of the line: EXACT rules are "exe|args" and the
-             * args hold spaces */
-            char *token2 = strtok(NULL, "\r\n");
-            if (token2) {
-                token2 = trim(token2);
-                if (*token2 == '\0') token2 = NULL;
-            }
-
-            if (!token1) continue;
-
-            int action = string_to_action(token1);
-
-            char pattern[PATH_MAX] = {0};
-            char action_name[64] = {0};
-
-            if (action == -1) {                      /* ALL */
-                if (!token2) continue;
-                strncpy(pattern, token2, sizeof(pattern)-1);
-                action_name[0] = '\0';
-            } else if (action > 0) {
-                if (token2) {
-                    strncpy(pattern, token2, sizeof(pattern)-1);
-                } else {
-                    strcpy(pattern, "*");
-                }
-                strncpy(action_name, token1, sizeof(action_name)-1);
-            } else {
-                continue;
-            }
-
-            /* An exact duplicate can never match anything the first copy
-             * does not, and old versions appended one on every Trust past
-             * the rule cap: skip it instead of resending it forever. */
-            if (rule_exists_locked(pattern, action_name, is_allow ? 0 : 1)) {
-                duplicates++;
-                continue;
-            }
-            if (!ignored_reserve(ignored_count + 1)) {
-                log_msg("Warning: out of memory loading %s, remaining rules skipped", perms_file);
-                break;
-            }
-            snprintf(ignored_cmds[ignored_count].exe_pattern, sizeof(ignored_cmds[ignored_count].exe_pattern), "%s", pattern);
-            snprintf(ignored_cmds[ignored_count].action, sizeof(ignored_cmds[ignored_count].action), "%s", action_name);
-            ignored_cmds[ignored_count].rule_type = is_allow ? 0 : 1;
-            ignored_count++;
+        /* An exact duplicate can never match anything the first copy
+         * does not, and old versions appended one on every Trust past
+         * the rule cap: skip it instead of resending it forever. */
+        if (rule_exists_locked(pattern, action_name, is_allow ? 0 : 1)) {
+            ignored_duplicates++;
+            continue;
         }
+        if (!ignored_reserve(ignored_count + 1)) {
+            log_msg("Warning: out of memory loading %s, remaining rules skipped", perms_file);
+            break;
+        }
+        snprintf(ignored_cmds[ignored_count].exe_pattern, sizeof(ignored_cmds[ignored_count].exe_pattern), "%s", pattern);
+        snprintf(ignored_cmds[ignored_count].action, sizeof(ignored_cmds[ignored_count].action), "%s", action_name);
+        ignored_cmds[ignored_count].rule_type = is_allow ? 0 : 1;
+        ignored_count++;
     }
     fclose(file);
     last_config_mtime = time(NULL);
-    if (duplicates > 0)
+    if (ignored_duplicates > 0)
         log_filtered(2, "%d rules loaded (%d duplicate lines in %s ignored)",
-                     ignored_count, duplicates, perms_file);
+                     ignored_count, ignored_duplicates, perms_file);
     else
         log_filtered(3, "%d rules loaded", ignored_count);
+}
+
+void load_user_config(void) {
+    pthread_mutex_lock(&ignored_lock);
+    load_user_config_locked();
     pthread_mutex_unlock(&ignored_lock);
+}
+
+/* Rewrites perms.conf without its exact duplicate rule lines, keeping the
+ * first occurrence of each rule and every other line (comments, blanks,
+ * anything unparseable) verbatim. Recounts first, all under ignored_lock
+ * so a rule being saved meanwhile cannot be lost. The rules in memory --
+ * and on the server -- do not change. Returns the number of lines
+ * removed, or -1 on error (secure mode included: perms.conf is off). */
+static int remove_duplicate_rules(void) {
+    if (secure_mode)
+        return -1;
+
+    pthread_mutex_lock(&ignored_lock);
+    load_user_config_locked();
+    if (ignored_duplicates == 0) {
+        pthread_mutex_unlock(&ignored_lock);
+        return 0;
+    }
+
+    FILE *file = xis_fopen_read(perms_file, xis_check_usable);
+    char *kept = calloc((size_t)(ignored_count ? ignored_count : 1), 1);
+    char *out = NULL;
+    size_t out_len = 0, out_cap = 0;
+    int removed = 0, failed = !file || !kept;
+    char *line = NULL;
+    size_t line_cap = 0;
+    ssize_t line_len;
+    while (!failed && (line_len = getline(&line, &line_cap, file)) >= 0) {
+        char *copy = strdup(line);
+        int is_allow;
+        char pattern[PATH_MAX];
+        char action_name[64];
+        int idx = -1;
+        if (copy && parse_user_rule(copy, &is_allow, action_name, sizeof(action_name),
+                                    pattern, sizeof(pattern)))
+            idx = rule_index_locked(pattern, action_name, is_allow ? 0 : 1);
+        free(copy);
+
+        if (idx >= 0 && kept[idx]) {
+            removed++;
+            continue;
+        }
+        if (idx >= 0)
+            kept[idx] = 1;
+        if (out_len + (size_t)line_len + 2 > out_cap) {
+            size_t cap = out_cap ? out_cap : 8192;
+            while (cap < out_len + (size_t)line_len + 2)
+                cap *= 2;
+            char *grown = realloc(out, cap);
+            if (!grown) {
+                failed = 1;
+                break;
+            }
+            out = grown;
+            out_cap = cap;
+        }
+        memcpy(out + out_len, line, (size_t)line_len);
+        out_len += (size_t)line_len;
+    }
+    free(line);
+    if (file)
+        fclose(file);
+    free(kept);
+
+    if (!failed && out_len > 0 && out[out_len - 1] != '\n')
+        out[out_len++] = '\n';
+    if (!failed && xis_write_file(perms_file, out ? out : "", out_len, xis_check_lines) != 0)
+        failed = 1;
+    free(out);
+
+    if (failed) {
+        log_msg("Warning: could not rewrite %s without duplicates: %s", perms_file, strerror(errno));
+        pthread_mutex_unlock(&ignored_lock);
+        return -1;
+    }
+    load_user_config_locked();   /* recount: duplicates should be gone */
+    log_msg("Removed %d duplicate rule lines from %s", removed, perms_file);
+    pthread_mutex_unlock(&ignored_lock);
+    return removed;
 }
 
 static void request_config_path(void);
@@ -2459,9 +2553,10 @@ static void handle_control_message(const char *req, char *resp, size_t resp_sz) 
         json_escape_str(file_esc, sizeof(file_esc), perms_file);
         /* "file" is where these rules are read from and saved to, "order" is
          * each rule's 1-based position there. */
-        off += snprintf(resp + off, resp_sz - off, "{\"ok\":true,\"file\":\"%s\",\"enabled\":%s,\"rules\":[",
-                        file_esc, secure_mode ? "false" : "true");
         pthread_mutex_lock(&ignored_lock);
+        off += snprintf(resp + off, resp_sz - off,
+                        "{\"ok\":true,\"file\":\"%s\",\"enabled\":%s,\"duplicates\":%d,\"rules\":[",
+                        file_esc, secure_mode ? "false" : "true", ignored_duplicates);
         for (int i = 0; i < ignored_count && off < resp_sz; i++) {
             char pat_esc[PATH_MAX * 2];
             json_escape_str(pat_esc, sizeof(pat_esc), ignored_cmds[i].exe_pattern);
@@ -2516,6 +2611,17 @@ static void handle_control_message(const char *req, char *resp, size_t resp_sz) 
         if (removed)
             request_server_reload();   /* the server still has the rule until it is dropped */
         snprintf(resp, resp_sz, "{\"ok\":%s}\n", removed ? "true" : "false");
+        return;
+    }
+
+    if (strcasecmp(cmd, "REMOVE_DUPLICATES") == 0) {
+        int removed = remove_duplicate_rules();
+        if (removed < 0)
+            snprintf(resp, resp_sz, "{\"ok\":false,\"error\":\"%s\"}\n",
+                     secure_mode ? "secure mode: perms.conf is disabled"
+                                 : "could not rewrite perms.conf");
+        else
+            snprintf(resp, resp_sz, "{\"ok\":true,\"removed\":%d}\n", removed);
         return;
     }
 
