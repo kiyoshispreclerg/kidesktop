@@ -810,6 +810,12 @@ The first one. A window that jumps to another size or place — maximize,
 restore, half-tile, snap — slides and scales there instead of
 teleporting.
 
+Jumps smaller than `min_delta` pixels on every axis are not animated
+(default `24`): a one-pixel nudge shouldn't slide. Lower it to animate
+small jumps, e.g. a panel floating/flattening by its window gap —
+with `dock` in `windows` and `min_delta = 4`, the bar glides between
+floating and flush instead of teleporting.
+
 It does **not** animate drags: a move/resize with the mouse arrives as a
 stream of configures, and animating those would leave the window visibly
 behind the pointer. Nothing announces that a drag is in

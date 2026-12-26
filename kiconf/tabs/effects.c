@@ -804,6 +804,7 @@ static const EffectField GEOMETRY_FIELDS[] = {
     FLD_DBL("duration", "Duracao (x base)", "1.0", 0, 10, 0.1, 2),
     FLD_STR("events", "Eventos", "maximize,unmaximize,move"),
     FLD_STR("windows", "Janelas", "normal,dialog"),
+    FLD_INT("min_delta", "Delta minimo (px)", "24", 0, 1000),
 };
 static const EffectField FADE_IN_FIELDS[] = {
     FLD_DBL("duration", "Duracao (x base)", "1.0", 0, 10, 0.1, 2),

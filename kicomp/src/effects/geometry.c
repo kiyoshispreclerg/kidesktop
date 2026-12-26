@@ -30,10 +30,38 @@
 #include "../transform.h"
 
 #include <stdlib.h>
+#include <string.h>
 
 /* Below this the animation is more distracting than the jump it hides:
- * a one-pixel nudge or a shadow-sized resize shouldn't slide. */
+ * a one-pixel nudge or a shadow-sized resize shouldn't slide. It is
+ * min_delta= in the effect's section, because some jumps worth
+ * animating are small: a panel floating/flattening by its window gap
+ * moves and resizes by that gap (twice, along its length), well under
+ * 24px for a typical gap. */
 #define MIN_DELTA_PX 24
+
+typedef struct {
+    int min_delta;
+} GeometryConfig;
+
+static void config_defaults(void *config)
+{
+    GeometryConfig *c = config;
+    c->min_delta = MIN_DELTA_PX;
+}
+
+static bool config_key(void *config, const char *key, const char *value)
+{
+    GeometryConfig *c = config;
+    if (strcmp(key, "min_delta") == 0) {
+        int px = atoi(value);
+        if (px < 0) px = 0;
+        if (px > 1000) px = 1000;
+        c->min_delta = px;
+        return true;
+    }
+    return false;
+}
 
 typedef struct {
     CompRect from;      /* where it looked like it was */
@@ -157,8 +185,10 @@ static void on_event(CompWindow *w, const CompEvent *event,
     if (dw < 0) dw = -dw;
     if (dh < 0) dh = -dh;
 
-    if (dx < MIN_DELTA_PX && dy < MIN_DELTA_PX &&
-        dw < MIN_DELTA_PX && dh < MIN_DELTA_PX)
+    const GeometryConfig *cfg = self->config;
+    int min_delta = cfg ? cfg->min_delta : MIN_DELTA_PX;
+    if (dx < min_delta && dy < min_delta &&
+        dw < min_delta && dh < min_delta)
         return;
 
     /* Already animating this window (maximize, then immediately
@@ -226,5 +256,8 @@ const CompEffectModule effect_geometry = {
                         COMP_EVENT_BIT(COMP_EVENT_FULLSCREEN) |
                         COMP_EVENT_BIT(COMP_EVENT_UNFULLSCREEN) |
                         COMP_EVENT_BIT(COMP_EVENT_MOVE),
+    .config_size      = sizeof(GeometryConfig),
+    .config_defaults  = config_defaults,
+    .config_key       = config_key,
     .window_event     = on_event,
 };
