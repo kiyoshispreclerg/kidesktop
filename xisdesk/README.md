@@ -11,7 +11,8 @@ Desktop folder; `outputs` and `[output:<id>]` config sections (below)
 turn other monitors on, each optionally with its own folder and icon
 size. The grid flows top-to-bottom in columns from the left, with
 kifiles' icon-view metrics: 48px icons, cell width icon+40, labels
-wrapped to two lines, white with shadow.
+wrapped to two lines, white with shadow (the selected label in
+kitheme's `selection_fg`).
 
 The grid keeps out from under panels and docks. `_NET_WORKAREA` is
 not enough for that on multi-monitor — it is one rectangle for the
@@ -72,6 +73,43 @@ Icons resolve through the same themed lookup xispanel uses
 `text-x-generic` fallback), not a mime database. Symlinks get the
 target's icon plus a link emblem.
 
+## Theme
+
+Colors and font follow the session theme, and reload live — changing
+the theme in kiconf repaints the desktop without restarting xisdesk.
+`kitheme.conf`, `kiconfd.conf` and the central theme's `colors` file
+are watched with inotify (through their parent directories, so
+atomic saves and files appearing/disappearing are handled), debounced
+150ms; selection and windows are preserved across a reload.
+
+The selection is kitheme's (`libkitheme` compiled in, like kiconf):
+`selection_bg` at 0.55 alpha so the wallpaper reads through it, a 1px
+`accent` border, corner radius from the theme (`classic` stays
+square), label in `selection_fg`. No `kitheme.conf` means the
+oxygen/claro defaults.
+
+The label font, by precedence:
+
+1. `font=` in `xisdesk.conf` (per-output section wins over global) —
+   a Pango description, e.g. `font=DejaVu Serif Bold 12`.
+2. The central KiDesktop theme: `kiconfd.conf`'s `theme=` resolved
+   the way kiwm/xispanel resolve it (`/usr/share/kidesktop/themes`,
+   `~/.local/share/kidesktop/themes`, then the source-tree `themes/`
+   fallbacks), reading `font=`/`font_size=`/`font_weight=`/
+   `font_style=` from its `colors` file — the same keys kiwm
+   titlebars use. `font_size=` there is pixels.
+3. `kiconfd.conf`'s `font_general=` (kiconf's Aparência "Fonte
+   geral"), a Pango description.
+4. `Sans`, sized from the icon size.
+
+A description size is points, converted at 96dpi (so the default
+`Sans 10` is the 13px labels always had at 48px icons) and clamped
+to 9–20px; with no explicit size the label size derives from the
+icon size as before. Cell height recomputes when the font changes.
+An unset `icon_theme=` likewise falls back to `kiconfd.conf`'s
+`icon_theme=`; changing it live clears the icon cache and
+re-resolves.
+
 ## Config
 
 `~/.config/xisdesk.conf`, plain `key=value` plus per-output
@@ -79,8 +117,10 @@ sections:
 
 ```
 icon_size=48        # 16..128
-icon_theme=         # theme name searched first; empty = defaults only
+icon_theme=         # theme name searched first; empty = kiconfd.conf's,
+                    # then the hardcoded roots
 desktop_dir=        # overrides XDG_DESKTOP_DIR / ~/Desktop; ~/ expands
+font=               # Pango description; empty = session theme font
 outputs=primary     # primary (default) | all | HDMI-1,DP-1,...
 
 [output:DP-1]
@@ -88,6 +128,7 @@ enabled=1           # 1 turns this output on even under outputs=primary;
                     # 0 keeps it off even under outputs=all
 desktop_dir=~/Projetos
 icon_size=64
+font=DejaVu Serif Bold 12
 ```
 
 Output ids are connector names or the stable `edid:...` identity
@@ -101,7 +142,7 @@ output only, XDG Desktop folder.
 ## Not yet
 
 Drag/repositioning (the grid is the layout), context menu,
-theme-following selection color, thumbnails, XDND, rename/delete,
+thumbnails, XDND, rename/delete,
 kisession autostart wiring, a kiconf tab, and debian packaging.
 `.desktop` files launch on double click regardless of the
 executable bit; whether to require it (the GNOME "trusted" model)

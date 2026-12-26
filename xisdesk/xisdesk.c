@@ -51,6 +51,16 @@
  * type -> icon name) is a small extension heuristic here; it covers
  * what realistically sits in a Desktop folder and degrades to
  * text-x-generic for the rest.
+ *
+ * Colors and font follow the session theme, live: the selection is
+ * kitheme's selection_bg/selection_fg/accent (libkitheme compiled in,
+ * like kiconf), the label font is xisdesk.conf's font=, else the
+ * central KiDesktop theme's colors font=/font_size= (kiconfd.conf's
+ * theme=, the file kiwm titlebars read), else kiconfd.conf's
+ * font_general=, else Sans; an unset icon_theme= likewise falls back
+ * to kiconfd.conf's. kitheme.conf, kiconfd.conf and the central
+ * colors file are watched with inotify, so changing the theme in
+ * kiconf repaints the desktop without a restart.
  */
 
 #include <X11/Xatom.h>
@@ -67,6 +77,7 @@
 
 #include "../shared/xis_icon.h"
 #include "../shared/xis_launchfx.h"
+#include "../kitheme/core/kitheme.h"
 #include "../shared/xis_outputs.h"
 #include "../shared/xis_spawn.h"
 
@@ -88,7 +99,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define XISDESK_VERSION "0.0.2"
+#define XISDESK_VERSION "0.0.3"
 #define MAX_ITEMS 512
 #define MAX_OUTPUT_CFGS 32
 #define DOUBLE_CLICK_MS 400
@@ -96,6 +107,8 @@
 #define GRID_COL_SPACING 2
 #define GRID_ROW_SPACING 4
 #define DOCK_RESCAN_DEBOUNCE_MS 50
+#define THEME_RELOAD_DEBOUNCE_MS 150
+#define FONT_DESC_LEN 256
 
 typedef struct {
     char *filename; /* basename, identity across reloads */
@@ -122,6 +135,7 @@ typedef struct {
     int enabled;
     char desktop_dir[PATH_MAX]; /* "" = inherit the global folder */
     int icon_size;              /* 0 = inherit the global size */
+    char font[FONT_DESC_LEN];   /* "" = inherit (global, then theme) */
 } OutputCfg;
 
 /* A connected output as RandR + xis_outputs see it right now. */
@@ -143,6 +157,10 @@ typedef struct {
     int primary;
     char desktop_dir[PATH_MAX];
     int icon_size;
+    char font[FONT_DESC_LEN]; /* resolved label font description */
+    int font_px;             /* explicit label size, 0 = icon-derived */
+    int font_from_theme;     /* font came from the session theme, so a
+                                theme reload re-resolves it */
 
     Item *items;
     int n_items;
@@ -182,10 +200,23 @@ typedef struct {
     int has_partial;
 } Dock;
 
+/* One watched theme file: its parent directory is watched (the file
+ * itself may be atomically replaced, created or deleted), events
+ * filtered by basename. When the parent does not exist yet, its own
+ * parent is watched for the directory appearing instead. */
+typedef struct {
+    char path[PATH_MAX]; /* file we care about, "" = none */
+    char dir[PATH_MAX];  /* directory actually watched */
+    char name[256];      /* basename events must match */
+    int wd;
+} ThemeWatch;
+
 struct App {
     /* config */
     int icon_size;
-    char icon_theme[128];
+    char icon_theme[128];     /* xisdesk.conf's, "" = unset */
+    char eff_icon_theme[128]; /* icon_theme, else kiconfd.conf's */
+    char font[FONT_DESC_LEN]; /* xisdesk.conf's global font=, "" = unset */
     char desktop_dir[PATH_MAX]; /* global folder, resolved */
     enum { OUTPUTS_PRIMARY, OUTPUTS_ALL, OUTPUTS_LIST } outputs_mode;
     char outputs_list[MAX_OUTPUT_CFGS][XIS_OUTPUT_STR_LEN];
@@ -222,6 +253,16 @@ struct App {
     Atom atom_strut_partial;
 
     int inotify_fd;
+
+    /* session theme (kitheme colors + central/kiconfd font), reloaded
+     * live when the files below change */
+    KtTheme theme;
+    char theme_font[FONT_DESC_LEN]; /* central colors / font_general */
+    int theme_font_px;             /* 0 = no explicit size */
+    ThemeWatch watch_kitheme;
+    ThemeWatch watch_kiconfd;
+    ThemeWatch watch_central; /* <central theme dir>/colors */
+    uint64_t theme_due_ms;    /* pending theme reload, 0 = none */
 };
 
 static volatile sig_atomic_t g_stop;
@@ -393,6 +434,8 @@ static void load_config(App *app)
 {
     app->icon_size = 48;
     app->icon_theme[0] = '\0';
+    app->eff_icon_theme[0] = '\0';
+    app->font[0] = '\0';
     app->desktop_dir[0] = '\0';
     app->outputs_mode = OUTPUTS_PRIMARY;
     app->n_outputs_list = 0;
@@ -446,6 +489,8 @@ static void load_config(App *app)
                                 sizeof(section->desktop_dir));
                 else if (strcmp(key, "icon_size") == 0)
                     section->icon_size = clamp_icon_size(atoi(val));
+                else if (strcmp(key, "font") == 0)
+                    snprintf(section->font, sizeof(section->font), "%s", val);
             } else if (strcmp(key, "icon_size") == 0)
                 app->icon_size = atoi(val);
             else if (strcmp(key, "icon_theme") == 0)
@@ -454,6 +499,8 @@ static void load_config(App *app)
                 expand_home(val, app->desktop_dir, sizeof(app->desktop_dir));
             else if (strcmp(key, "outputs") == 0)
                 parse_outputs_value(app, val);
+            else if (strcmp(key, "font") == 0)
+                snprintf(app->font, sizeof(app->font), "%s", val);
         }
         fclose(f);
     }
@@ -464,6 +511,291 @@ static void load_config(App *app)
         const char *home = getenv("HOME");
         snprintf(app->desktop_dir, sizeof(app->desktop_dir), "%s/Desktop", home && *home ? home : "/tmp");
     }
+}
+
+
+/* ------------------------------------------------------------------ */
+/* session theme: kitheme colors, central theme / kiconfd font        */
+/* ------------------------------------------------------------------ */
+
+/* $XDG_CONFIG_HOME/<name>, else ~/.config/<name> -- the resolution
+ * kiwm/xispanel use for kiconfd.conf. */
+static void xdg_config_path(const char *name, char *out, size_t outsz)
+{
+    const char *xdg = getenv("XDG_CONFIG_HOME");
+    const char *home = getenv("HOME");
+    if (xdg && *xdg)
+        snprintf(out, outsz, "%s/%s", xdg, name);
+    else
+        snprintf(out, outsz, "%s/.config/%s", home && *home ? home : "/tmp", name);
+}
+
+/* Plain key=value reader for files xisdesk does not own (kiconfd.conf,
+ * a central theme's colors): first occurrence of each wanted key wins,
+ * '#' comment lines and missing file/keys just leave the buffer empty.
+ * Unlike xisdesk.conf's own parser, '#' inside a value is kept (theme
+ * colors are hex), only whole-line comments are skipped. */
+typedef struct {
+    const char *key;
+    char *out;
+    size_t outsz;
+} KvWant;
+
+static void read_kv_file(const char *path, KvWant *wants, int n_wants)
+{
+    for (int i = 0; i < n_wants; i++)
+        if (wants[i].outsz)
+            wants[i].out[0] = '\0';
+    FILE *f = fopen(path, "r");
+    if (!f)
+        return;
+    char line[PATH_MAX + 128];
+    while (fgets(line, sizeof(line), f)) {
+        char *p = line;
+        while (*p == ' ' || *p == '\t')
+            p++;
+        if (*p == '#' || *p == '\n' || *p == '\0')
+            continue;
+        char *eq = strchr(p, '=');
+        if (!eq)
+            continue;
+        *eq = '\0';
+        trim(p);
+        char *val = eq + 1;
+        trim(val);
+        for (int i = 0; i < n_wants; i++)
+            if (!wants[i].out[0] && strcmp(p, wants[i].key) == 0)
+                snprintf(wants[i].out, wants[i].outsz, "%s", val);
+    }
+    fclose(f);
+}
+
+/* Resolves a bare central-theme name (kiconfd.conf's theme=) to its
+ * folder, trying the same spots in the same order as kiwm's
+ * resolve_theme_dir() (kiwm/decoration.c) and xispanel's copy: the
+ * install location, the user's themes, then the source-tree-relative
+ * fallbacks. First existing directory wins. */
+static int resolve_central_theme_dir(const char *name, char *out, size_t outsz)
+{
+    if (!name[0] || strchr(name, '/'))
+        return 0;
+    char home_base[PATH_MAX];
+    const char *home = getenv("HOME");
+    snprintf(home_base, sizeof(home_base), "%s/.local/share/kidesktop/themes",
+             home ? home : "");
+    const char *bases[] = {
+        "/usr/share/kidesktop/themes", home_base, "../themes", "./themes", "themes",
+    };
+    for (size_t i = 0; i < sizeof(bases) / sizeof(bases[0]); i++) {
+        snprintf(out, outsz, "%s/%s", bases[i], name);
+        struct stat st;
+        if (stat(out, &st) == 0 && S_ISDIR(st.st_mode))
+            return 1;
+    }
+    out[0] = '\0';
+    return 0;
+}
+
+static int clamp_font_px(double px)
+{
+    int n = (int)(px + 0.5);
+    return n < 9 ? 9 : n > 20 ? 20 : n;
+}
+
+/* A Pango description's size is in points; labels are laid out in
+ * pixels. Convert at the usual 96dpi, so kiconf's default
+ * font_general "Sans 10" lands on 13px -- the size labels already
+ * had at the default 48px icon. 0 when the description has no size. */
+static int font_desc_px(const char *desc_str)
+{
+    if (!desc_str[0])
+        return 0;
+    PangoFontDescription *desc = pango_font_description_from_string(desc_str);
+    int size = pango_font_description_get_size(desc);
+    int absolute = pango_font_description_get_size_is_absolute(desc);
+    pango_font_description_free(desc);
+    if (size <= 0)
+        return 0;
+    double v = (double)size / PANGO_SCALE;
+    return clamp_font_px(absolute ? v : v * 96.0 / 72.0);
+}
+
+/* font_weight=/font_style= words from a central theme's colors file,
+ * appended to its font= family to make one Pango description. Only
+ * words Pango actually understands as weight/style are passed on --
+ * anything else would be parsed as part of the family name. */
+static int font_word_ok(const char *w)
+{
+    static const char *words[] = {
+        "thin", "ultralight", "light", "semilight", "book", "normal",
+        "medium", "semibold", "demibold", "bold", "ultrabold",
+        "extrabold", "heavy", "ultraheavy", "italic", "oblique",
+    };
+    for (size_t i = 0; i < sizeof(words) / sizeof(words[0]); i++)
+        if (strcasecmp(w, words[i]) == 0)
+            return 1;
+    return 0;
+}
+
+/* (Re)read the whole session theme: kitheme colors, the label font
+ * (central theme colors first, then kiconfd.conf's font_general) and
+ * the effective icon theme. Also records the central colors path so
+ * the watch setup knows what to watch. Missing files are fine at
+ * every step -- kitheme falls back to oxygen/claro, the font to
+ * Sans, the icon theme to the hardcoded roots. */
+static void load_theme_state(App *app)
+{
+    kt_theme_load_user(&app->theme);
+
+    char kiconfd[PATH_MAX];
+    xdg_config_path("kiconfd.conf", kiconfd, sizeof(kiconfd));
+    char theme_name[128], font_general[FONT_DESC_LEN], session_icon_theme[128];
+    KvWant wants[] = {
+        { "theme", theme_name, sizeof(theme_name) },
+        { "font_general", font_general, sizeof(font_general) },
+        { "icon_theme", session_icon_theme, sizeof(session_icon_theme) },
+    };
+    read_kv_file(kiconfd, wants, 3);
+
+    snprintf(app->eff_icon_theme, sizeof(app->eff_icon_theme), "%s",
+             app->icon_theme[0] ? app->icon_theme : session_icon_theme);
+
+    app->theme_font[0] = '\0';
+    app->theme_font_px = 0;
+    app->watch_central.path[0] = '\0';
+
+    char dir[PATH_MAX];
+    if (resolve_central_theme_dir(theme_name, dir, sizeof(dir))) {
+        char colors[PATH_MAX];
+        snprintf(colors, sizeof(colors), "%.*s/colors",
+                 (int)sizeof(colors) - 8, dir);
+        snprintf(app->watch_central.path, sizeof(app->watch_central.path),
+                 "%s", colors);
+        char family[FONT_DESC_LEN], size[32], weight[32], style[32];
+        KvWant cwants[] = {
+            { "font", family, sizeof(family) },
+            { "font_size", size, sizeof(size) },
+            { "font_weight", weight, sizeof(weight) },
+            { "font_style", style, sizeof(style) },
+        };
+        read_kv_file(colors, cwants, 4);
+        if (family[0]) {
+            /* font= is a family in the colors file (kiwm treats it
+             * that way); weight/style ride along as description
+             * words when the theme gives them. */
+            snprintf(app->theme_font, sizeof(app->theme_font),
+                     "%.*s%s%s%s%s", (int)sizeof(app->theme_font) - 66,
+                     family,
+                     font_word_ok(weight) ? " " : "",
+                     font_word_ok(weight) ? weight : "",
+                     font_word_ok(style) ? " " : "",
+                     font_word_ok(style) ? style : "");
+            /* font_size= is pixels there (kiwm sets it absolute),
+             * unlike a description size; it wins over any size the
+             * family string itself carried. */
+            double v = atof(size);
+            app->theme_font_px = v > 0 ? clamp_font_px(v)
+                                       : font_desc_px(app->theme_font);
+        }
+    }
+    if (!app->theme_font[0] && font_general[0]) {
+        snprintf(app->theme_font, sizeof(app->theme_font), "%s", font_general);
+        app->theme_font_px = font_desc_px(font_general);
+    }
+}
+
+/* The label font one output actually uses, by precedence: its
+ * [output:] section's font=, the global font=, the session theme
+ * font, Sans. An explicit size only travels with the description it
+ * came from; without one the size derives from the icon size. */
+static void resolve_output_font(App *app, const OutputCfg *cfg, OutputState *out)
+{
+    const char *desc = NULL;
+    int px = 0;
+    if (cfg && cfg->font[0]) {
+        desc = cfg->font;
+        px = font_desc_px(desc);
+    } else if (app->font[0]) {
+        desc = app->font;
+        px = font_desc_px(desc);
+    } else if (app->theme_font[0]) {
+        desc = app->theme_font;
+        px = app->theme_font_px;
+    }
+    snprintf(out->font, sizeof(out->font), "%s", desc ? desc : "Sans");
+    out->font_px = px;
+    out->font_from_theme = !(cfg && cfg->font[0]) && !app->font[0];
+}
+
+/* Watch one theme file through its parent directory: kiconf and
+ * kitheme save atomically (write + rename), which replaces the inode
+ * a direct file watch would be pinned to, and the file may not exist
+ * yet at all. If the parent directory is missing too, watch the
+ * grandparent for it appearing; the reload that event triggers
+ * re-arms the watch one level closer. */
+static void arm_theme_watch(App *app, ThemeWatch *w, const char *path)
+{
+    if (app->inotify_fd >= 0 && w->wd >= 0)
+        inotify_rm_watch(app->inotify_fd, w->wd);
+    w->wd = -1;
+    w->dir[0] = '\0';
+    w->name[0] = '\0';
+    if (path != w->path)
+        snprintf(w->path, sizeof(w->path), "%s", path ? path : "");
+    if (!w->path[0] || app->inotify_fd < 0)
+        return;
+
+    char dir[PATH_MAX];
+    snprintf(dir, sizeof(dir), "%s", w->path);
+    char *slash = strrchr(dir, '/');
+    if (!slash)
+        return;
+    *slash = '\0';
+    snprintf(w->name, sizeof(w->name), "%s", slash + 1);
+    if (!dir[0])
+        snprintf(dir, sizeof(dir), "/");
+
+    struct stat st;
+    if (stat(dir, &st) != 0 || !S_ISDIR(st.st_mode)) {
+        /* Parent missing: watch its parent for the directory itself
+         * (e.g. ~/.config for ~/.config/kitheme/kitheme.conf). */
+        char *up = strrchr(dir, '/');
+        if (!up)
+            return;
+        snprintf(w->name, sizeof(w->name), "%s", up + 1);
+        *up = '\0';
+        if (!dir[0])
+            snprintf(dir, sizeof(dir), "/");
+        if (stat(dir, &st) != 0 || !S_ISDIR(st.st_mode))
+            return;
+    }
+    snprintf(w->dir, sizeof(w->dir), "%s", dir);
+    w->wd = inotify_add_watch(app->inotify_fd, dir,
+                              IN_MODIFY | IN_CLOSE_WRITE | IN_MOVED_TO |
+                                  IN_CREATE | IN_DELETE | IN_ATTRIB |
+                                  IN_MOVE_SELF | IN_DELETE_SELF);
+}
+
+static void arm_theme_watches(App *app)
+{
+    char path[PATH_MAX];
+    kt_user_conf_path(path, sizeof(path));
+    arm_theme_watch(app, &app->watch_kitheme, path);
+    xdg_config_path("kiconfd.conf", path, sizeof(path));
+    arm_theme_watch(app, &app->watch_kiconfd, path);
+    /* watch_central.path was resolved by load_theme_state(); empty
+     * when there is no central theme -- kiconfd.conf changing is
+     * what brings one into being, and that reload re-arms this. */
+    arm_theme_watch(app, &app->watch_central, app->watch_central.path);
+}
+
+static int theme_watch_hit(const ThemeWatch *w, const struct inotify_event *iev)
+{
+    if (w->wd < 0 || iev->wd != w->wd)
+        return 0;
+    if (iev->mask & (IN_MOVE_SELF | IN_DELETE_SELF))
+        return 1; /* the watched directory itself went away */
+    return iev->len > 0 && strcmp(iev->name, w->name) == 0;
 }
 
 /* ------------------------------------------------------------------ */
@@ -740,11 +1072,11 @@ static cairo_surface_t *icon_surface_fallback(App *app, OutputState *out,
     if (icon[0] == '/')
         surf = xis_icon_load_file(icon, fetch);
     else
-        surf = xis_icon_resolve_theme(icon, fetch, app->icon_theme);
+        surf = xis_icon_resolve_theme(icon, fetch, app->eff_icon_theme);
     if (fallback && !surf && strcmp(icon, "text-x-generic") != 0)
-        surf = xis_icon_resolve_theme("text-x-generic", fetch, app->icon_theme);
+        surf = xis_icon_resolve_theme("text-x-generic", fetch, app->eff_icon_theme);
     if (fallback && !surf)
-        surf = xis_icon_resolve_theme("unknown", fetch, app->icon_theme);
+        surf = xis_icon_resolve_theme("unknown", fetch, app->eff_icon_theme);
 
     if (app->n_cache == app->cap_cache) {
         app->cap_cache = app->cap_cache ? app->cap_cache * 2 : 32;
@@ -761,14 +1093,43 @@ static cairo_surface_t *icon_surface(App *app, OutputState *out, const char *ico
     return icon_surface_fallback(app, out, icon, 1);
 }
 
+/* The cache is keyed by name+size only, so an icon-theme change has
+ * to drop it whole; the next redraw re-resolves against the new
+ * theme. */
+static void clear_icon_cache(App *app)
+{
+    for (int i = 0; i < app->n_cache; i++) {
+        free(app->cache[i].key);
+        if (app->cache[i].surf)
+            cairo_surface_destroy(app->cache[i].surf);
+    }
+    free(app->cache);
+    app->cache = NULL;
+    app->n_cache = app->cap_cache = 0;
+}
+
 /* ------------------------------------------------------------------ */
 /* layout + drawing                                                    */
 /* ------------------------------------------------------------------ */
 
 static int label_font_px(const OutputState *out)
 {
+    if (out->font_px > 0)
+        return out->font_px;
     int px = out->icon_size * 13 / 48;
     return px < 11 ? 11 : px > 16 ? 16 : px;
+}
+
+/* The output's resolved label font at its label size. The size is
+ * set absolute (pixels), overriding whatever the description said:
+ * resolve_output_font() already converted that to font_px. */
+static PangoFontDescription *label_font_desc(const OutputState *out)
+{
+    PangoFontDescription *desc =
+        pango_font_description_from_string(out->font[0] ? out->font : "Sans");
+    pango_font_description_set_absolute_size(desc,
+                                             label_font_px(out) * PANGO_SCALE);
+    return desc;
 }
 
 /* Cell metrics mirror kifiles' icon view: item width = icon + 40,
@@ -782,8 +1143,7 @@ static void compute_layout(OutputState *out)
     cairo_surface_t *tmp = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1, 1);
     cairo_t *cr = cairo_create(tmp);
     PangoLayout *layout = pango_cairo_create_layout(cr);
-    PangoFontDescription *desc = pango_font_description_from_string("Sans");
-    pango_font_description_set_absolute_size(desc, label_font_px(out) * PANGO_SCALE);
+    PangoFontDescription *desc = label_font_desc(out);
     pango_layout_set_font_description(layout, desc);
     pango_layout_set_text(layout, "Ag", -1);
     int line_h = 0;
@@ -828,11 +1188,11 @@ static void rounded_rect(cairo_t *cr, double x, double y, double w, double h, do
     cairo_close_path(cr);
 }
 
-static void draw_label(OutputState *out, cairo_t *cr, const char *text, int cell_x, int cell_y)
+static void draw_label(App *app, OutputState *out, cairo_t *cr, const char *text,
+                       int cell_x, int cell_y, int selected)
 {
     PangoLayout *layout = pango_cairo_create_layout(cr);
-    PangoFontDescription *desc = pango_font_description_from_string("Sans");
-    pango_font_description_set_absolute_size(desc, label_font_px(out) * PANGO_SCALE);
+    PangoFontDescription *desc = label_font_desc(out);
     pango_layout_set_font_description(layout, desc);
     pango_layout_set_width(layout, (out->cell_w - 8) * PANGO_SCALE);
     pango_layout_set_wrap(layout, PANGO_WRAP_WORD_CHAR);
@@ -843,12 +1203,26 @@ static void draw_label(OutputState *out, cairo_t *cr, const char *text, int cell
 
     double lx = cell_x + 4;
     double ly = cell_y + out->icon_size + 4;
-    /* Shadow first, offset a pixel: white text has to survive a white
-     * wallpaper, and the shadow is what does that work. */
-    cairo_set_source_rgba(cr, 0, 0, 0, 0.65);
-    cairo_move_to(cr, lx + 1, ly + 1);
-    pango_cairo_show_layout(cr, layout);
-    cairo_set_source_rgba(cr, 1, 1, 1, 1);
+    if (selected) {
+        /* kitheme's selection_fg on the selection fill. A light fg
+         * still gets a soft shadow -- the fill is translucent, so a
+         * bright wallpaper shows through it; a dark fg (dark text
+         * on a light selection) reads clean without one. */
+        KtColor fg = app->theme.selection_fg;
+        if (kt_luma(fg) > 0.55) {
+            cairo_set_source_rgba(cr, 0, 0, 0, 0.45);
+            cairo_move_to(cr, lx + 1, ly + 1);
+            pango_cairo_show_layout(cr, layout);
+        }
+        cairo_set_source_rgba(cr, fg.r, fg.g, fg.b, 1);
+    } else {
+        /* Shadow first, offset a pixel: white text has to survive a
+         * white wallpaper, and the shadow is what does that work. */
+        cairo_set_source_rgba(cr, 0, 0, 0, 0.65);
+        cairo_move_to(cr, lx + 1, ly + 1);
+        pango_cairo_show_layout(cr, layout);
+        cairo_set_source_rgba(cr, 1, 1, 1, 1);
+    }
     cairo_move_to(cr, lx, ly);
     pango_cairo_show_layout(cr, layout);
 
@@ -869,9 +1243,25 @@ static void render_scene(App *app, OutputState *out, cairo_t *cr)
         cell_rect(out, i, &cx, &cy);
 
         if (i == out->selected) {
-            rounded_rect(cr, cx + 1, cy + 1, out->cell_w - 2, out->cell_h - 2, 6);
-            cairo_set_source_rgba(cr, 0.20, 0.45, 0.90, 0.45);
-            cairo_fill(cr);
+            /* kitheme's selection colors, at desktop translucency:
+             * the fill is selection_bg at 0.55 alpha (times the
+             * theme's own alpha) so the wallpaper still reads
+             * through it, ringed by a 1px accent border that keeps
+             * the cell edge defined on any wallpaper. Corner radius
+             * follows the theme (classic's 0 stays square). */
+            const KtTheme *t = &app->theme;
+            double radius = t->radius > 0 ? t->radius + 2 : 0;
+            if (radius > 12)
+                radius = 12;
+            rounded_rect(cr, cx + 1, cy + 1, out->cell_w - 2, out->cell_h - 2,
+                         radius);
+            cairo_set_source_rgba(cr, t->selection_bg.r, t->selection_bg.g,
+                                  t->selection_bg.b, 0.55 * t->selection_bg.a);
+            cairo_fill_preserve(cr);
+            cairo_set_source_rgba(cr, t->accent.r, t->accent.g, t->accent.b,
+                                  0.9 * t->accent.a);
+            cairo_set_line_width(cr, 1);
+            cairo_stroke(cr);
         }
 
         cairo_surface_t *surf = icon_surface(app, out, it->icon);
@@ -890,7 +1280,7 @@ static void render_scene(App *app, OutputState *out, cairo_t *cr)
                                      cy + out->icon_size - esz, esz);
         }
 
-        draw_label(out, cr, it->label, cx, cy);
+        draw_label(app, out, cr, it->label, cx, cy, i == out->selected);
     }
 }
 
@@ -1027,6 +1417,30 @@ static void redraw(App *app, OutputState *out)
     cairo_destroy(cr);
     cairo_surface_flush(out->win_surf);
     XFlush(app->dpy);
+}
+
+/* A watched theme file changed: re-read the session theme and
+ * repaint every output in place. Selection, items and windows are
+ * untouched; only colors, the theme-sourced label font (cell height
+ * may change with it) and, when it changed, the icon theme move. */
+static void apply_theme_reload(App *app)
+{
+    char old_icon_theme[128];
+    snprintf(old_icon_theme, sizeof(old_icon_theme), "%s", app->eff_icon_theme);
+    load_theme_state(app);
+    arm_theme_watches(app); /* central theme may have moved/appeared */
+    if (strcmp(old_icon_theme, app->eff_icon_theme) != 0)
+        clear_icon_cache(app);
+    for (int i = 0; i < app->n_outs; i++) {
+        OutputState *out = &app->outs[i];
+        if (out->font_from_theme) {
+            snprintf(out->font, sizeof(out->font), "%s",
+                     app->theme_font[0] ? app->theme_font : "Sans");
+            out->font_px = app->theme_font[0] ? app->theme_font_px : 0;
+        }
+        compute_layout(out);
+        redraw(app, out);
+    }
 }
 
 /* ------------------------------------------------------------------ */
@@ -1589,6 +2003,7 @@ static void rebuild_outputs(App *app, int forced)
         snprintf(out.desktop_dir, sizeof(out.desktop_dir), "%s",
                  cfg && cfg->desktop_dir[0] ? cfg->desktop_dir : app->desktop_dir);
         out.icon_size = cfg && cfg->icon_size ? cfg->icon_size : app->icon_size;
+        resolve_output_font(app, cfg, &out);
 
         /* Carry the previous state for this output, if any. */
         OutputState *prev = NULL;
@@ -1613,7 +2028,9 @@ static void rebuild_outputs(App *app, int forced)
                 prev->win_x == out.x && prev->win_y == out.y &&
                 prev->win_w == out.w && prev->win_h == out.h &&
                 strcmp(prev->desktop_dir, out.desktop_dir) == 0 &&
-                prev->icon_size == out.icon_size) {
+                prev->icon_size == out.icon_size &&
+                strcmp(prev->font, out.font) == 0 &&
+                prev->font_px == out.font_px) {
                 keep_window = 1;
                 out.win = prev->win;
                 out.colormap = prev->colormap;
@@ -1939,7 +2356,9 @@ static void usage(FILE *out)
             "\n"
             "Desktop-icon layer over xisback, one window per enabled\n"
             "output. Config: ~/.config/xisdesk.conf (icon_size,\n"
-            "icon_theme, desktop_dir, outputs, [output:<id>] sections).\n"
+            "icon_theme, desktop_dir, font, outputs, [output:<id>]\n"
+            "sections). Selection colors follow kitheme, the label\n"
+            "font the session theme, both reloaded live.\n"
             "--desktop-dir/--icon-size override the global values;\n"
             "per-output sections still win for their output.\n"
             "--dump-items prints output<TAB>label<TAB>icon<TAB>path\n"
@@ -2046,7 +2465,11 @@ int main(int argc, char **argv)
     memset(&app, 0, sizeof(app));
     app.inotify_fd = -1;
     app.x_trapped = -1;
+    app.watch_kitheme.wd = -1;
+    app.watch_kiconfd.wd = -1;
+    app.watch_central.wd = -1;
     load_config(&app);
+    load_theme_state(&app);
 
     int do_dump = 0;
     for (int i = 1; i < argc; i++) {
@@ -2133,6 +2556,7 @@ int main(int argc, char **argv)
     signal(SIGCHLD, SIG_IGN);
 
     app.inotify_fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+    arm_theme_watches(&app);
     rebuild_outputs(&app, 1);
 
     int xfd = ConnectionNumber(app.dpy);
@@ -2148,6 +2572,11 @@ int main(int argc, char **argv)
             break;
 
         uint64_t now = now_ms();
+        if (app.theme_due_ms && now >= app.theme_due_ms) {
+            app.theme_due_ms = 0;
+            apply_theme_reload(&app);
+            continue;
+        }
         if (app.dock_due_ms && now >= app.dock_due_ms) {
             app.dock_due_ms = 0;
             refresh_docks(&app);
@@ -2176,6 +2605,8 @@ int main(int argc, char **argv)
                 timeout_ms = 33;
         }
         uint64_t due = app.dock_due_ms;
+        if (app.theme_due_ms && (!due || app.theme_due_ms < due))
+            due = app.theme_due_ms;
         for (int i = 0; i < app.n_outs; i++)
             if (app.outs[i].reload_due_ms &&
                 (!due || app.outs[i].reload_due_ms < due))
@@ -2215,6 +2646,13 @@ int main(int argc, char **argv)
                             /* Debounce: copying ten files in is one
                              * reload, not ten. */
                             app.outs[i].reload_due_ms = now_ms() + 100;
+                    if (theme_watch_hit(&app.watch_kitheme, iev) ||
+                        theme_watch_hit(&app.watch_kiconfd, iev) ||
+                        theme_watch_hit(&app.watch_central, iev))
+                        /* kiconf writes several files in a row when
+                         * a theme is applied; settle, then reload
+                         * once. */
+                        app.theme_due_ms = now_ms() + THEME_RELOAD_DEBOUNCE_MS;
                     p += sizeof(struct inotify_event) + iev->len;
                 }
             }
