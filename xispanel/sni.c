@@ -118,6 +118,10 @@ typedef struct {
     uint64_t next_icon_poll_ms;
     uint64_t last_icon_fetch_ms; /* 0 = never fetched yet */
     int title_dirty;             /* fetch Title/IconName on the next dispatch */
+    /* Shown in the tray grid. Everything registers visible; the
+     * hide-icons system this prepares for flips it per item, and
+     * tray.c lays out only the visible ones. */
+    int visible;
     /* Wedged-item backoff, see SNI_QUARANTINE_BASE_MS. 0/0 = healthy. */
     uint64_t quarantine_until_ms;
     int fail_count;
@@ -808,6 +812,7 @@ static void sni_register_item(const char *arg)
     snprintf(it->busname, sizeof(it->busname), "%s", busname);
     snprintf(it->path, sizeof(it->path), "%s", path);
     it->title_dirty = 1;
+    it->visible = 1;
     it->next_icon_poll_ms = 0;
     fprintf(stderr, "xispanel: sni: tray item registered: %s%s\n", busname, path);
 }
@@ -1429,6 +1434,18 @@ int sni_poll(uint64_t now)
 int sni_count(void)
 {
     return g_n_items;
+}
+
+int sni_item_visible(int idx)
+{
+    return idx >= 0 && idx < g_n_items && g_items[idx].visible;
+}
+
+void sni_set_item_visible(int idx, int visible)
+{
+    if (idx >= 0 && idx < g_n_items) {
+        g_items[idx].visible = visible != 0;
+    }
 }
 
 const char *sni_title(int idx)
