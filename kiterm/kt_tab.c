@@ -20,7 +20,7 @@
 static GRegex *url_regex;
 
 static const char *const kUrlPattern =
-    "(?:[a-z][a-z0-9+.-]*://|www\\.)[-A-Za-z0-9._~:/?#@!$&'()*+,;=%\\[\\]]*[-A-Za-z0-9_~/#@$&=%+]";
+    "(?:[a-z][a-z0-9+.-]*://|mailto:|www\\.)[-A-Za-z0-9._~:/?#@!$&'()*+,;=%\\[\\]]*[-A-Za-z0-9_~/#@$&=%+]";
 
 void kt_tab_apply_config(KtWindow *w, KtTerm *t)
 {

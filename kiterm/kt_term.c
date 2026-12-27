@@ -10,8 +10,7 @@
  * libvterm answers DA1 without sixel, so the reply is rewritten on
  * its way to the PTY (see on_vterm_output).
  *
- * Grown from the 2026-12-26 spike that proved the approach; what is
- * still missing (URL match) is listed in kt_term.h.  Input
+ * Grown from the 2026-12-26 spike that proved the approach.  Input
  * goes through a GtkIMMulticontext per terminal, so dead keys,
  * compose and real IMs (ibus/fcitx) work like they did in VTE,
  * with the preedit string drawn underlined at the cursor.
@@ -69,6 +68,16 @@ typedef struct {
     long line;
     int col;
 } SelPos;
+
+/* An OSC 8 hyperlink span in absolute line coordinates (the
+ * same coordinates selection uses, so it survives scrolling into
+ * the scrollback; a resize/reflow or a rewrite over it can stale
+ * it, so spans are dropped on resize and alt-screen switch). */
+typedef struct {
+    SelPos start, end;          /* end exclusive */
+    char *uri;
+    int altscreen;
+} KtLink;
 
 typedef struct {
     cairo_surface_t *surf;
@@ -178,8 +187,18 @@ struct _KtTerm {
     gboolean search_valid;
     gboolean search_pattern_changed;
     SelPos search_start, search_end;
-    /* match stage stub's remembered state */
+    /* URL match: the regex kt_tab.c registers (the old VTE match),
+     * checked over the logical line under the pointer; the hovered
+     * match is underlined with a hand cursor, Ctrl+click opens it
+     * (kt_tab.c).  OSC 8 spans win over the regex. */
     GRegex *match_regex;
+    GdkCursorType match_cursor;
+    gboolean hover_valid;
+    SelPos hover_start, hover_end;
+    GString *osc8_buf;          /* params;URI being accumulated */
+    char *osc8_uri;             /* open hyperlink, NULL when none */
+    SelPos osc8_start;
+    GList *links;               /* KtLink spans, newest first */
 };
 
 G_DEFINE_TYPE(KtTerm, kt_term, GTK_TYPE_DRAWING_AREA)
@@ -188,6 +207,8 @@ enum { SIG_TITLE_CHANGED, SIG_CHILD_EXITED, SIG_BEEP, N_SIGNALS };
 static guint signals[N_SIGNALS];
 
 static void clear_selection(KtTerm *t);
+static void match_clear_hover(KtTerm *t);
+static void match_hover_update(KtTerm *t, double x, double y);
 static void sel_clamp_after_evict(KtTerm *t);
 static void hide_mouse(KtTerm *t);
 static void im_update_cursor_location(KtTerm *t);
@@ -1017,6 +1038,7 @@ static int cb_settermprop(VTermProp prop, VTermValue *val, void *user)
     case VTERM_PROP_ALTSCREEN:
         t->altscreen = val->boolean;
         t->search_valid = FALSE;
+        match_clear_hover(t);
         clear_selection(t); /* abs lines mean the other screen now */
         /* Leaving the alternate screen (nano, vi, ...) must not land
          * in the blink-off phase with the cursor apparently gone. */
@@ -1169,9 +1191,54 @@ static int fb_csi(const char *leader, const long args[], int argcount,
     return 1;
 }
 
+/* OSC 8 hyperlinks: ESC ] 8 ; params ; URI ST ... ESC ] 8 ; ; ST.
+ * libvterm does not implement them, so they land here; the parser
+ * has consumed "8;", the fragment is "params;URI".  Record the
+ * span between the cursor positions at open and close; the text
+ * in between is the link.  A new open closes the previous span. */
+static SelPos osc8_cursor(KtTerm *t)
+{
+    VTermPos pos;
+    vterm_state_get_cursorpos(t->state, &pos);
+    return (SelPos){ t->sb_total + pos.row, pos.col };
+}
+
+static void osc8_close_span(KtTerm *t)
+{
+    if (!t->osc8_uri)
+        return;
+    SelPos end = osc8_cursor(t);
+    if (end.line > t->osc8_start.line ||
+        (end.line == t->osc8_start.line && end.col > t->osc8_start.col)) {
+        KtLink *link = g_new0(KtLink, 1);
+        link->start = t->osc8_start;
+        link->end = end;
+        link->uri = t->osc8_uri;
+        link->altscreen = t->altscreen;
+        t->links = g_list_prepend(t->links, link);
+    } else {
+        g_free(t->osc8_uri);
+    }
+    t->osc8_uri = NULL;
+}
+
 static int fb_osc(int command, VTermStringFragment frag, void *user)
 {
-    (void)command; (void)frag; (void)user;
+    KtTerm *t = user;
+    if (command != 8)
+        return 1;
+    if (frag.initial)
+        g_string_truncate(t->osc8_buf, 0);
+    g_string_append_len(t->osc8_buf, frag.str, frag.len);
+    if (!frag.final)
+        return 1;
+    osc8_close_span(t);
+    const char *semi = strchr(t->osc8_buf->str, ';');
+    const char *uri = semi ? semi + 1 : "";
+    if (*uri) {
+        t->osc8_uri = g_strdup(uri);
+        t->osc8_start = osc8_cursor(t);
+    }
     return 1;
 }
 
@@ -1439,6 +1506,16 @@ static void draw_row(KtTerm *t, cairo_t *cr, int vrow)
         sel_c0 = abs_line == t->sel_start.line ? t->sel_start.col : 0;
         sel_c1 = abs_line == t->sel_end.line ? t->sel_end.col : t->cols;
     }
+    /* Hovered URL match on this row: underlined after the runs,
+     * in the foreground colour, like VTE's match highlight. */
+    int hov_c0 = -1, hov_c1 = -1;
+    if (t->hover_valid && abs_line >= t->hover_start.line &&
+        abs_line <= t->hover_end.line) {
+        hov_c0 = abs_line == t->hover_start.line ? t->hover_start.col : 0;
+        hov_c1 = abs_line == t->hover_end.line ? t->hover_end.col : t->cols;
+        hov_c0 = CLAMP(hov_c0, 0, t->cols);
+        hov_c1 = CLAMP(hov_c1, hov_c0, t->cols);
+    }
     int col = 0;
     while (col < t->cols) {
         int selected = col >= sel_c0 && col < sel_c1;
@@ -1544,6 +1621,16 @@ static void draw_row(KtTerm *t, cairo_t *cr, int vrow)
         }
         g_string_free(text, TRUE);
         col += run_cols > 0 ? run_cols : 1;
+    }
+    if (hov_c1 > hov_c0) {
+        const GdkColor *fgc = t->reverse_video ? &t->bg : &t->fg;
+        cairo_set_source_rgb(cr, fgc->red / 65535.0,
+                             fgc->green / 65535.0,
+                             fgc->blue / 65535.0);
+        cairo_rectangle(cr, hov_c0 * t->cell_w,
+                        vrow * t->cell_h + t->ascent + 2,
+                        (hov_c1 - hov_c0) * t->cell_w, 1);
+        cairo_fill(cr);
     }
 }
 
@@ -2085,8 +2172,15 @@ static void hide_mouse(KtTerm *t)
 static void show_mouse(KtTerm *t)
 {
     GdkWindow *win = gtk_widget_get_window(GTK_WIDGET(t));
-    if (win && t->mouse_hidden)
-        gdk_window_set_cursor(win, NULL);
+    if (win && t->mouse_hidden) {
+        GdkCursor *cur = NULL;
+        if (t->hover_valid)
+            cur = gdk_cursor_new_for_display(
+                gdk_window_get_display(win), t->match_cursor);
+        gdk_window_set_cursor(win, cur);
+        if (cur)
+            gdk_cursor_unref(cur);
+    }
     t->mouse_hidden = FALSE;
 }
 
@@ -2297,6 +2391,8 @@ static gboolean on_motion(GtkWidget *widget, GdkEventMotion *ev, gpointer user)
     KtTerm *t = user;
     (void)widget;
     show_mouse(t);
+    if (!t->sel_dragging)
+        match_hover_update(t, ev->x, ev->y);
     if (t->sel_dragging) {
         t->sel_last_x = ev->x;
         t->sel_last_y = ev->y;
@@ -2459,6 +2555,7 @@ static void on_size_allocate(GtkWidget *widget, GtkAllocation *alloc,
     if (cols == t->cols && rows == t->rows)
         return;
     drain_pty(t);
+    match_clear_hover(t);
     term_set_size(t, rows, cols);
     t->cols = cols;
     t->rows = rows;
@@ -3217,27 +3314,152 @@ gboolean kt_term_search_find_previous(KtTerm *t)
     return search_step(t, FALSE);
 }
 
-/* ---------- URL match stub (next stage) ---------- */
+/* ---------- URL match ----------
+ * The old VTE match, as kt_tab.c registers it: one regex over the
+ * logical line under the pointer (wrapped segments joined, so a
+ * URL broken by wrap still matches whole; the regex's final
+ * character class trims trailing punctuation), hand cursor and
+ * underline on hover, Ctrl+click opens it via kt_tab.c -- also
+ * under mouse reporting, where on_button never reports Ctrl+click
+ * to the program.  Plain click/drag stays selection.  OSC 8 spans
+ * take precedence over the regex.  Nothing is cached across
+ * output: hover is recomputed per motion event over one logical
+ * line, which is cheap, and the absolute coordinates keep the
+ * underline put while output scrolls. */
+
+/* Match covering the cell at absolute (line, col), if any.
+ * Returns the URL (newly allocated) and the span. */
+static char *match_at(KtTerm *t, long line, int col,
+                      SelPos *out_start, SelPos *out_end)
+{
+    SelPos pos = { line, col };
+    for (GList *l = t->links; l; l = l->next) {
+        KtLink *link = l->data;
+        if (link->altscreen != t->altscreen)
+            continue;
+        if (sel_pos_cmp(pos, link->start) >= 0 &&
+            sel_pos_cmp(pos, link->end) < 0) {
+            *out_start = link->start;
+            *out_end = link->end;
+            return g_strdup(link->uri);
+        }
+    }
+    if (!t->match_regex)
+        return NULL;
+    long top = t->altscreen ? t->sb_total : sel_abs_top(t);
+    long bottom = sel_abs_bottom(t);
+    if (line < top || line >= bottom)
+        return NULL;
+    long first = search_logical_first(t, line, top);
+    GString *text = g_string_new(NULL);
+    GArray *map = g_array_new(FALSE, FALSE, sizeof(SearchMap));
+    long last = search_build_line(t, first, bottom, text, map);
+    char *url = NULL;
+    int start = 0;
+    while (start <= (int)text->len) {
+        GMatchInfo *mi = NULL;
+        if (!g_regex_match_full(t->match_regex, text->str,
+                                (gssize)text->len, start, 0, &mi,
+                                NULL)) {
+            g_match_info_free(mi);
+            break;
+        }
+        int s = -1, e = -1;
+        g_match_info_fetch_pos(mi, 0, &s, &e);
+        g_match_info_free(mi);
+        if (s < 0 || e <= s)
+            break;
+        SelPos ms = search_pos_at(t, map, s, last);
+        SelPos me = search_end_at(t, map, e, last);
+        if (sel_pos_cmp(pos, ms) >= 0 && sel_pos_cmp(pos, me) < 0) {
+            url = g_strndup(text->str + s, (gsize)(e - s));
+            *out_start = ms;
+            *out_end = me;
+            break;
+        }
+        if (sel_pos_cmp(ms, pos) > 0)
+            break; /* matches are in order; past the cell */
+        const char *next = g_utf8_next_char(text->str + s);
+        start = (int)(next - text->str);
+        if (start <= s)
+            break;
+    }
+    g_string_free(text, TRUE);
+    g_array_free(map, TRUE);
+    return url;
+}
+
+static void match_set_pointer(KtTerm *t)
+{
+    GdkWindow *win = gtk_widget_get_window(GTK_WIDGET(t));
+    if (!win || t->mouse_hidden)
+        return;
+    GdkCursor *cur = NULL;
+    if (t->hover_valid)
+        cur = gdk_cursor_new_for_display(gdk_window_get_display(win),
+                                         t->match_cursor);
+    gdk_window_set_cursor(win, cur);
+    if (cur)
+        gdk_cursor_unref(cur);
+}
+
+static void match_clear_hover(KtTerm *t)
+{
+    if (!t->hover_valid)
+        return;
+    t->hover_valid = FALSE;
+    match_set_pointer(t);
+    gtk_widget_queue_draw(GTK_WIDGET(t));
+}
+
+static void match_hover_update(KtTerm *t, double x, double y)
+{
+    int col_cell;
+    SelPos cur = sel_pos_at(t, x, y, &col_cell);
+    SelPos start, end;
+    char *url = match_at(t, cur.line, col_cell, &start, &end);
+    gboolean valid = url != NULL;
+    g_free(url);
+    if (valid == t->hover_valid &&
+        (!valid || (sel_pos_cmp(start, t->hover_start) == 0 &&
+                    sel_pos_cmp(end, t->hover_end) == 0)))
+        return;
+    t->hover_valid = valid;
+    if (valid) {
+        t->hover_start = start;
+        t->hover_end = end;
+    }
+    match_set_pointer(t);
+    gtk_widget_queue_draw(GTK_WIDGET(t));
+}
 
 int kt_term_match_add_gregex(KtTerm *t, GRegex *re)
 {
     if (t->match_regex)
         g_regex_unref(t->match_regex);
     t->match_regex = re ? g_regex_ref(re) : NULL;
+    match_clear_hover(t);
     return 1;
 }
 
 void kt_term_match_set_cursor_type(KtTerm *t, int tag, GdkCursorType type)
 {
-    (void)t; (void)tag; (void)type;
+    (void)tag;
+    t->match_cursor = type;
+    match_set_pointer(t);
 }
 
+/* col/row are view cells, as kt_tab.c computes them from the
+ * click; the scrollback offset is applied here. */
 char *kt_term_match_check(KtTerm *t, int col, int row, int *tag)
 {
-    (void)t; (void)col; (void)row;
     if (tag)
-        *tag = 0;
-    return NULL;
+        *tag = 1;
+    if (col < 0 || col >= t->cols || row < 0 || row >= t->rows)
+        return NULL;
+    long line = (t->sb_total - t->scroll_off) + row;
+    SelPos start, end;
+    return match_at(t, line, col, &start, &end);
 }
 
 /* ---------- GObject ---------- */
@@ -3307,6 +3529,14 @@ static void kt_term_finalize(GObject *obj)
         g_regex_unref(t->search_regex);
     if (t->match_regex)
         g_regex_unref(t->match_regex);
+    g_string_free(t->osc8_buf, TRUE);
+    g_free(t->osc8_uri);
+    for (GList *l = t->links; l; l = l->next) {
+        KtLink *link = l->data;
+        g_free(link->uri);
+        g_free(link);
+    }
+    g_list_free(t->links);
     if (t->adjustment)
         g_object_unref(t->adjustment);
     vterm_free(t->vt);
@@ -3349,6 +3579,8 @@ static void kt_term_init(KtTerm *t)
     t->title_buf = g_string_new(NULL);
     t->dcs_buf = g_string_new(NULL);
     t->sel_buf = g_string_new(NULL);
+    t->osc8_buf = g_string_new(NULL);
+    t->match_cursor = GDK_HAND2;
     t->adjustment = GTK_ADJUSTMENT(gtk_adjustment_new(0, 0, t->rows, 1, 1, t->rows));
     g_object_ref_sink(t->adjustment);
     g_signal_connect(t->adjustment, "value-changed",
@@ -3363,7 +3595,8 @@ static void kt_term_init(KtTerm *t)
                           GDK_KEY_PRESS_MASK | GDK_KEY_RELEASE_MASK |
                           GDK_BUTTON_PRESS_MASK |
                           GDK_BUTTON_RELEASE_MASK | GDK_POINTER_MOTION_MASK |
-                          GDK_SCROLL_MASK | GDK_FOCUS_CHANGE_MASK);
+                          GDK_SCROLL_MASK | GDK_FOCUS_CHANGE_MASK |
+                          GDK_LEAVE_NOTIFY_MASK);
     /* Dropped files are typed as shell-quoted paths by kt_tab.c. */
     static const GtkTargetEntry drop_targets[] = {
         { (char *)"text/uri-list", 0, 0 },
@@ -3448,6 +3681,8 @@ static void kt_term_init(KtTerm *t)
     g_signal_connect(t, "button-press-event", G_CALLBACK(on_button), t);
     g_signal_connect(t, "button-release-event", G_CALLBACK(on_button), t);
     g_signal_connect(t, "motion-notify-event", G_CALLBACK(on_motion), t);
+    g_signal_connect_swapped(t, "leave-notify-event",
+                             G_CALLBACK(match_clear_hover), t);
     g_signal_connect(t, "scroll-event", G_CALLBACK(on_scroll), t);
     g_signal_connect(t, "focus-in-event", G_CALLBACK(on_focus), t);
     g_signal_connect(t, "focus-out-event", G_CALLBACK(on_focus), t);

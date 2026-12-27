@@ -4,9 +4,8 @@
  *
  * Signals: "title-changed", "child-exited", "beep" (no arguments).
  *
- * Not yet (later stage): URL match, an honest stub below so the
- * UI around it keeps working.  Selection, copy, paste, search
- * and IME/dead keys are real. */
+ * Selection, copy, paste, search, IME/dead keys and URL match
+ * (regex + OSC 8 hyperlinks) are real. */
 #ifndef KT_TERM_H
 #define KT_TERM_H
 
@@ -89,7 +88,10 @@ GRegex *kt_term_search_get_gregex(KtTerm *t);
 void kt_term_search_set_wrap_around(KtTerm *t, gboolean wrap);
 gboolean kt_term_search_find_next(KtTerm *t);
 gboolean kt_term_search_find_previous(KtTerm *t);
-/* URL match: stub until its stage. */
+/* URL match: regex over the logical line under the pointer
+ * (wrap-joined), hand cursor + underline on hover; OSC 8
+ * hyperlinks take precedence.  match_check takes view cells
+ * and returns the URL at that cell, or NULL. */
 int kt_term_match_add_gregex(KtTerm *t, GRegex *re);
 void kt_term_match_set_cursor_type(KtTerm *t, int tag, GdkCursorType type);
 char *kt_term_match_check(KtTerm *t, int col, int row, int *tag);
