@@ -62,9 +62,12 @@
  * colors file are watched with inotify, so changing the theme in
  * kiconf repaints the desktop without a restart.
  *
- * Right-clicking an icon (or Menu/Shift+F10 on the selected one)
- * opens a small kitheme-drawn context menu: Open, and Move to
- * trash. Delete does the same as the menu's trash entry. Trashing
+ * Selection is a set on one output at a time: Ctrl+click toggles,
+ * Shift+click ranges from the anchor, Ctrl+A takes the visible
+ * grid. Right-clicking an icon (or Menu/Shift+F10) opens a small
+ * kitheme-drawn context menu -- Open, and Move to trash -- acting
+ * on the whole selection; Delete does the same as the menu's
+ * trash entry. Trashing
  * is the freedesktop trash, done by hand (no GIO), and only after
  * confirmation through `xisserve --question` -- no toolkit in this
  * process, and nothing is deleted when the dialog is dismissed or
@@ -110,7 +113,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define XISDESK_VERSION "0.1.4"
+#define XISDESK_VERSION "0.2.0"
 #define MAX_ITEMS 512
 #define MAX_OUTPUT_CFGS 32
 #define DOUBLE_CLICK_MS 400
@@ -135,6 +138,7 @@ typedef struct {
     int is_dir;     /* follows symlinks: a link to a folder sorts/opens as one */
     int is_link;
     int is_desktop;
+    int sel;        /* in the selection set (one output holds it) */
 } Item;
 
 typedef struct {
@@ -181,7 +185,10 @@ typedef struct {
 
     Item *items;
     int n_items;
-    int selected; /* index into items, -1 = none */
+    int selected; /* keyboard cursor index, -1 = none; the set
+                     itself is Item.sel. Cursor may sit on an
+                     unselected item (Ctrl+arrows / toggle-off). */
+    int anchor;   /* range-selection anchor index, -1 = none */
 
     Window win;
     Colormap colormap;
@@ -228,8 +235,14 @@ typedef struct {
     int wd;
 } ThemeWatch;
 
-/* The icon context menu, when open (win == None when closed). Item
- * identity is copied out of the output, which may reload under it. */
+/* One selected item, identity copied out of the output (which may
+ * reload under the menu/confirmation). */
+typedef struct {
+    char *path, *filename, *label;
+} SelTarget;
+
+/* The icon context menu, when open (win == None when closed). The
+ * selection it acts on is copied out of the output. */
 typedef struct {
     Window win;
     Colormap colormap;
@@ -239,7 +252,9 @@ typedef struct {
     int hover; /* action index, -1 = none */
     int open_x, open_y; /* root coords of the opening click */
     uint64_t open_ms;
-    char *path, *filename, *label, *icon;
+    SelTarget *targets; /* the selection the actions apply to */
+    int n_targets;
+    char *icon; /* clicked/cursor item's, for the Open row */
     char out_name[XIS_OUTPUT_STR_LEN];
     char out_id[XIS_OUTPUT_STR_LEN];
     char desktop_dir[PATH_MAX];
@@ -252,7 +267,8 @@ typedef struct {
 typedef struct {
     pid_t pid;
     int pipe_fd;
-    char *path, *filename, *label;
+    SelTarget *targets;
+    int n_targets;
     char desktop_dir[PATH_MAX];
     char out_name[XIS_OUTPUT_STR_LEN];
     char out_id[XIS_OUTPUT_STR_LEN];
@@ -1098,16 +1114,31 @@ static void warn_folder_state(OutputState *out, int state)
 
 static void load_items(OutputState *out)
 {
-    char *keep_selected = NULL;
+    /* Selection set, anchor and cursor survive by filename. */
+    char **keep_sel = NULL;
+    int n_keep = 0;
+    for (int i = 0; i < out->n_items; i++)
+        if (out->items[i].sel) {
+            keep_sel = xrealloc(keep_sel, (size_t)(n_keep + 1) * sizeof(char *));
+            keep_sel[n_keep++] = xstrdup(out->items[i].filename);
+        }
+    char *keep_cursor = NULL, *keep_anchor = NULL;
     if (out->selected >= 0 && out->selected < out->n_items)
-        keep_selected = xstrdup(out->items[out->selected].filename);
+        keep_cursor = xstrdup(out->items[out->selected].filename);
+    if (out->anchor >= 0 && out->anchor < out->n_items)
+        keep_anchor = xstrdup(out->items[out->anchor].filename);
     free_items(out);
     out->selected = -1;
+    out->anchor = -1;
 
     DIR *dir = opendir(out->desktop_dir);
     if (!dir) {
         warn_folder_state(out, 1);
-        free(keep_selected);
+        for (int i = 0; i < n_keep; i++)
+            free(keep_sel[i]);
+        free(keep_sel);
+        free(keep_cursor);
+        free(keep_anchor);
         return;
     }
     int cap = 0;
@@ -1159,12 +1190,20 @@ static void load_items(OutputState *out)
 
     if (out->n_items > 1)
         qsort(out->items, (size_t)out->n_items, sizeof(Item), item_cmp);
-    if (keep_selected) {
-        for (int i = 0; i < out->n_items; i++)
-            if (strcmp(out->items[i].filename, keep_selected) == 0)
-                out->selected = i;
-        free(keep_selected);
+    for (int i = 0; i < out->n_items; i++) {
+        for (int k = 0; k < n_keep; k++)
+            if (strcmp(out->items[i].filename, keep_sel[k]) == 0)
+                out->items[i].sel = 1;
+        if (keep_cursor && strcmp(out->items[i].filename, keep_cursor) == 0)
+            out->selected = i;
+        if (keep_anchor && strcmp(out->items[i].filename, keep_anchor) == 0)
+            out->anchor = i;
     }
+    for (int i = 0; i < n_keep; i++)
+        free(keep_sel[i]);
+    free(keep_sel);
+    free(keep_cursor);
+    free(keep_anchor);
     warn_folder_state(out, out->n_items == 0 ? 2 : 0);
 }
 
@@ -1358,7 +1397,7 @@ static void render_scene(App *app, OutputState *out, cairo_t *cr)
         int cx, cy;
         cell_rect(out, i, &cx, &cy);
 
-        if (i == out->selected) {
+        if (it->sel) {
             /* kitheme's selection colors, at desktop translucency:
              * the fill is selection_bg at 0.55 alpha (times the
              * theme's own alpha) so the wallpaper still reads
@@ -1396,7 +1435,7 @@ static void render_scene(App *app, OutputState *out, cairo_t *cr)
                                      cy + out->icon_size - esz, esz);
         }
 
-        draw_label(app, out, cr, it->label, cx, cy, i == out->selected);
+        draw_label(app, out, cr, it->label, cx, cy, it->sel);
     }
 }
 
@@ -2160,6 +2199,7 @@ static void rebuild_outputs(App *app, int forced)
         OutputState out;
         memset(&out, 0, sizeof(out));
         out.selected = -1;
+        out.anchor = -1;
         out.last_click_item = -1;
         out.inotify_wd = -1;
         snprintf(out.name, sizeof(out.name), "%s", real[i].xo.name);
@@ -2187,6 +2227,7 @@ static void rebuild_outputs(App *app, int forced)
             out.items = prev->items;
             out.n_items = prev->n_items;
             out.selected = prev->selected;
+            out.anchor = prev->anchor;
             out.last_click_item = prev->last_click_item;
             out.last_click_ms = prev->last_click_ms;
             out.warned_state = prev->warned_state;
@@ -2194,6 +2235,7 @@ static void rebuild_outputs(App *app, int forced)
             prev->items = NULL;
             prev->n_items = 0;
             prev->selected = -1;
+            prev->anchor = -1;
             if (!mode_changed && prev->win != None &&
                 prev->win_x == out.x && prev->win_y == out.y &&
                 prev->win_w == out.w && prev->win_h == out.h &&
@@ -2338,6 +2380,82 @@ static void launch_item(App *app, OutputState *out, int idx)
 }
 
 /* ------------------------------------------------------------------ */
+/* selection set                                                       */
+/* ------------------------------------------------------------------ */
+
+static int sel_count(const OutputState *out)
+{
+    int n = 0;
+    for (int i = 0; i < out->n_items; i++)
+        if (out->items[i].sel)
+            n++;
+    return n;
+}
+
+static void sel_clear(OutputState *out)
+{
+    for (int i = 0; i < out->n_items; i++)
+        out->items[i].sel = 0;
+}
+
+static void sel_only(OutputState *out, int idx)
+{
+    sel_clear(out);
+    if (idx >= 0 && idx < out->n_items)
+        out->items[idx].sel = 1;
+    out->selected = idx;
+    out->anchor = idx;
+}
+
+/* Range in grid order; additive keeps the rest of the set
+ * (Ctrl+Shift+click), otherwise the range replaces it. */
+static void sel_range(OutputState *out, int from, int to, int additive)
+{
+    if (!additive)
+        sel_clear(out);
+    int lo = from < to ? from : to;
+    int hi = from < to ? to : from;
+    for (int i = lo; i <= hi && i < out->n_items; i++)
+        if (i >= 0)
+            out->items[i].sel = 1;
+}
+
+static void free_targets(SelTarget *targets, int n)
+{
+    for (int i = 0; i < n; i++) {
+        free(targets[i].path);
+        free(targets[i].filename);
+        free(targets[i].label);
+    }
+    free(targets);
+}
+
+/* Copy the selection out (grid order) for menu/confirmation use. */
+static SelTarget *collect_targets(const OutputState *out, int *n_out)
+{
+    SelTarget *targets = NULL;
+    int n = 0;
+    for (int i = 0; i < out->n_items; i++) {
+        if (!out->items[i].sel)
+            continue;
+        targets = xrealloc(targets, (size_t)(n + 1) * sizeof(SelTarget));
+        targets[n].path = xstrdup(out->items[i].path);
+        targets[n].filename = xstrdup(out->items[i].filename);
+        targets[n].label = xstrdup(out->items[i].label);
+        n++;
+    }
+    *n_out = n;
+    return targets;
+}
+
+static void launch_selection(App *app, OutputState *out)
+{
+    for (int i = 0; i < out->n_items; i++)
+        if (out->items[i].sel)
+            launch_item(app, out, i);
+}
+
+/* ------------------------------------------------------------------ */
 /* context menu, trash, confirmation                                   */
 /* ------------------------------------------------------------------ */
 
@@ -2360,6 +2478,24 @@ static const char *tr(const char *pt, const char *en)
 
 enum { MENU_OPEN = 0, MENU_TRASH = 1, MENU_N_ACTIONS = 2 };
 
+/* Menu row labels, counted when the selection is more than one. */
+static void menu_labels(int n, char open_buf[64], char trash_buf[96],
+                        const char *labels[MENU_N_ACTIONS])
+{
+    if (n > 1) {
+        snprintf(open_buf, 64, tr("Abrir (%d itens)", "Open (%d items)"), n);
+        snprintf(trash_buf, 96,
+                 tr("Mover %d itens para a lixeira",
+                    "Move %d items to trash"),
+                 n);
+        labels[MENU_OPEN] = open_buf;
+        labels[MENU_TRASH] = trash_buf;
+    } else {
+        labels[MENU_OPEN] = tr("Abrir", "Open");
+        labels[MENU_TRASH] = tr("Mover para a lixeira", "Move to trash");
+    }
+}
+
 static void menu_close(App *app)
 {
     MenuState *m = &app->menu;
@@ -2372,9 +2508,7 @@ static void menu_close(App *app)
     XDestroyWindow(app->dpy, m->win);
     if (m->colormap)
         XFreeColormap(app->dpy, m->colormap);
-    free(m->path);
-    free(m->filename);
-    free(m->label);
+    free_targets(m->targets, m->n_targets);
     free(m->icon);
     memset(m, 0, sizeof(*m));
     m->hover = -1;
@@ -2412,10 +2546,9 @@ static void menu_redraw(App *app)
     cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
     kt_draw_menu(t, cr, 0, 0, m->w, m->h);
 
-    const char *labels[MENU_N_ACTIONS] = {
-        tr("Abrir", "Open"),
-        tr("Mover para a lixeira", "Move to trash"),
-    };
+    char open_buf[64], trash_buf[96];
+    const char *labels[MENU_N_ACTIONS];
+    menu_labels(m->n_targets, open_buf, trash_buf, labels);
     /* A throwaway OutputState just to reuse the icon cache keying and
      * label font resolution of the output the menu came from. */
     OutputState tmp;
@@ -2424,6 +2557,7 @@ static void menu_redraw(App *app)
     snprintf(tmp.font, sizeof(tmp.font), "%s", m->font);
     tmp.font_px = m->font_px;
     tmp.selected = -1;
+    tmp.anchor = -1;
     tmp.inotify_wd = -1;
 
     for (int a = 0; a < MENU_N_ACTIONS; a++) {
@@ -2464,20 +2598,20 @@ static void menu_redraw(App *app)
     XFlush(app->dpy);
 }
 
-/* Open the context menu for one item at root coordinates (rx, ry),
- * clamped inside its output. The item's identity is copied: outputs
- * may be rebuilt (hotplug) while the menu is up -- rebuild closes it
- * first, but a folder reload can still swap the item list under us. */
+/* Open the context menu at root coordinates (rx, ry), clamped
+ * inside its output, acting on the current selection. idx is the
+ * clicked/cursor item (its icon heads the Open row). Identities
+ * are copied: outputs may be rebuilt (hotplug) while the menu is
+ * up -- rebuild closes it first, but a folder reload can still
+ * swap the item list under us. */
 static void menu_open(App *app, OutputState *out, int idx, int rx, int ry)
 {
-    if (idx < 0 || idx >= out->n_items)
+    if (idx < 0 || idx >= out->n_items || sel_count(out) == 0)
         return;
     menu_close(app);
     MenuState *m = &app->menu;
     Item *it = &out->items[idx];
-    m->path = xstrdup(it->path);
-    m->filename = xstrdup(it->filename);
-    m->label = xstrdup(it->label);
+    m->targets = collect_targets(out, &m->n_targets);
     m->icon = xstrdup(it->icon);
     snprintf(m->out_name, sizeof(m->out_name), "%s", out->name);
     snprintf(m->out_id, sizeof(m->out_id), "%s", out->id);
@@ -2492,10 +2626,9 @@ static void menu_open(App *app, OutputState *out, int idx, int rx, int ry)
     cairo_surface_t *tmp_surf =
         cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1, 1);
     cairo_t *cr = cairo_create(tmp_surf);
-    const char *labels[MENU_N_ACTIONS] = {
-        tr("Abrir", "Open"),
-        tr("Mover para a lixeira", "Move to trash"),
-    };
+    char open_buf[64], trash_buf[96];
+    const char *labels[MENU_N_ACTIONS];
+    menu_labels(m->n_targets, open_buf, trash_buf, labels);
     int text_w = 0, line_h = 0;
     for (int a = 0; a < MENU_N_ACTIONS; a++) {
         PangoLayout *layout = pango_cairo_create_layout(cr);
@@ -2612,18 +2745,19 @@ static OutputState *output_by_identity(App *app, const char *name,
     return NULL;
 }
 
-static void request_trash(App *app, const char *path, const char *filename,
-                          const char *label, const char *desktop_dir,
-                          const char *out_name, const char *out_id);
+static void request_trash(App *app, SelTarget *targets, int n_targets,
+                          const char *desktop_dir, const char *out_name,
+                          const char *out_id);
 
 static void menu_activate(App *app, int action)
 {
     MenuState *m = &app->menu;
     if (m->win == None || action < 0 || action >= MENU_N_ACTIONS)
         return;
-    char *path = xstrdup(m->path);
-    char *filename = xstrdup(m->filename);
-    char *label = xstrdup(m->label);
+    SelTarget *targets = m->targets;
+    int n_targets = m->n_targets;
+    m->targets = NULL;
+    m->n_targets = 0;
     char desktop_dir[PATH_MAX], out_name[XIS_OUTPUT_STR_LEN],
         out_id[XIS_OUTPUT_STR_LEN];
     snprintf(desktop_dir, sizeof(desktop_dir), "%s", m->desktop_dir);
@@ -2634,21 +2768,21 @@ static void menu_activate(App *app, int action)
     if (action == MENU_OPEN) {
         OutputState *out = output_by_identity(app, out_name, out_id);
         if (out) {
-            for (int i = 0; i < out->n_items; i++)
-                if (strcmp(out->items[i].filename, filename) == 0) {
-                    out->selected = i;
-                    redraw(app, out);
-                    launch_item(app, out, i);
-                    break;
-                }
+            /* Launch by filename: the folder may have reloaded
+             * under the menu. Selection stays as it is. */
+            for (int t = 0; t < n_targets; t++)
+                for (int i = 0; i < out->n_items; i++)
+                    if (strcmp(out->items[i].filename,
+                               targets[t].filename) == 0) {
+                        launch_item(app, out, i);
+                        break;
+                    }
         }
+        free_targets(targets, n_targets);
     } else {
-        request_trash(app, path, filename, label, desktop_dir, out_name,
+        request_trash(app, targets, n_targets, desktop_dir, out_name,
                       out_id);
     }
-    free(path);
-    free(filename);
-    free(label);
 }
 
 /* Returns 1 when the event was the menu's. */
@@ -2959,7 +3093,7 @@ static void show_error_dialog(const char *text)
     if (pid == 0) {
         char btn[64];
         snprintf(btn, sizeof(btn), "--button=%s:0", tr("OK", "OK"));
-        char text_arg[1200];
+        char text_arg[1408];
         snprintf(text_arg, sizeof(text_arg), "--text=%s", text);
         execlp("xisserve", "xisserve", "--question", "--title=xisdesk",
                text_arg, btn, (char *)NULL);
@@ -2976,52 +3110,89 @@ static void confirm_finish(App *app)
 
     /* Only an explicit stdout "11" confirms. Cancel (10), dismissal
      * (exit 1, no stdout), a missing xisserve (127, no stdout) and
-     * anything else all mean: delete nothing. */
+     * anything else all mean: delete nothing, keep the selection. */
     int confirmed = strncmp(c->buf, "11", 2) == 0 &&
                     (c->buf[2] == '\n' || c->buf[2] == '\0');
     if (!confirmed) {
         if (c->buf[0] == '\0')
             fprintf(stderr,
-                    "xisdesk: trash of %s not confirmed (xisserve "
-                    "dismissed or unavailable); nothing deleted\n",
-                    c->path);
+                    "xisdesk: trash not confirmed (xisserve dismissed "
+                    "or unavailable); nothing deleted\n");
         goto done;
     }
     {
-        char err[512];
-        if (trash_path(c->path, c->desktop_dir, err, sizeof(err)) != 0) {
-            fprintf(stderr, "xisdesk: could not trash %s: %s\n", c->path, err);
-            char text[1024];
-            snprintf(text, sizeof(text),
-                     tr("Não foi possível mover \"%s\" para a lixeira: %s",
-                        "Could not move \"%s\" to the trash: %s"),
-                     c->label, err);
-            show_error_dialog(text);
-            goto done;
-        }
-        /* Reload that output now (inotify would too, a beat later)
-         * and keep the selection where the icon was: the next item
-         * slides into its place. */
         OutputState *out = output_by_identity(app, c->out_name, c->out_id);
+        /* Where the selection started, for the slide-into-place
+         * below when everything trashed cleanly. */
+        int first_idx = -1;
+        if (out)
+            for (int i = 0; i < out->n_items && first_idx < 0; i++)
+                for (int t = 0; t < c->n_targets; t++)
+                    if (strcmp(out->items[i].filename,
+                               c->targets[t].filename) == 0) {
+                        first_idx = i;
+                        break;
+                    }
+
+        int n_failed = 0;
+        char fail_text[1024];
+        fail_text[0] = '\0';
+        for (int t = 0; t < c->n_targets; t++) {
+            char err[512];
+            if (trash_path(c->targets[t].path, c->desktop_dir, err,
+                           sizeof(err)) == 0)
+                continue;
+            n_failed++;
+            fprintf(stderr, "xisdesk: could not trash %s: %s\n",
+                    c->targets[t].path, err);
+            if (c->n_targets == 1)
+                snprintf(fail_text, sizeof(fail_text),
+                         tr("Não foi possível mover \"%s\" para a "
+                            "lixeira: %s",
+                            "Could not move \"%s\" to the trash: %s"),
+                         c->targets[t].label, err);
+            else if (fail_text[0] == '\0')
+                snprintf(fail_text, sizeof(fail_text),
+                         tr("Não foi possível mover \"%s\" para a "
+                            "lixeira: %s",
+                            "Could not move \"%s\" to the trash: %s"),
+                         c->targets[t].label, err);
+        }
+        if (n_failed > 0) {
+            char text[1200];
+            if (c->n_targets > 1 && n_failed > 1)
+                snprintf(text, sizeof(text),
+                         tr("%s (e mais %d itens falharam)",
+                            "%s (and %d more items failed)"),
+                         fail_text, n_failed - 1);
+            else if (c->n_targets > 1)
+                snprintf(text, sizeof(text),
+                         tr("%s (os demais foram movidos)",
+                            "%s (the rest were moved)"),
+                         fail_text);
+            else
+                snprintf(text, sizeof(text), "%s", fail_text);
+            show_error_dialog(text);
+        }
+
+        /* Reload that output now (inotify would too, a beat later).
+         * Items that failed to trash are still there and stay
+         * selected (load_items keeps the set by filename); when
+         * everything went, the item sliding into the selection's
+         * first place becomes the selection, as single trash did. */
         if (out) {
-            int idx = -1;
-            for (int i = 0; i < out->n_items; i++)
-                if (strcmp(out->items[i].filename, c->filename) == 0)
-                    idx = i;
             load_items(out);
             compute_layout(out);
-            out->selected = out->n_items == 0
-                                ? -1
-                                : (idx >= 0 && idx < out->n_items
-                                       ? idx
-                                       : out->n_items - 1);
+            if (sel_count(out) == 0 && out->n_items > 0 && first_idx >= 0) {
+                int idx = first_idx < out->n_items ? first_idx
+                                                   : out->n_items - 1;
+                sel_only(out, idx);
+            }
             redraw(app, out);
         }
     }
 done:
-    free(c->path);
-    free(c->filename);
-    free(c->label);
+    free_targets(c->targets, c->n_targets);
     memset(c, 0, sizeof(*c));
     c->pipe_fd = -1;
     c->pid = -1;
@@ -3055,24 +3226,35 @@ static void confirm_poll(App *app)
     }
 }
 
-static void request_trash(App *app, const char *path, const char *filename,
-                          const char *label, const char *desktop_dir,
-                          const char *out_name, const char *out_id)
+/* Takes ownership of targets either way. */
+static void request_trash(App *app, SelTarget *targets, int n_targets,
+                          const char *desktop_dir, const char *out_name,
+                          const char *out_id)
 {
     ConfirmState *c = &app->confirm;
-    if (c->pid >= 0)
+    if (c->pid >= 0 || n_targets <= 0) {
+        free_targets(targets, n_targets);
         return; /* one confirmation at a time; later requests ignored */
+    }
 
     int pipefd[2];
     if (pipe(pipefd) != 0) {
         fprintf(stderr, "xisdesk: pipe: %s; nothing deleted\n",
                 strerror(errno));
+        free_targets(targets, n_targets);
         return;
     }
     char text[1024];
-    snprintf(text, sizeof(text),
-             tr("Mover \"%s\" para a lixeira?", "Move \"%s\" to the trash?"),
-             label);
+    if (n_targets == 1)
+        snprintf(text, sizeof(text),
+                 tr("Mover \"%s\" para a lixeira?",
+                    "Move \"%s\" to the trash?"),
+                 targets[0].label);
+    else
+        snprintf(text, sizeof(text),
+                 tr("Mover %d itens para a lixeira?",
+                    "Move %d items to the trash?"),
+                 n_targets);
     char text_arg[1088], btn_cancel[128], btn_trash[128];
     snprintf(text_arg, sizeof(text_arg), "--text=%s", text);
     /* Values 10/11, not 0/1: dismissing the dialog exits 1 with no
@@ -3088,6 +3270,7 @@ static void request_trash(App *app, const char *path, const char *filename,
                 strerror(errno));
         close(pipefd[0]);
         close(pipefd[1]);
+        free_targets(targets, n_targets);
         return;
     }
     if (pid == 0) {
@@ -3103,9 +3286,8 @@ static void request_trash(App *app, const char *path, const char *filename,
     fcntl(pipefd[0], F_SETFL, flags | O_NONBLOCK);
     c->pid = pid;
     c->pipe_fd = pipefd[0];
-    c->path = xstrdup(path);
-    c->filename = xstrdup(filename);
-    c->label = xstrdup(label);
+    c->targets = targets;
+    c->n_targets = n_targets;
     snprintf(c->desktop_dir, sizeof(c->desktop_dir), "%s", desktop_dir);
     snprintf(c->out_name, sizeof(c->out_name), "%s", out_name);
     snprintf(c->out_id, sizeof(c->out_id), "%s", out_id);
@@ -3113,13 +3295,15 @@ static void request_trash(App *app, const char *path, const char *filename,
     c->buf[0] = '\0';
 }
 
-static void request_trash_item(App *app, OutputState *out, int idx)
+static void request_trash_selection(App *app, OutputState *out)
 {
-    if (idx < 0 || idx >= out->n_items)
+    int n = 0;
+    SelTarget *targets = collect_targets(out, &n);
+    if (n == 0) {
+        free_targets(targets, n);
         return;
-    Item *it = &out->items[idx];
-    request_trash(app, it->path, it->filename, it->label, out->desktop_dir,
-                  out->name, out->id);
+    }
+    request_trash(app, targets, n, out->desktop_dir, out->name, out->id);
 }
 
 /* ------------------------------------------------------------------ */
@@ -3151,8 +3335,10 @@ static void clear_selection_except(App *app, OutputState *keep)
 {
     for (int i = 0; i < app->n_outs; i++) {
         OutputState *o = &app->outs[i];
-        if (o != keep && o->selected >= 0) {
+        if (o != keep && (sel_count(o) > 0 || o->selected >= 0)) {
+            sel_clear(o);
             o->selected = -1;
+            o->anchor = -1;
             redraw(app, o);
         }
     }
@@ -3165,23 +3351,56 @@ static void handle_button(App *app, OutputState *out, XButtonEvent *ev)
     int idx = item_at(out, ev->x, ev->y);
     if (idx < 0)
         return;
+    /* Keyboard focus follows the click, like xisback's layer: arrow
+     * keys and Enter only mean something once an icon is selected. */
+    XSetInputFocus(app->dpy, out->win, RevertToParent, CurrentTime);
+    clear_selection_except(app, out);
     if (ev->button == Button3) {
-        XSetInputFocus(app->dpy, out->win, RevertToParent, CurrentTime);
-        clear_selection_except(app, out);
-        out->selected = idx;
+        /* On a selected icon the whole set stays (the menu acts on
+         * it); on an unselected one it becomes the selection. */
+        if (!out->items[idx].sel)
+            sel_only(out, idx);
+        else
+            out->selected = idx;
+        out->last_click_item = -1;
         redraw(app, out);
         menu_open(app, out, idx, ev->x_root, ev->y_root);
         return;
     }
-    /* Keyboard focus follows the click, like xisback's layer: arrow
-     * keys and Enter only mean something once an icon is selected. */
-    XSetInputFocus(app->dpy, out->win, RevertToParent, CurrentTime);
+    int ctrl = (ev->state & ControlMask) != 0;
+    int shift = (ev->state & ShiftMask) != 0;
+    if (ctrl && shift) {
+        int from = out->anchor >= 0 ? out->anchor : idx;
+        sel_range(out, from, idx, 1);
+        out->selected = idx;
+        out->last_click_item = -1;
+        redraw(app, out);
+        return;
+    }
+    if (shift) {
+        int from = out->anchor >= 0 ? out->anchor : idx;
+        sel_range(out, from, idx, 0);
+        out->selected = idx;
+        out->last_click_item = -1;
+        redraw(app, out);
+        return;
+    }
+    if (ctrl) {
+        out->items[idx].sel = !out->items[idx].sel;
+        out->selected = idx;
+        out->anchor = idx;
+        /* A modified click never arms a double-click: Ctrl+click
+         * twice toggles twice, it does not open. */
+        out->last_click_item = -1;
+        redraw(app, out);
+        return;
+    }
     uint64_t now = now_ms();
-    int dbl = idx == out->last_click_item && now - out->last_click_ms <= DOUBLE_CLICK_MS;
+    int dbl = idx == out->last_click_item &&
+              now - out->last_click_ms <= DOUBLE_CLICK_MS;
     out->last_click_item = idx;
     out->last_click_ms = now;
-    clear_selection_except(app, out);
-    out->selected = idx;
+    sel_only(out, idx);
     redraw(app, out);
     if (dbl)
         launch_item(app, out, idx);
@@ -3190,62 +3409,100 @@ static void handle_button(App *app, OutputState *out, XButtonEvent *ev)
 static void handle_key(App *app, OutputState *out, XKeyEvent *ev)
 {
     KeySym ks = XLookupKeysym(ev, 0);
-    int sel = out->selected;
+    int ctrl = (ev->state & ControlMask) != 0;
+    int shift = (ev->state & ShiftMask) != 0;
+    int cur = out->selected;
+    int moved = -1;
     switch (ks) {
     case XK_Up:
-        sel = sel > 0 ? sel - 1 : 0;
+        moved = cur > 0 ? cur - 1 : 0;
         break;
     case XK_Down:
-        sel = sel < out->visible - 1 ? sel + 1 : sel;
-        if (sel < 0 && out->visible > 0)
-            sel = 0;
+        moved = cur < out->visible - 1 ? cur + 1 : cur;
+        if (moved < 0 && out->visible > 0)
+            moved = 0;
         break;
     case XK_Left:
-        sel = sel - out->rows >= 0 ? sel - out->rows : sel;
+        moved = cur - out->rows >= 0 ? cur - out->rows : cur;
         break;
     case XK_Right:
-        sel = sel + out->rows < out->visible ? sel + out->rows : sel;
-        if (sel < 0 && out->visible > 0)
-            sel = 0;
+        moved = cur + out->rows < out->visible ? cur + out->rows : cur;
+        if (moved < 0 && out->visible > 0)
+            moved = 0;
         break;
     case XK_Return:
     case XK_KP_Enter:
-        launch_item(app, out, out->selected);
+        launch_selection(app, out);
         return;
     case XK_Delete:
     case XK_KP_Delete:
-        request_trash_item(app, out, out->selected);
+        request_trash_selection(app, out);
         return;
     case XK_Menu:
-        if (out->selected >= 0 && out->selected < out->visible) {
+    case XK_F10: {
+        if (ks == XK_F10 && !shift)
+            return;
+        /* Menu acts on the set; position at the cursor, or at the
+         * first selected item when the cursor was toggled away. */
+        int idx = cur;
+        if (idx < 0 || idx >= out->visible || sel_count(out) == 0) {
+            idx = -1;
+            for (int i = 0; i < out->visible; i++)
+                if (out->items[i].sel) {
+                    idx = i;
+                    break;
+                }
+        }
+        if (idx >= 0) {
             int cx, cy;
-            cell_rect(out, out->selected, &cx, &cy);
-            menu_open(app, out, out->selected,
-                      out->win_x + cx + out->cell_w / 2,
+            cell_rect(out, idx, &cx, &cy);
+            menu_open(app, out, idx, out->win_x + cx + out->cell_w / 2,
                       out->win_y + cy + out->icon_size);
         }
         return;
-    case XK_F10:
-        if ((ev->state & ShiftMask) && out->selected >= 0 &&
-            out->selected < out->visible) {
-            int cx, cy;
-            cell_rect(out, out->selected, &cx, &cy);
-            menu_open(app, out, out->selected,
-                      out->win_x + cx + out->cell_w / 2,
-                      out->win_y + cy + out->icon_size);
-        }
-        return;
+    }
     case XK_Escape:
+        sel_clear(out);
         out->selected = -1;
+        out->anchor = -1;
+        redraw(app, out);
+        return;
+    case XK_a:
+    case XK_A:
+        if (!ctrl)
+            return;
+        for (int i = 0; i < out->visible; i++)
+            out->items[i].sel = 1;
+        if (out->selected < 0 && out->visible > 0) {
+            out->selected = 0;
+            out->anchor = 0;
+        }
+        redraw(app, out);
+        return;
+    case XK_space:
+        if (!ctrl || cur < 0 || cur >= out->n_items)
+            return;
+        out->items[cur].sel = !out->items[cur].sel;
+        out->anchor = cur;
         redraw(app, out);
         return;
     default:
         return;
     }
-    if (sel >= 0 && sel < out->visible && sel != out->selected) {
-        out->selected = sel;
-        redraw(app, out);
+    if (moved < 0 || moved >= out->visible)
+        return;
+    if (ctrl && !shift) {
+        /* Cursor only; the set is untouched (Ctrl+Space toggles). */
+        out->selected = moved;
+    } else if (shift) {
+        if (out->anchor < 0)
+            out->anchor = cur >= 0 ? cur : moved;
+        sel_range(out, out->anchor, moved, 0);
+        out->selected = moved;
+    } else {
+        sel_only(out, moved);
     }
+    redraw(app, out);
 }
 
 /* Losing keyboard focus clears the selection on every output --
@@ -3410,8 +3667,10 @@ static void usage(FILE *out)
             "the daemon; with none running it just starts.\n"
             "--dump-items prints output<TAB>label<TAB>icon<TAB>path\n"
             "per item of every enabled output, then exits.\n"
-            "Right-click an icon for Open / Move to trash; Delete\n"
-            "trashes the selected icon after confirmation.\n"
+            "Ctrl+click toggles selection, Shift+click ranges,\n"
+            "Ctrl+A selects all. Right-click for Open / Move to\n"
+            "trash; Delete trashes the selection after\n"
+            "confirmation.\n"
             "See README.md.\n");
 }
 
@@ -3461,6 +3720,7 @@ static int dump_items_no_display(App *app)
         OutputState out;
         memset(&out, 0, sizeof(out));
         out.selected = -1;
+        out.anchor = -1;
         out.inotify_wd = -1;
         snprintf(out.name, sizeof(out.name), "%.*s", (int)sizeof(out.name) - 1, list[i].name);
         snprintf(out.desktop_dir, sizeof(out.desktop_dir), "%s",
@@ -3493,6 +3753,7 @@ static int dump_items(App *app)
         OutputState out;
         memset(&out, 0, sizeof(out));
         out.selected = -1;
+        out.anchor = -1;
         out.inotify_wd = -1;
         snprintf(out.name, sizeof(out.name), "%s", real[i].xo.name);
         snprintf(out.desktop_dir, sizeof(out.desktop_dir), "%s",
@@ -3859,9 +4120,7 @@ int main(int argc, char **argv)
     menu_close(&app);
     if (app.confirm.pipe_fd >= 0)
         close(app.confirm.pipe_fd);
-    free(app.confirm.path);
-    free(app.confirm.filename);
-    free(app.confirm.label);
+    free_targets(app.confirm.targets, app.confirm.n_targets);
     for (int i = 0; i < app.n_outs; i++)
         free_output_state(&app, &app.outs[i]);
     free(app.outs);

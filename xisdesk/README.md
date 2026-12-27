@@ -67,18 +67,28 @@ as the supervised service (the same adoption an external
 instance against it; when the replacement exits, kisession starts
 its own again.
 
-Single click selects, double click (or Enter after selecting, arrow
-keys move the selection, Esc clears) opens: folders in kifiles,
+Single click selects, double click opens: folders in kifiles,
 `.desktop` entries by their `Exec=` (`Type=Link` by URL), everything
-else through `xdg-open`. Losing keyboard focus clears the
-selection on every output (the context menu and the trash
-confirmation keep it).
+else through `xdg-open`. Selection is a set on one output at a
+time: **Ctrl+click** toggles an icon in or out, **Shift+click**
+selects the range from the anchor, **Ctrl+Shift+click** adds a
+range, **Ctrl+A** selects every visible icon, **Ctrl+arrows** move
+the cursor without touching the set and **Ctrl+Space** toggles the
+cursor icon; plain arrows move a single selection, Shift+arrows
+extend the range, Esc clears. **Enter** opens every selected icon.
+Losing keyboard focus clears the selection on every output (the
+context menu and the trash confirmation keep it).
 
-Right-clicking an icon (or Menu/Shift+F10 on the selected one) opens
-a context menu — **Open** and **Move to trash**, drawn with kitheme's
-menu colors and the theme font, clamped inside the output, driven by
-hover, arrow keys and Enter, closed by Esc or a click outside. The
-**Delete** key trashes the selected icon the same way. Trashing is
+Right-clicking an icon (or Menu/Shift+F10) opens a context menu —
+**Open** and **Move to trash**, counted ("Open (3 items)") when
+more than one icon is selected — drawn with kitheme's menu colors
+and the theme font, clamped inside the output, driven by hover,
+arrow keys and Enter, closed by Esc or a click outside.
+Right-clicking a selected icon keeps the whole set; right-clicking
+an unselected one selects just it. The **Delete** key trashes the
+selection the same way, under one confirmation naming the count;
+items that fail to trash stay selected, and when all of them go
+the icon sliding into the selection's first place is selected. Trashing is
 the freedesktop trash done by hand (no GIO): the item moves to
 `$XDG_DATA_HOME/Trash/files` (default `~/.local/share/Trash`) with a
 `.trashinfo` beside it (percent-encoded `Path=`, `DeletionDate=`);
