@@ -540,6 +540,18 @@ typedef struct {
   int (*resize)(int rows, int cols, void *user);
   int (*sb_pushline)(int cols, const VTermScreenCell *cells, void *user);
   int (*sb_popline)(int cols, VTermScreenCell *cells, void *user);
+  /* kiterm local patch: wrap-aware scrollback push/pop, used in
+   * preference to the two callbacks above when set.  sb_pushline2
+   * reports whether the pushed segment flows into the next line
+   * (wrap, not newline).  sb_popline2 is asked for one segment
+   * already rewrapped to cols (the new grid width) and reports
+   * through continuation whether it continues the line above it;
+   * return 0 when the scrollback is empty.  Without these, resize
+   * backfill truncates old-width segments and loses continuation
+   * flags, and consumers cannot tell wrapped segments from whole
+   * lines. */
+  int (*sb_pushline2)(int cols, const VTermScreenCell *cells, int wraps, void *user);
+  int (*sb_popline2)(int cols, VTermScreenCell *cells, int *continuation, void *user);
   int (*sb_clear)(void* user);
 } VTermScreenCallbacks;
 

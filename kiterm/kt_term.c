@@ -39,7 +39,11 @@
 #include <unistd.h>
 
 typedef struct {
-    int cols;           /* grid width when the line was pushed */
+    int cols;           /* stream width of this segment: grid
+                         * width when pushed, less for a short
+                         * rewrapped head/final segment; joining a
+                         * logical line pads non-final segments
+                         * back to this width */
     int len;            /* cells actually stored: trailing blank
                          * default cells are trimmed, so a short
                          * line costs its real width, not the grid's
@@ -119,6 +123,12 @@ struct _KtTerm {
     GtkAdjustment *adjustment;
     gboolean syncing_adjustment;
     int pushes_since_damage;    /* wrap-flag batch detection, below */
+    SbLine *pop_queue;          /* rewrapped backfill segments not
+                                 * yet consumed by a resize; served
+                                 * last-first, leftover flushed back
+                                 * onto the scrollback afterwards */
+    int pop_queue_count;
+    guint sb_rewrap_id;         /* debounce for sb_rewrap_all */
 
     /* selection (see SelPos) */
     gboolean sel_active;
@@ -332,61 +342,105 @@ static void sb_evict_oldest(KtTerm *t)
     sel_clamp_after_evict(t);
 }
 
-static int cb_sb_pushline(int cols, const VTermScreenCell *cells, void *user)
+static void sb_blank_cell(KtTerm *t, VTermScreenCell *cell)
 {
-    KtTerm *t = user;
+    (void)t;
+    memset(cell, 0, sizeof(*cell));
+    cell->width = 1;
+    /* Default colours, not explicit RGB: an explicit background
+     * would make the blank pad count as content when the segment
+     * is later trimmed or reflowed, inventing spaces. */
+    cell->fg.type = VTERM_COLOR_DEFAULT_FG;
+    cell->bg.type = VTERM_COLOR_DEFAULT_BG;
+}
+
+/* Store only up to the last cell that carries something: a glyph,
+ * an explicit background, or reverse video.  Trailing blank
+ * default cells are padding. */
+static int sb_trim_len(int cols, const VTermScreenCell *cells)
+{
+    int len = cols;
+    while (len > 0) {
+        const VTermScreenCell *c = &cells[len - 1];
+        if (c->chars[0] || c->attrs.reverse ||
+            !VTERM_COLOR_IS_DEFAULT_BG(&c->bg))
+            break;
+        len--;
+    }
+    return len;
+}
+
+/* Append one segment to the scrollback ring.  Does not touch
+ * sb_total: callers account for absolute line movement.  The
+ * stored variant takes an already-trimmed len (cells may hold
+ * fewer than cols entries). */
+static void sb_append_stored(KtTerm *t, int cols, int len,
+                             const VTermScreenCell *cells, int wraps,
+                             int reverse_video)
+{
+    if (t->scrollback_max <= 0)
+        return;
+    if (t->sb_count == t->scrollback_max)
+        sb_evict_oldest(t);
+    if (t->sb_count == t->sb_cap) {
+        int cap = t->sb_cap ? t->sb_cap * 2 : 256;
+        if (cap > t->scrollback_max)
+            cap = t->scrollback_max;
+        SbLine *nsb = g_new(SbLine, cap);
+        for (int i = 0; i < t->sb_count; i++)
+            nsb[i] = *sb_at(t, i);
+        g_free(t->sb);
+        t->sb = nsb;
+        t->sb_cap = cap;
+        t->sb_head = 0;
+    }
+    SbLine *line = &t->sb[(t->sb_head + t->sb_count) % t->sb_cap];
+    t->sb_count++;
+    line->cols = cols;
+    line->len = len;
+    line->reverse_video = reverse_video;
+    line->wraps = wraps;
+    line->cells = len > 0
+        ? g_memdup2(cells, (size_t)len * sizeof(VTermScreenCell))
+        : NULL;
+}
+
+static void sb_append_line(KtTerm *t, int cols,
+                           const VTermScreenCell *cells, int wraps,
+                           int reverse_video)
+{
+    sb_append_stored(t, cols, sb_trim_len(cols, cells), cells, wraps,
+                     reverse_video);
+}
+
+static int sb_push_common(KtTerm *t, int cols,
+                          const VTermScreenCell *cells, int wraps,
+                          int exact_wraps)
+{
     t->sb_total++;
     if (t->scrollback_max > 0) {
-        if (t->sb_count == t->scrollback_max)
-            sb_evict_oldest(t);
-        if (t->sb_count == t->sb_cap) {
-            int cap = t->sb_cap ? t->sb_cap * 2 : 256;
-            if (cap > t->scrollback_max)
-                cap = t->scrollback_max;
-            SbLine *nsb = g_new(SbLine, cap);
-            for (int i = 0; i < t->sb_count; i++)
-                nsb[i] = *sb_at(t, i);
-            g_free(t->sb);
-            t->sb = nsb;
-            t->sb_cap = cap;
-            t->sb_head = 0;
+        if (!exact_wraps) {
+            /* Legacy callback: libvterm does not say whether this
+             * line flows into the next, but it has already shifted
+             * its line infos when we are called, so row 0's
+             * continuation flag describes the line after the pushed
+             * batch -- exactly the pushed line's wrap flag for the
+             * common one-line scroll.  In a multi-line batch every
+             * pushed line would get that same flag, so when a
+             * second push arrives with no damage in between, the
+             * previous line falls back to the full-width heuristic
+             * (a wrapped line fills the grid).  sb_pushline2 makes
+             * this exact; kept only as a fallback. */
+            const VTermLineInfo *info =
+                vterm_state_get_lineinfo(t->state, 0);
+            wraps = info && info->continuation;
+            if (t->pushes_since_damage > 0 && t->sb_count >= 1) {
+                SbLine *prev = sb_at(t, t->sb_count - 1);
+                prev->wraps = prev->len >= prev->cols;
+            }
+            t->pushes_since_damage++;
         }
-        /* Store only up to the last cell that carries something:
-         * a glyph, an explicit background, or reverse video.
-         * Trailing blank default cells are padding. */
-        int len = cols;
-        while (len > 0) {
-            const VTermScreenCell *c = &cells[len - 1];
-            if (c->chars[0] || c->attrs.reverse ||
-                !VTERM_COLOR_IS_DEFAULT_BG(&c->bg))
-                break;
-            len--;
-        }
-        SbLine *line = &t->sb[(t->sb_head + t->sb_count) % t->sb_cap];
-        t->sb_count++;
-        line->cols = cols;
-        line->len = len;
-        line->reverse_video = t->reverse_video;
-        /* Does this line flow into the next?  libvterm does not say
-         * in this callback, but it has already shifted its line
-         * infos when we are called, so row 0's continuation flag
-         * now describes the line after the pushed batch -- exactly
-         * the pushed line's wrap flag for the common one-line
-         * scroll.  In a multi-line batch (scroll region, reflow)
-         * every pushed line would get that same flag, so when a
-         * second push arrives with no damage in between, the
-         * previous line falls back to the full-width heuristic
-         * (a wrapped line fills the grid). */
-        const VTermLineInfo *info = vterm_state_get_lineinfo(t->state, 0);
-        line->wraps = info && info->continuation;
-        if (t->pushes_since_damage > 0 && t->sb_count >= 2) {
-            SbLine *prev = sb_at(t, t->sb_count - 2);
-            prev->wraps = prev->len >= prev->cols;
-        }
-        t->pushes_since_damage++;
-        line->cells = len > 0
-            ? g_memdup2(cells, (size_t)len * sizeof(VTermScreenCell))
-            : NULL;
+        sb_append_line(t, cols, cells, wraps, t->reverse_video);
     }
     /* Keep the view stable while reading back, unless the setting
      * says output pulls it to the bottom (handled in feed_bytes). */
@@ -399,24 +453,140 @@ static int cb_sb_pushline(int cols, const VTermScreenCell *cells, void *user)
     return 1;
 }
 
-static int cb_sb_popline(int cols, VTermScreenCell *cells, void *user)
+static int cb_sb_pushline(int cols, const VTermScreenCell *cells, void *user)
+{
+    return sb_push_common(user, cols, cells, 0, 0);
+}
+
+static int cb_sb_pushline2(int cols, const VTermScreenCell *cells,
+                           int wraps, void *user)
+{
+    return sb_push_common(user, cols, cells, wraps, 1);
+}
+
+/* Join the segments of one logical line (sb indices first..first+
+ * nseg-1) into a flat cell array, segment by segment at their
+ * stored lengths.  No padding back to the grid width: typed
+ * spaces are glyphs and are already in len, while blank cells at
+ * a wrap point (erased, tab, short backfilled head segment) must
+ * not turn into invented spaces -- the same rule the vendored
+ * libvterm now uses for screen segments. */
+static VTermScreenCell *sb_logical_cells(KtTerm *t, int first, int nseg,
+                                         int *width_out)
+{
+    int width = 0;
+    for (int i = 0; i < nseg; i++)
+        width += sb_at(t, first + i)->len;
+    VTermScreenCell *cells = g_new(VTermScreenCell, width > 0 ? width : 1);
+    int pos = 0;
+    for (int i = 0; i < nseg; i++) {
+        SbLine *seg = sb_at(t, first + i);
+        memcpy(cells + pos, seg->cells,
+               (size_t)seg->len * sizeof(VTermScreenCell));
+        pos += seg->len;
+    }
+    *width_out = width;
+    return cells;
+}
+
+/* Rewrap a flat logical line into segments of cols cells, never
+ * splitting a double-width char (it moves to the next segment,
+ * leaving a blank pad).  Returns a g_new array of SbLine with
+ * owned cells; wraps is set on every segment but the last, whose
+ * wraps is tail_wraps (the line may flow on into the screen). */
+static SbLine *sb_chunk_cells(const VTermScreenCell *cells,
+                              int width, int cols, int reverse_video,
+                              int tail_wraps, int *count_out)
+{
+    /* A wide char at a segment end wastes a cell, so segments can
+     * be as short as cols - 1. */
+    int cap = width / (cols > 1 ? cols - 1 : 1) + 2, count = 0;
+    SbLine *segs = g_new(SbLine, cap);
+    int idx = 0;
+    if (width == 0) {
+        segs[0] = (SbLine){ .cols = cols, .len = 0,
+                            .reverse_video = reverse_video,
+                            .wraps = tail_wraps, .cells = NULL };
+        *count_out = 1;
+        return segs;
+    }
+    while (idx < width) {
+        int start = idx, col = 0;
+        while (idx < width && col < cols) {
+            if (col > 0 && col == cols - 1 && cells[idx].width == 2)
+                break;
+            idx++;
+            col++;
+        }
+        int seg_width = idx - start;
+        VTermScreenCell *copy =
+            g_new(VTermScreenCell, seg_width > 0 ? seg_width : 1);
+        memcpy(copy, cells + start,
+               (size_t)seg_width * sizeof(VTermScreenCell));
+        if (seg_width > 0 && copy[0].chars[0] == 0xffffffffu)
+            copy[0].chars[0] = 0; /* orphan wide continuation */
+        int len = sb_trim_len(seg_width, copy);
+        /* cols is the segment's stream width, not the grid width:
+         * a short final/head segment padded back to the grid when
+         * rejoined would invent blank cells mid-line. */
+        segs[count] = (SbLine){
+            .cols = seg_width, .len = len,
+            .reverse_video = reverse_video,
+            .wraps = idx < width ? 1 : tail_wraps,
+            .cells = len > 0 ? copy : NULL,
+        };
+        if (len == 0)
+            g_free(copy);
+        count++;
+    }
+    *count_out = count;
+    return segs;
+}
+
+/* Backfill pop for resize: serve segments of the bottom logical
+ * scrollback line, rewrapped to the new width, last segment
+ * first (libvterm fills the top rows bottom-up).  Segments the
+ * resize does not consume stay in pop_queue and are flushed back
+ * onto the scrollback by term_set_size.  sb_total only moves for
+ * segments actually served onto the screen, so the absolute line
+ * of the screen top stays exact. */
+static int cb_sb_popline2(int cols, VTermScreenCell *cells,
+                          int *continuation, void *user)
 {
     KtTerm *t = user;
-    if (t->sb_count == 0)
-        return 0;
-    SbLine *line = sb_at(t, --t->sb_count);
-    int n = cols < line->len ? cols : line->len;
-    memcpy(cells, line->cells, (size_t)n * sizeof(VTermScreenCell));
-    for (int i = n; i < cols; i++) {
-        memset(&cells[i], 0, sizeof(cells[i]));
-        cells[i].width = 1;
-        vterm_color_rgb(&cells[i].fg, t->fg.red >> 8, t->fg.green >> 8,
-                        t->fg.blue >> 8);
-        vterm_color_rgb(&cells[i].bg, t->bg.red >> 8, t->bg.green >> 8,
-                        t->bg.blue >> 8);
+    if (t->pop_queue_count == 0) {
+        if (t->sb_count == 0)
+            return 0;
+        int first = t->sb_count - 1;
+        while (first > 0 && sb_at(t, first - 1)->wraps)
+            first--;
+        int nseg = t->sb_count - first;
+        int width;
+        VTermScreenCell *logical =
+            sb_logical_cells(t, first, nseg, &width);
+        int reverse_video = sb_at(t, first)->reverse_video;
+        for (int i = first; i < t->sb_count; i++) {
+            free(sb_at(t, i)->cells);
+            sb_at(t, i)->cells = NULL;
+        }
+        t->sb_count = first;
+        t->pop_queue = sb_chunk_cells(logical, width, cols,
+                                      reverse_video, 0,
+                                      &t->pop_queue_count);
+        g_free(logical);
     }
-    free(line->cells);
-    line->cells = NULL;
+    SbLine *seg = &t->pop_queue[--t->pop_queue_count];
+    *continuation = t->pop_queue_count > 0;
+    int n = cols < seg->len ? cols : seg->len;
+    memcpy(cells, seg->cells, (size_t)n * sizeof(VTermScreenCell));
+    for (int i = n; i < cols; i++)
+        sb_blank_cell(t, &cells[i]);
+    free(seg->cells);
+    seg->cells = NULL;
+    if (t->pop_queue_count == 0) {
+        g_free(t->pop_queue);
+        t->pop_queue = NULL;
+    }
     t->sb_total--;
     if (t->scroll_off > t->sb_count)
         t->scroll_off = t->sb_count;
@@ -424,8 +594,137 @@ static int cb_sb_popline(int cols, VTermScreenCell *cells, void *user)
     return 1;
 }
 
+static int cb_sb_popline(int cols, VTermScreenCell *cells, void *user)
+{
+    int continuation;
+    return cb_sb_popline2(cols, cells, &continuation, user);
+}
+
+/* Return unconsumed backfill segments to the top of the
+ * scrollback, in order.  Every leftover segment wraps into the
+ * next line: the last one into the segment now on screen. */
+static void sb_flush_pop_queue(KtTerm *t)
+{
+    for (int i = 0; i < t->pop_queue_count; i++) {
+        SbLine *seg = &t->pop_queue[i];
+        sb_append_stored(t, seg->cols, seg->len, seg->cells, 1,
+                         seg->reverse_video);
+        free(seg->cells);
+    }
+    g_free(t->pop_queue);
+    t->pop_queue = NULL;
+    t->pop_queue_count = 0;
+    if (t->scroll_off > t->sb_count)
+        t->scroll_off = t->sb_count;
+}
+
+/* Rewrap every scrollback logical line to the current width.
+ * Segments pushed at an older width otherwise stay broken at the
+ * old wrap points forever -- clipped on the right after a shrink,
+ * short after a grow.  Runs debounced after a resize settles, so
+ * dragging does not pay O(scrollback) per motion event; the
+ * screen itself reflows immediately in libvterm. */
+static void sb_rewrap_all(KtTerm *t)
+{
+    if (t->sb_count == 0 || t->cols < 1)
+        return;
+    int need = 0;
+    for (int i = 0; i < t->sb_count; i++)
+        if (sb_at(t, i)->cols != t->cols)
+            need = 1;
+    if (!need)
+        return;
+
+    int cap = t->sb_count + 256, count = 0;
+    SbLine *nsb = g_new(SbLine, cap);
+    for (int first = 0; first < t->sb_count; ) {
+        int nseg = 1;
+        while (first + nseg < t->sb_count &&
+               sb_at(t, first + nseg - 1)->wraps)
+            nseg++;
+        int width, seg_count;
+        VTermScreenCell *logical =
+            sb_logical_cells(t, first, nseg, &width);
+        SbLine *segs = sb_chunk_cells(logical, width, t->cols,
+                                      sb_at(t, first)->reverse_video,
+                                      sb_at(t, first + nseg - 1)->wraps,
+                                      &seg_count);
+        g_free(logical);
+        if (count + seg_count > cap) {
+            cap = (count + seg_count) * 2;
+            nsb = g_renew(SbLine, nsb, cap);
+        }
+        memcpy(nsb + count, segs, (size_t)seg_count * sizeof(SbLine));
+        g_free(segs);
+        count += seg_count;
+        first += nseg;
+    }
+
+    /* A narrower width means more segments; respect the cap by
+     * dropping whole logical lines from the oldest end. */
+    int drop = 0;
+    if (t->scrollback_max > 0) {
+        while (count - drop > t->scrollback_max) {
+            int nseg = 1;
+            while (drop + nseg < count && nsb[drop + nseg - 1].wraps)
+                nseg++;
+            for (int i = 0; i < nseg; i++)
+                free(nsb[drop + i].cells);
+            drop += nseg;
+        }
+    }
+    if (drop > 0) {
+        memmove(nsb, nsb + drop,
+                (size_t)(count - drop) * sizeof(SbLine));
+        count -= drop;
+    }
+
+    for (int i = 0; i < t->sb_count; i++)
+        free(sb_at(t, i)->cells);
+    g_free(t->sb);
+    for (int i = 0; i < t->pop_queue_count; i++)
+        free(t->pop_queue[i].cells);
+    g_free(t->pop_queue);
+    t->sb = nsb;
+    t->sb_cap = cap;
+    t->sb_head = 0;
+    t->sb_count = count;
+    /* sb_total (screen top absolute line) does not move; older
+     * absolute lines shift when the segment count changes, so a
+     * selection touching the scrollback cannot be kept exact. */
+    if (t->scroll_off > t->sb_count)
+        t->scroll_off = t->sb_count;
+    if (t->sel_active && t->sel_start.line < t->sb_total)
+        clear_selection(t);
+    drop_images_above(t, t->sb_total - t->sb_count);
+    sync_adjustment(t);
+    gtk_widget_queue_draw(GTK_WIDGET(t));
+}
+
+static gboolean sb_rewrap_timeout(gpointer user)
+{
+    KtTerm *t = user;
+    t->sb_rewrap_id = 0;
+    sb_rewrap_all(t);
+    return FALSE;
+}
+
+static void sb_schedule_rewrap(KtTerm *t)
+{
+    if (t->sb_count == 0)
+        return;
+    if (t->sb_rewrap_id)
+        g_source_remove(t->sb_rewrap_id);
+    t->sb_rewrap_id = g_timeout_add(150, sb_rewrap_timeout, t);
+}
+
 static void clear_scrollback(KtTerm *t)
 {
+    for (int i = 0; i < t->pop_queue_count; i++)
+        free(t->pop_queue[i].cells);
+    g_free(t->pop_queue);
+    t->pop_queue = NULL;
+    t->pop_queue_count = 0;
     for (int i = 0; i < t->sb_count; i++)
         free(sb_at(t, i)->cells);
     t->sb_count = 0;
@@ -1178,6 +1477,10 @@ static void clear_selection(KtTerm *t)
         g_source_remove(t->sel_autoscroll_id);
         t->sel_autoscroll_id = 0;
     }
+    if (t->sb_rewrap_id) {
+        g_source_remove(t->sb_rewrap_id);
+        t->sb_rewrap_id = 0;
+    }
     gtk_widget_queue_draw(GTK_WIDGET(t));
 }
 
@@ -1774,6 +2077,25 @@ static void apply_winsize(KtTerm *t)
     ioctl(t->pty_fd, TIOCSWINSZ, &ws);
 }
 
+/* Resize: vterm_set_size, then settle the scrollback.  The
+ * libvterm 0.3.3 reflow abort on shrink ("screen_resize failed
+ * to update cursor position") and the reflow text corruption at
+ * wrap points (boundary line tail dropped, backfill truncated)
+ * are fixed in the vendored copy itself (see libvterm/VENDORED.md)
+ * with wrap-aware sb_pushline2/sb_popline2 callbacks.  Backfill
+ * segments the resize did not consume go back onto the
+ * scrollback, and a width change schedules a debounced rewrap of
+ * the scrollback segments still at the old width. */
+static void term_set_size(KtTerm *t, int rows, int cols)
+{
+    cols = MAX(cols, 1);
+    int old_cols = t->cols;
+    vterm_set_size(t->vt, MAX(rows, 1), cols);
+    sb_flush_pop_queue(t);
+    if (cols != old_cols)
+        sb_schedule_rewrap(t);
+}
+
 static void on_size_allocate(GtkWidget *widget, GtkAllocation *alloc,
                              gpointer user)
 {
@@ -1785,9 +2107,9 @@ static void on_size_allocate(GtkWidget *widget, GtkAllocation *alloc,
     rows = MAX(rows, 1);
     if (cols == t->cols && rows == t->rows)
         return;
+    term_set_size(t, rows, cols);
     t->cols = cols;
     t->rows = rows;
-    vterm_set_size(t->vt, rows, cols);
     apply_winsize(t);
     sync_adjustment(t);
     gtk_widget_queue_draw(GTK_WIDGET(t));
@@ -1935,9 +2257,11 @@ void kt_term_set_mouse_autohide(KtTerm *t, gboolean on)
 
 void kt_term_set_size(KtTerm *t, int cols, int rows)
 {
-    t->cols = MAX(cols, 1);
-    t->rows = MAX(rows, 1);
-    vterm_set_size(t->vt, t->rows, t->cols);
+    cols = MAX(cols, 1);
+    rows = MAX(rows, 1);
+    term_set_size(t, rows, cols);
+    t->cols = cols;
+    t->rows = rows;
     apply_winsize(t);
     gtk_widget_set_size_request(GTK_WIDGET(t),
                                 t->cols * t->cell_w, t->rows * t->cell_h);
@@ -2151,6 +2475,10 @@ static void kt_term_dispose(GObject *obj)
         g_source_remove(t->sel_autoscroll_id);
         t->sel_autoscroll_id = 0;
     }
+    if (t->sb_rewrap_id) {
+        g_source_remove(t->sb_rewrap_id);
+        t->sb_rewrap_id = 0;
+    }
     if (t->pty_watch) {
         g_source_remove(t->pty_watch);
         t->pty_watch = 0;
@@ -2168,6 +2496,9 @@ static void kt_term_finalize(GObject *obj)
     for (int i = 0; i < t->sb_count; i++)
         free(sb_at(t, i)->cells);
     g_free(t->sb);
+    for (int i = 0; i < t->pop_queue_count; i++)
+        free(t->pop_queue[i].cells);
+    g_free(t->pop_queue);
     for (GList *l = t->images; l; l = l->next) {
         KtImage *im = l->data;
         cairo_surface_destroy(im->surf);
@@ -2268,6 +2599,8 @@ static void kt_term_init(KtTerm *t)
         .resize = cb_resize,
         .sb_pushline = cb_sb_pushline,
         .sb_popline = cb_sb_popline,
+        .sb_pushline2 = cb_sb_pushline2,
+        .sb_popline2 = cb_sb_popline2,
         .sb_clear = cb_sb_clear,
     };
     vterm_screen_set_callbacks(t->screen, &screen_cbs, t);

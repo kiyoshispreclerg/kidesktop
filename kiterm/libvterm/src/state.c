@@ -272,6 +272,7 @@ static void set_lineinfo(VTermState *state, int row, int force, int dwl, int dhl
 static int on_text(const char bytes[], size_t len, void *user)
 {
   VTermState *state = user;
+  state->phantom_newline = 0;
 
   VTermPos oldpos = state->pos;
 
@@ -470,12 +471,32 @@ static int on_control(unsigned char control, void *user)
   case 0x0a: // LF - ECMA-48 8.3.74
   case 0x0b: // VT
   case 0x0c: // FF
-    linefeed(state);
+    {
+      /* kiterm local patch: a linefeed at pending wrap (or right
+       * after the CR of a CRLF at pending wrap) continues the
+       * same logical line.  Readline emits exactly that when the
+       * prompt fills the width; treating the next row as a new
+       * line split the prompt in two for reflow/selection and
+       * made resize redraws duplicate it. */
+      int continuation = state->at_phantom || state->phantom_newline;
+      int old_row = state->pos.row;
+      int scrolled = state->pos.row == SCROLLREGION_BOTTOM(state) - 1;
+      state->at_phantom = 0;
+      state->phantom_newline = 0;
+      linefeed(state);
+      if(continuation && (scrolled || state->pos.row != old_row))
+        state->lineinfo[state->pos.row].continuation = 1;
+    }
     if(state->mode.newline)
       state->pos.col = 0;
     break;
 
   case 0x0d: // CR - ECMA-48 8.3.15
+    /* kiterm local patch: CR cancels pending wrap (the next glyph
+     * overwrites this row, it does not wrap first), remembering
+     * it only for an immediately following LF. */
+    state->phantom_newline = state->at_phantom;
+    state->at_phantom = 0;
     state->pos.col = 0;
     break;
 
@@ -591,6 +612,7 @@ static void savecursor(VTermState *state, int save)
 static int on_escape(const char *bytes, size_t len, void *user)
 {
   VTermState *state = user;
+  state->phantom_newline = 0;
 
   /* Easier to decode this from the first byte, even though the final
    * byte terminates it
@@ -926,6 +948,7 @@ static void request_version_string(VTermState *state)
 static int on_csi(const char *leader, const long args[], int argcount, const char *intermed, char command, void *user)
 {
   VTermState *state = user;
+  state->phantom_newline = 0;
   int leader_byte = 0;
   int intermed_byte = 0;
   int cancel_phantom = 1;
@@ -1983,6 +2006,21 @@ static int on_resize(int rows, int cols, void *user)
     UBOUND(state->scrollregion_bottom, state->rows);
   if(state->scrollregion_right > -1)
     UBOUND(state->scrollregion_right, state->cols);
+  /* kiterm local patch: top/left were never clamped on shrink, so
+   * a scroll region could end up entirely outside the new grid
+   * (origin-mode cursor addressing then lands nowhere sane). */
+  UBOUND(state->scrollregion_top, state->rows - 1);
+  UBOUND(state->scrollregion_left, state->cols - 1);
+  if(state->scrollregion_bottom > -1 &&
+      state->scrollregion_bottom <= state->scrollregion_top) {
+    state->scrollregion_top = 0;
+    state->scrollregion_bottom = -1;
+  }
+  if(state->scrollregion_right > -1 &&
+      state->scrollregion_right <= state->scrollregion_left) {
+    state->scrollregion_left = 0;
+    state->scrollregion_right = -1;
+  }
 
   VTermStateFields fields = {
     .pos       = state->pos,

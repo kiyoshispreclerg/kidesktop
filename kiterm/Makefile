@@ -23,8 +23,9 @@ MOFILES := $(foreach lang,$(LINGUAS),po/$(lang).mo)
 SRCS := kiterm.c kt_config.c kt_tab.c kt_search.c kt_prefs.c kt_term.c kt_sixel.c ../shared/xis_sound.c ../shared/xis_winstate.c ../shared/xis_safefile.c
 OBJS := $(SRCS:.c=.o)
 HDRS := kiterm.h kt_config.h kt_term.h kt_sixel.h ../shared/xis_i18n.h ../shared/xis_winstate.h
-# Vendored libvterm (libvterm/VENDORED.md): pristine upstream, built
-# static.  -w only for its objects; our code keeps -Wall -Wextra.
+# Vendored libvterm (libvterm/VENDORED.md): upstream plus documented
+# local patches, built static.  -w only for its objects; our code
+# keeps -Wall -Wextra.
 VTERM_SRCS := $(wildcard libvterm/src/*.c)
 VTERM_OBJS := $(VTERM_SRCS:.c=.o)
 

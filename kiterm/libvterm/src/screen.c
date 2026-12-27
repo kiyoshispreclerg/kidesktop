@@ -205,25 +205,38 @@ static int putglyph(VTermGlyphInfo *info, VTermPos pos, void *user)
   return 1;
 }
 
-static void sb_pushline_from_row(VTermScreen *screen, int row)
-{
-  VTermPos pos = { .row = row };
-  for(pos.col = 0; pos.col < screen->cols; pos.col++)
-    vterm_screen_get_cell(screen, pos, screen->sb_buffer + pos.col);
+/* Defined with the resize code below; see the kiterm local patch
+ * note there. */
+static void sb_push_buffer_row(VTermScreen *screen,
+    const ScreenCell *buffer, int cols, int row, int wraps);
 
-  (screen->callbacks->sb_pushline)(screen->cols, screen->sb_buffer, screen->cbdata);
+static void sb_pushline_from_row(VTermScreen *screen, int row, int wraps)
+{
+  sb_push_buffer_row(screen, screen->buffer, screen->cols, row, wraps);
 }
 
 static int moverect_internal(VTermRect dest, VTermRect src, void *user)
 {
   VTermScreen *screen = user;
 
-  if(screen->callbacks && screen->callbacks->sb_pushline &&
+  if(screen->callbacks &&
+     (screen->callbacks->sb_pushline2 || screen->callbacks->sb_pushline) &&
      dest.start_row == 0 && dest.start_col == 0 &&        // starts top-left corner
      dest.end_col == screen->cols &&                      // full width
      screen->buffer == screen->buffers[BUFIDX_PRIMARY]) { // not altscreen
-    for(int row = 0; row < src.start_row; row++)
-      sb_pushline_from_row(screen, row);
+    /* Lineinfos have already shifted by the time we are called, so
+     * only the last pushed row's wraps flag is still exact (it is
+     * the new top row's continuation); earlier rows in a multi-line
+     * batch fall back to the full-width heuristic. */
+    const VTermLineInfo *top = vterm_state_get_lineinfo(screen->state, 0);
+    for(int row = 0; row < src.start_row; row++) {
+      int wraps;
+      if(row == src.start_row - 1)
+        wraps = top && top->continuation;
+      else
+        wraps = getcell(screen, row, screen->cols - 1)->chars[0] != 0;
+      sb_pushline_from_row(screen, row, wraps);
+    }
   }
 
   int cols = src.end_col - src.start_col;
@@ -492,17 +505,149 @@ static int bell(void *user)
   return 0;
 }
 
-/* How many cells are non-blank
- * Returns the position of the first blank cell in the trailing blank end */
+/* Stream width of one segment: position after the last cell that
+ * carries something (glyph, reverse, explicit background).
+ * kiterm local patch: upstream counted a wrapped segment as a
+ * full old_cols even when its tail was blank cells, so a short
+ * segment that had landed on screen (backfilled head of a wrapped
+ * line) gained a rowful of invented blanks at the next resize,
+ * and erased/tab blanks at a wrap point became spaces.  Typed
+ * spaces are glyphs (0x20) and still count. */
 static int line_popcount(ScreenCell *buffer, int row, int rows, int cols)
 {
+  (void)rows;
   int col = cols - 1;
-  while(col >= 0 && buffer[row * cols + col].chars[0] == 0)
+  while(col >= 0) {
+    ScreenCell *cell = &buffer[row * cols + col];
+    if(cell->chars[0] || cell->pen.reverse ||
+       !VTERM_COLOR_IS_DEFAULT_BG(&cell->pen.bg))
+      break;
     col--;
+  }
   return col + 1;
 }
 
 #define REFLOW (screen->reflow)
+
+/* kiterm local patch: scrollback push/pop with wrap information.
+ * Upstream sb_pushline/sb_popline carry no continuation flag, so a
+ * consumer cannot tell a wrapped segment from a whole line: on
+ * resize the boundary logical line lost every segment after the
+ * first (only rows up to its first segment were pushed), and
+ * backfill popped old-width segments into a new-width grid,
+ * truncating them and losing their continuation flag.  The
+ * optional sb_pushline2/sb_popline2 callbacks fix both: push
+ * reports whether the segment flows into the next line, pop is
+ * asked for a segment already rewrapped to the new width and
+ * reports whether it continues the line above it.  Consumers
+ * without the new callbacks keep the old behaviour, except that
+ * no segment is silently dropped any more. */
+
+static void cell_to_external(const VTermScreen *screen,
+    const ScreenCell *intcell, int next_cont, VTermScreenCell *cell)
+{
+  for(int i = 0; i < VTERM_MAX_CHARS_PER_CELL; i++) {
+    cell->chars[i] = intcell->chars[i];
+    if(!intcell->chars[i])
+      break;
+  }
+  cell->attrs.bold      = intcell->pen.bold;
+  cell->attrs.underline = intcell->pen.underline;
+  cell->attrs.italic    = intcell->pen.italic;
+  cell->attrs.blink     = intcell->pen.blink;
+  cell->attrs.reverse   = intcell->pen.reverse ^ screen->global_reverse;
+  cell->attrs.conceal   = intcell->pen.conceal;
+  cell->attrs.strike    = intcell->pen.strike;
+  cell->attrs.font      = intcell->pen.font;
+  cell->attrs.small     = intcell->pen.small;
+  cell->attrs.baseline  = intcell->pen.baseline;
+  cell->attrs.dwl       = intcell->pen.dwl;
+  cell->attrs.dhl       = intcell->pen.dhl;
+  cell->fg = intcell->pen.fg;
+  cell->bg = intcell->pen.bg;
+  cell->width = next_cont ? 2 : 1;
+}
+
+static void sb_push_cells(VTermScreen *screen, int cols,
+    const VTermScreenCell *cells, int wraps)
+{
+  if(!screen->callbacks)
+    return;
+  if(screen->callbacks->sb_pushline2)
+    (*screen->callbacks->sb_pushline2)(cols, cells, wraps, screen->cbdata);
+  else if(screen->callbacks->sb_pushline)
+    (*screen->callbacks->sb_pushline)(cols, cells, screen->cbdata);
+}
+
+/* Push one row of an arbitrary buffer (not necessarily the active
+ * one: during resize the primary buffer is pushed even while the
+ * altscreen is showing, which the old get_cell-based path read
+ * from the wrong buffer).  sb_buffer must hold cols cells; the
+ * resize entry point sizes it for max(old, new) columns. */
+static void sb_push_buffer_row(VTermScreen *screen,
+    const ScreenCell *buffer, int cols, int row, int wraps)
+{
+  for(int col = 0; col < cols; col++) {
+    const ScreenCell *cell = &buffer[row * cols + col];
+    int next_cont = col + 1 < cols &&
+      buffer[row * cols + col + 1].chars[0] == (uint32_t)-1;
+    cell_to_external(screen, cell, next_cont, &screen->sb_buffer[col]);
+  }
+  sb_push_cells(screen, cols, screen->sb_buffer, wraps);
+}
+
+/* A logical line as a flat cell stream.  Segments have variable
+ * stream widths (see line_popcount), so stream index -> old cell
+ * goes through the per-segment offsets array (nseg + 1 entries,
+ * offsets[nseg] == total width). */
+static const ScreenCell *stream_cell(const ScreenCell *old_buffer,
+    int old_cols, int row_start, const int *offsets, int nseg, int idx)
+{
+  int seg = 0;
+  while(seg + 1 < nseg && idx >= offsets[seg + 1])
+    seg++;
+  return &old_buffer[(row_start + seg) * old_cols + (idx - offsets[seg])];
+}
+
+static int stream_is_wide_main(const ScreenCell *old_buffer,
+    int old_cols, int row_start, const int *offsets, int nseg,
+    int idx, int width)
+{
+  uint32_t c = stream_cell(old_buffer, old_cols, row_start, offsets,
+      nseg, idx)->chars[0];
+  return c != 0 && c != (uint32_t)-1 && idx + 1 < width &&
+    stream_cell(old_buffer, old_cols, row_start, offsets, nseg,
+        idx + 1)->chars[0] == (uint32_t)-1;
+}
+
+/* Segment start offsets for rewrapping width cells into new_cols,
+ * never splitting a double-width char across segments (it moves
+ * to the next segment, leaving a blank pad).  starts[] must hold
+ * width + 2 ints.  Returns the segment count (at least 1). */
+static int reflow_segments(const ScreenCell *old_buffer, int old_cols,
+    int row_start, const int *offsets, int nseg, int width,
+    int new_cols, int *starts)
+{
+  int height = 0, idx = 0;
+  if(width == 0) {
+    starts[0] = starts[1] = 0;
+    return 1;
+  }
+  while(idx < width) {
+    starts[height++] = idx;
+    int col = 0;
+    while(idx < width && col < new_cols) {
+      if(col > 0 && col == new_cols - 1 &&
+         stream_is_wide_main(old_buffer, old_cols, row_start, offsets,
+             nseg, idx, width))
+        break;
+      idx++;
+      col++;
+    }
+  }
+  starts[height] = width;
+  return height;
+}
 
 static void resize_buffer(VTermScreen *screen, int bufidx, int new_rows, int new_cols, bool active, VTermStateFields *statefields)
 {
@@ -521,12 +666,7 @@ static void resize_buffer(VTermScreen *screen, int bufidx, int new_rows, int new
   VTermPos old_cursor = statefields->pos;
   VTermPos new_cursor = { -1, -1 };
 
-#ifdef DEBUG_REFLOW
-  fprintf(stderr, "Resizing from %dx%d to %dx%d; cursor was at (%d,%d)\n",
-      old_cols, old_rows, new_cols, new_rows, old_cursor.col, old_cursor.row);
-#endif
-
-  /* Keep track of the final row that is knonw to be blank, so we know what
+  /* Keep track of the final row that is known to be blank, so we know what
    * spare space we have for scrolling into
    */
   int final_blank_row = new_rows;
@@ -534,30 +674,61 @@ static void resize_buffer(VTermScreen *screen, int bufidx, int new_rows, int new
   while(old_row >= 0) {
     int old_row_end = old_row;
     /* TODO: Stop if dwl or dhl */
-    while(REFLOW && old_lineinfo && old_row >= 0 && old_lineinfo[old_row].continuation)
+    /* kiterm local patch: stop at the top row.  A logical line that
+     * started above the screen (top row is a continuation) used to
+     * walk old_row to -1, inventing a phantom segment: width was
+     * overcounted (spurious fall-off-the-top, cursor never mapped,
+     * abort below) and, when it fit, the copy read before the
+     * buffer.  Reflow only the visible part of such a line. */
+    while(REFLOW && old_lineinfo && old_row > 0 && old_lineinfo[old_row].continuation)
       old_row--;
     int old_row_start = old_row;
 
+    int nseg = old_row_end - old_row_start + 1;
+    int *offsets = vterm_allocator_malloc(screen->vt,
+        sizeof(int) * (nseg + 1));
     int width = 0;
-    for(int row = old_row_start; row <= old_row_end; row++) {
-      if(REFLOW && row < (old_rows - 1) && old_lineinfo[row + 1].continuation)
-        width += old_cols;
-      else
-        width += line_popcount(old_buffer, row, old_rows, old_cols);
+    for(int seg = 0; seg < nseg; seg++) {
+      offsets[seg] = width;
+      width += line_popcount(old_buffer, old_row_start + seg,
+          old_rows, old_cols);
     }
+    offsets[nseg] = width;
 
     if(final_blank_row == (new_row + 1) && width == 0)
       final_blank_row = new_row;
 
-    int new_height = REFLOW
-      ? width ? (width + new_cols - 1) / new_cols : 1
-      : 1;
+    /* kiterm local patch: wide-aware segment breaks. */
+    int *starts = vterm_allocator_malloc(screen->vt,
+        sizeof(int) * (width + 2));
+    int new_height;
+    if(REFLOW) {
+      new_height = reflow_segments(old_buffer, old_cols, old_row_start,
+          offsets, nseg, width, new_cols, starts);
+    }
+    else {
+      starts[0] = 0;
+      starts[1] = width < new_cols ? width : new_cols;
+      new_height = 1;
+    }
+
+    /* kiterm local patch: cursor mapping preserves the cursor's
+     * segment offset within its logical line (and its column,
+     * clamped), not its logical cell position.  Readline redraws
+     * the prompt on SIGWINCH by clearing the previous layout --
+     * CR, erase, cursor-up (previous prompt lines - 1) -- from
+     * wherever the cursor is.  If reflow first moves the cursor
+     * to the prompt's new logical end, that clearing misses the
+     * first segment(s) and the prompt duplicates at every resize
+     * step, concatenating fragments.  Keeping the offset the
+     * program last saw makes its clearing land exactly on the
+     * old segments, which its rewrite then overwrites. */
+    int cursor_offset = -1;
+    if(old_cursor.row >= old_row_start && old_cursor.row <= old_row_end)
+      cursor_offset = old_cursor.row - old_row_start;
 
     int new_row_end = new_row;
     int new_row_start = new_row - new_height + 1;
-
-    old_row = old_row_start;
-    int old_col = 0;
 
     int spare_rows = new_rows - final_blank_row;
 
@@ -573,10 +744,6 @@ static void resize_buffer(VTermScreen *screen, int bufidx, int new_rows, int new
         downwards = spare_rows;
       int rowcount = new_rows - downwards;
 
-#ifdef DEBUG_REFLOW
-      fprintf(stderr, "  scroll %d rows +%d downwards\n", rowcount, downwards);
-#endif
-
       memmove(&new_buffer[downwards * new_cols], &new_buffer[0],   rowcount * new_cols * sizeof(ScreenCell));
       memmove(&new_lineinfo[downwards],          &new_lineinfo[0], rowcount            * sizeof(new_lineinfo[0]));
 
@@ -590,98 +757,175 @@ static void resize_buffer(VTermScreen *screen, int bufidx, int new_rows, int new
       final_blank_row += downwards;
     }
 
-#ifdef DEBUG_REFLOW
-    fprintf(stderr, "  rows [%d..%d] <- [%d..%d] width=%d\n",
-        new_row_start, new_row_end, old_row_start, old_row_end, width);
-#endif
+    int top_continuation = REFLOW && old_lineinfo &&
+      old_row_start == 0 && old_lineinfo[0].continuation;
 
     if(new_row_start < 0) {
-      if(old_row_start <= old_cursor.row && old_cursor.row < old_row_end) {
-        new_cursor.row = 0;
+      /* kiterm local patch: the boundary logical line does not
+       * fit whole.  Upstream pushed only the rows up to its first
+       * segment and dropped the rest of the line on the floor --
+       * every shrink past a wrapped line ate its tail.  Instead:
+       * keep the last segments that fit on screen (so a wrapped
+       * prompt in a tiny window stays visible), push the head
+       * segments, rewrapped, and every row above the line, each
+       * with its exact wraps flag. */
+      int available = new_row + 1;
+      if(available < 0)
+        available = 0;
+      int tail_segs = new_height < available ? new_height : available;
+      int head_segs = new_height - tail_segs;
+
+      if(bufidx == BUFIDX_PRIMARY && screen->callbacks &&
+         (screen->callbacks->sb_pushline2 ||
+          screen->callbacks->sb_pushline)) {
+        for(int row = 0; row < old_row_start; row++) {
+          int wraps = old_lineinfo && old_lineinfo[row + 1].continuation;
+          sb_push_buffer_row(screen, old_buffer, old_cols, row, wraps);
+        }
+        for(int seg = 0; seg < head_segs; seg++) {
+          for(int col = 0; col < new_cols; col++) {
+            int idx = starts[seg] + col;
+            VTermScreenCell *dst = &screen->sb_buffer[col];
+            if(idx < starts[seg + 1]) {
+              const ScreenCell *cell = stream_cell(old_buffer, old_cols,
+                  old_row_start, offsets, nseg, idx);
+              int next_cont = idx + 1 < width &&
+                stream_cell(old_buffer, old_cols, old_row_start,
+                    offsets, nseg, idx + 1)->chars[0] == (uint32_t)-1;
+              cell_to_external(screen, cell, next_cont, dst);
+              if(dst->chars[0] == (uint32_t)-1 && col == 0)
+                dst->chars[0] = 0; /* orphan continuation */
+            }
+            else {
+              memset(dst, 0, sizeof(*dst));
+              dst->width = 1;
+              dst->fg = screen->pen.fg;
+              dst->bg = screen->pen.bg;
+            }
+          }
+          /* Push at the segment's stream width, not the grid
+           * width: a short head segment (wide-char pad) padded to
+           * new_cols would invent blank cells in the middle of
+           * the logical line when the consumer rejoins it. */
+          sb_push_cells(screen, starts[seg + 1] - starts[seg],
+              screen->sb_buffer, seg + 1 < head_segs || tail_segs > 0);
+        }
+      }
+
+      for(int seg = head_segs; seg < new_height; seg++) {
+        int row = seg - head_segs;
+        int col = 0;
+        for(int idx = starts[seg]; idx < starts[seg + 1] && col < new_cols;
+            idx++, col++) {
+          ScreenCell *dst = &new_buffer[row * new_cols + col];
+          *dst = *stream_cell(old_buffer, old_cols, old_row_start,
+              offsets, nseg, idx);
+          if(dst->chars[0] == (uint32_t)-1 && col == 0)
+            dst->chars[0] = 0;
+        }
+        for(; col < new_cols; col++)
+          clearcell(screen, &new_buffer[row * new_cols + col]);
+        new_lineinfo[row] = old_lineinfo ? old_lineinfo[old_row_start]
+                                         : (VTermLineInfo){ 0 };
+        new_lineinfo[row].continuation =
+          seg > head_segs || head_segs > 0 || top_continuation;
+      }
+
+      if(cursor_offset >= 0) {
+        /* Virtual line start is -head_segs; clamp onto screen. */
+        new_cursor.row = cursor_offset - head_segs;
+        if(new_cursor.row < 0)
+          new_cursor.row = 0;
+        if(new_cursor.row >= new_rows)
+          new_cursor.row = new_rows - 1;
         new_cursor.col = old_cursor.col;
         if(new_cursor.col >= new_cols)
-          new_cursor.col = new_cols-1;
+          new_cursor.col = new_cols - 1;
+        if(new_cursor.col < 0)
+          new_cursor.col = 0;
       }
+
+      vterm_allocator_free(screen->vt, starts);
+      vterm_allocator_free(screen->vt, offsets);
+      old_row = -1;
+      new_row = -1;
       break;
     }
 
-    for(new_row = new_row_start, old_row = old_row_start; new_row <= new_row_end; new_row++) {
-      int count = width >= new_cols ? new_cols : width;
-      width -= count;
-
-      int new_col = 0;
-
-      while(count) {
-        /* TODO: This could surely be done a lot faster by memcpy()'ing the entire range */
-        new_buffer[new_row * new_cols + new_col] = old_buffer[old_row * old_cols + old_col];
-
-        if(old_cursor.row == old_row && old_cursor.col == old_col)
-          new_cursor.row = new_row, new_cursor.col = new_col;
-
-        old_col++;
-        if(old_col == old_cols) {
-          old_row++;
-
-          if(!REFLOW) {
-            new_col++;
-            break;
-          }
-          old_col = 0;
-        }
-
-        new_col++;
-        count--;
+    for(int seg = 0; seg < new_height; seg++) {
+      int row = new_row_start + seg;
+      int col = 0;
+      for(int idx = starts[seg]; idx < starts[seg + 1] && col < new_cols;
+          idx++, col++) {
+        ScreenCell *dst = &new_buffer[row * new_cols + col];
+        *dst = *stream_cell(old_buffer, old_cols, old_row_start,
+            offsets, nseg, idx);
+        if(dst->chars[0] == (uint32_t)-1 && col == 0)
+          dst->chars[0] = 0;
       }
-
-      if(old_cursor.row == old_row && old_cursor.col >= old_col) {
-        new_cursor.row = new_row, new_cursor.col = (old_cursor.col - old_col + new_col);
-        if(new_cursor.col >= new_cols)
-          new_cursor.col = new_cols-1;
-      }
-
-      while(new_col < new_cols) {
-        clearcell(screen, &new_buffer[new_row * new_cols + new_col]);
-        new_col++;
-      }
-
-      new_lineinfo[new_row].continuation = (new_row > new_row_start);
+      for(; col < new_cols; col++)
+        clearcell(screen, &new_buffer[row * new_cols + col]);
+      new_lineinfo[row] = old_lineinfo ? old_lineinfo[old_row_start]
+                                       : (VTermLineInfo){ 0 };
+      /* kiterm local patch: keep the continuation flag on the first
+       * visible segment of a line that started above the screen. */
+      new_lineinfo[row].continuation = seg > 0 || top_continuation;
+    }
+    if(cursor_offset >= 0) {
+      new_cursor.row = new_row_start + cursor_offset;
+      if(new_cursor.row >= new_rows)
+        new_cursor.row = new_rows - 1;
+      if(new_cursor.row < 0)
+        new_cursor.row = 0;
+      new_cursor.col = old_cursor.col;
+      if(new_cursor.col >= new_cols)
+        new_cursor.col = new_cols - 1;
+      if(new_cursor.col < 0)
+        new_cursor.col = 0;
     }
 
+    vterm_allocator_free(screen->vt, starts);
+    vterm_allocator_free(screen->vt, offsets);
     old_row = old_row_start - 1;
     new_row = new_row_start - 1;
   }
 
-  if(old_cursor.row <= old_row) {
-    /* cursor would have moved entirely off the top of the screen; lets just
-     * bring it within range */
-    new_cursor.row = 0, new_cursor.col = old_cursor.col;
-    if(new_cursor.col >= new_cols)
-      new_cursor.col = new_cols-1;
-  }
-
-  /* We really expect the cursor position to be set by now */
+  /* kiterm local patch: never abort on resize; clamp the cursor
+   * as a belt-and-braces fallback (see VENDORED.md). */
   if(active && (new_cursor.row == -1 || new_cursor.col == -1)) {
-    fprintf(stderr, "screen_resize failed to update cursor position\n");
-    abort();
+    new_cursor.row = 0;
+    new_cursor.col = old_cursor.col;
+    if(new_cursor.col >= new_cols)
+      new_cursor.col = new_cols - 1;
+    if(new_cursor.col < 0)
+      new_cursor.col = 0;
   }
 
-  if(old_row >= 0 && bufidx == BUFIDX_PRIMARY) {
-    /* Push spare lines to scrollback buffer */
-    if(screen->callbacks && screen->callbacks->sb_pushline)
-      for(int row = 0; row <= old_row; row++)
-        sb_pushline_from_row(screen, row);
-    if(active)
-      statefields->pos.row -= (old_row + 1);
-  }
   if(new_row >= 0 && bufidx == BUFIDX_PRIMARY &&
-      screen->callbacks && screen->callbacks->sb_popline) {
-    /* Try to backfill rows by popping scrollback buffer */
+      screen->callbacks &&
+      (screen->callbacks->sb_popline2 || screen->callbacks->sb_popline)) {
+    /* Try to backfill rows by popping scrollback buffer.
+     * kiterm local patch: with sb_popline2 the consumer returns a
+     * segment already rewrapped to new_cols plus its continuation
+     * flag; upstream popped old-width segments and copied
+     * min(old, new) columns, truncating text whenever the window
+     * had narrowed since the line was pushed, and left the
+     * continuation flag zeroed. */
     while(new_row >= 0) {
-      if(!(screen->callbacks->sb_popline(old_cols, screen->sb_buffer, screen->cbdata)))
+      int continuation = 0;
+      int popped;
+      if(screen->callbacks->sb_popline2)
+        popped = screen->callbacks->sb_popline2(new_cols,
+            screen->sb_buffer, &continuation, screen->cbdata);
+      else
+        popped = screen->callbacks->sb_popline(old_cols,
+            screen->sb_buffer, screen->cbdata);
+      if(!popped)
         break;
 
+      int src_cols = screen->callbacks->sb_popline2 ? new_cols : old_cols;
       VTermPos pos = { .row = new_row };
-      for(pos.col = 0; pos.col < old_cols && pos.col < new_cols; pos.col += screen->sb_buffer[pos.col].width) {
+      for(pos.col = 0; pos.col < src_cols && pos.col < new_cols; ) {
         VTermScreenCell *src = &screen->sb_buffer[pos.col];
         ScreenCell *dst = &new_buffer[pos.row * new_cols + pos.col];
 
@@ -690,6 +934,8 @@ static void resize_buffer(VTermScreen *screen, int bufidx, int new_rows, int new
           if(!src->chars[i])
             break;
         }
+        if(dst->chars[0] == (uint32_t)-1 && pos.col == 0)
+          dst->chars[0] = 0;
 
         dst->pen.bold      = src->attrs.bold;
         dst->pen.underline = src->attrs.underline;
@@ -707,9 +953,13 @@ static void resize_buffer(VTermScreen *screen, int bufidx, int new_rows, int new
 
         if(src->width == 2 && pos.col < (new_cols-1))
           (dst + 1)->chars[0] = (uint32_t) -1;
+
+        pos.col += src->width > 0 ? src->width : 1;
       }
       for( ; pos.col < new_cols; pos.col++)
         clearcell(screen, &new_buffer[pos.row * new_cols + pos.col]);
+      new_lineinfo[new_row] = (VTermLineInfo){ 0 };
+      new_lineinfo[new_row].continuation = continuation;
       new_row--;
 
       if(active)
@@ -737,8 +987,19 @@ static void resize_buffer(VTermScreen *screen, int bufidx, int new_rows, int new
   vterm_allocator_free(screen->vt, old_lineinfo);
   statefields->lineinfos[bufidx] = new_lineinfo;
 
-  if(active)
+  if(active) {
+    /* kiterm local patch: the moverows shift above can push a
+     * clamped-to-top cursor negative; keep pos inside the grid. */
+    if(new_cursor.row < 0)
+      new_cursor.row = 0;
+    if(new_cursor.row >= new_rows)
+      new_cursor.row = new_rows - 1;
+    if(new_cursor.col < 0)
+      new_cursor.col = 0;
+    if(new_cursor.col >= new_cols)
+      new_cursor.col = new_cols - 1;
     statefields->pos = new_cursor;
+  }
 
   return;
 }

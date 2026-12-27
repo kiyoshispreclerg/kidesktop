@@ -69,6 +69,11 @@ struct VTermState
   VTermPos pos;
 
   int at_phantom; /* True if we're on the "81st" phantom column to defer a wraparound */
+  /* kiterm local patch: CR arrived while at_phantom; an immediate
+   * LF is the readline CRLF after a prompt that exactly fills the
+   * width, and the next row is a continuation of the same logical
+   * line, not a new line. */
+  int phantom_newline;
 
   int scrollregion_top;
   int scrollregion_bottom; /* -1 means unbounded */
