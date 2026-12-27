@@ -7,7 +7,7 @@
 #include "kt_term.h"
 #include "kt_config.h"
 
-#define KITERM_VERSION "0.2.0"
+#define KITERM_VERSION "0.2.1"
 
 typedef struct KtWindow {
     GtkWidget *win;

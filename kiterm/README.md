@@ -1,7 +1,9 @@
 # kiterm
 
-Tabbed terminal emulator for KiDesktop: GTK2 + VTE 0.28 (`libvte-dev`, the
-GTK2 series -- present on Ubuntu 22.04/24.04, Debian 12/13 and Devuan 5/6).
+Tabbed terminal emulator for KiDesktop: GTK2 with its own terminal widget
+over a vendored libvterm 0.3.3 (`kiterm/libvterm/`, MIT, with documented
+local patches) -- no terminal library dependency. Sixel graphics, text
+reflow on resize, OSC 8 hyperlinks and OSC 52 clipboard included.
 
 - Tabs (double-click renames, right-click menu, middle-click closes, drag to reorder, tab bar position configurable)
 - Find bar with case/regex options (`Ctrl+Shift+F`, Enter / Shift+Enter)
@@ -26,4 +28,4 @@ Settings are in `~/.config/kiterm.conf` (flat `key=value`, written by the
 preferences dialog). Command line: `kiterm [--working-directory=DIR]
 [--title=T] [--geometry=COLSxROWS] [-e COMMAND ARGS...]`.
 
-Not in 0.1.x: split panes, profiles, X-DENSITY scaling, kiconf tab.
+Not yet: split panes, profiles, X-DENSITY scaling, kiconf tab.

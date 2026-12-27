@@ -14,10 +14,9 @@ WITH_BASE ?= 1
 -include config.mk
 
 # Planned base applications have no Makefile yet; they are skipped until
-# they do. kiterm also needs VTE; without it the suite builds without it.
-HAVE_VTE := $(shell pkg-config --exists vte 2>/dev/null && echo y)
+# they do.
 base_ready = $(foreach c,$(BASE_COMPONENTS),$(if $(wildcard $(c)/Makefile),$(c)))
-BASE_BUILD = $(if $(HAVE_VTE),$(base_ready),$(filter-out kiterm,$(base_ready)))
+BASE_BUILD = $(base_ready)
 
 COMPONENTS = $(CORE_COMPONENTS) $(BASE_COMPONENTS) extras
 BUILD_COMPONENTS = $(CORE_COMPONENTS) $(if $(filter 1,$(WITH_BASE)),$(BASE_BUILD) extras)

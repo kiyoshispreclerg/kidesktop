@@ -31,17 +31,6 @@ kidesktop (${version}) unstable; urgency=medium
  -- Kiyoshi Spreclerg <kiyoshi_pip@protonmail.com>  $(date -R)
 CHANGELOG
 
-# libvte-dev (GTK2 VTE, kiterm only) does not exist on newer releases such as
-# Ubuntu 26.04: drop it from Build-Depends for this build, the suite then
-# builds without kiterm (see Makefile).
-if ! pkg-config --exists vte 2>/dev/null; then
-	# Outside debian/: dpkg-source --after-build deletes *.orig there.
-	control_bak=$(mktemp)
-	cp debian/control "$control_bak"
-	trap 'cp "$control_bak" debian/control; rm -f "$control_bak"' EXIT
-	sed -i '/^[[:space:]]*libvte-dev,\?[[:space:]]*$/d' debian/control
-fi
-
 dpkg-buildpackage -b -us -uc
 
 mkdir -p dist
