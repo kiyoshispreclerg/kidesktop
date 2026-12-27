@@ -80,7 +80,7 @@
 #include <unistd.h>
 #include "../shared/xis_safefile.h"
 
-#define KISESSION_VERSION "0.1.26"
+#define KISESSION_VERSION "0.1.27"
 
 #define MAX_ARGS 16
 #define MAX_PIDS_PER_SVC 4
@@ -247,6 +247,7 @@ typedef struct {
 
 static SvcState g_state[N_SERVICES];
 static char g_configpath[PATH_MAX];
+static time_t g_config_mtime = 0; /* last kisession.conf mtime applied */
 static char g_wm_cmd[PATH_MAX];
 
 static Display *g_dpy;
@@ -1876,8 +1877,15 @@ static void check_adopted_xisdesk(void)
  * services start, newly disabled ones stop, and the WM restarts only when
  * its command actually changed. kiconf's "Aplicar" is a config write plus
  * a SIGHUP, exactly like kiconfd and xiskeys. */
+static time_t config_mtime(void)
+{
+    struct stat sb;
+    return stat(g_configpath, &sb) == 0 ? sb.st_mtime : 0;
+}
+
 static void reload_config(void)
 {
+    g_config_mtime = config_mtime();
     int enabled[N_SERVICES];
     char wm[PATH_MAX];
     read_config(enabled, wm, sizeof(wm));
@@ -2365,6 +2373,9 @@ static int loop_timeout_ms(void)
     if (!g_autostart_done && svc_enabled("autostart") && (timeout < 0 || timeout > 500)) {
         timeout = 500; /* still waiting on base readiness */
     }
+    if (timeout < 0 || timeout > 1000) {
+        timeout = 1000; /* kisession.conf mtime check in the main loop */
+    }
     return timeout;
 }
 
@@ -2407,6 +2418,7 @@ int main(int argc, char **argv)
 
     int enabled[N_SERVICES];
     read_config(enabled, g_wm_cmd, sizeof(g_wm_cmd));
+    g_config_mtime = config_mtime();
     memset(g_state, 0, sizeof(g_state));
     for (int i = 0; i < N_SERVICES; i++) {
         g_state[i].enabled = enabled[i];
@@ -2468,6 +2480,11 @@ int main(int argc, char **argv)
         }
         if (g_reload) {
             g_reload = 0;
+            reload_config();
+        } else if (config_mtime() != g_config_mtime) {
+            /* The SIGHUP is the fast path; this catches a config edit
+             * whose signal never arrived (kiconf in another namespace,
+             * a hand edit), within the loop's 1s poll cap. */
             reload_config();
         }
         check_adopted_wm();

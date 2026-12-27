@@ -861,11 +861,19 @@ static void signal_kisession(void)
                 fclose(f);
             }
             comm[strcspn(comm, "\n")] = '\0';
-            if (strcmp(comm, "kisession") == 0 && kill(pid, SIGHUP) == 0) {
-                return;
+            if (strcmp(comm, "kisession") == 0) {
+                if (kill(pid, SIGHUP) == 0) {
+                    return;
+                }
+                g_warning("kiconf: kill(%d, SIGHUP) failed: %s", pid, strerror(errno));
+            } else {
+                g_warning("kiconf: kisession.pid says %d but /proc/%d/comm is '%s'",
+                          pid, pid, comm);
             }
         }
     }
+    g_warning("kiconf: no usable kisession pidfile (XDG_RUNTIME_DIR=%s), "
+              "falling back to pkill", runtime ? runtime : "(unset)");
     signal_daemon("kisession");
 }
 
