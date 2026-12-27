@@ -49,12 +49,14 @@ if have cppcheck; then
 	# get a shallower analysis; it is informational and counts as an error.
 	# unknownMacro in a11y.c: GObject type-definition macros; the Qt
 	# macros are defined away for kitheme/qt.
+	# kiterm/libvterm is vendored upstream code, built with -w (see
+	# kiterm/Makefile and libvterm/VENDORED.md); not ours to lint.
 	if ! cppcheck -q -j"$(nproc 2>/dev/null || echo 2)" --enable=warning,portability --inline-suppr \
 		--suppress=arrayIndexOutOfBoundsCond --suppress=normalCheckLevelMaxBranches \
 		--suppress='unknownMacro:*/a11y.c' \
 		-DQ_SLOTS= -DQ_SIGNALS=public -DQ_OBJECT= \
 		'-DQT_VERSION_CHECK(a,b,c)=(((a)<<16)|((b)<<8)|(c))' '-DAV_VERSION_INT(a,b,c)=(((a)<<16)|((b)<<8)|(c))' \
-		--error-exitcode=1 -D__linux__ -I shared \
+		--error-exitcode=1 -D__linux__ -I shared -i kiterm/libvterm \
 		$(echo "$BUILT" | sed 's|\bkicomp\b|kicomp/src|') shared; then
 		fail cppcheck
 	fi
