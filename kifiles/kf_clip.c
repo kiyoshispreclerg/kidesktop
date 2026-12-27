@@ -211,6 +211,20 @@ static void on_text(GtkClipboard *cb, const gchar *text, gpointer data)
     paste_run(c, NULL, FALSE);
 }
 
+/* No files either: an image becomes a PNG file (asking its name
+ * first, like pasted text); only then plain text. Image before text
+ * because a copied image often also offers a text/HTML flavor. */
+static void on_image(GtkClipboard *cb, GdkPixbuf *pb, gpointer data)
+{
+    PasteCtx *c = data;
+    if (pb) {
+        kf_ops_paste_image(c->app, c->dest, pb);
+        paste_run(c, NULL, FALSE);
+    } else {
+        gtk_clipboard_request_text(cb, on_text, c);
+    }
+}
+
 static void on_uris(GtkClipboard *cb, GtkSelectionData *sel, gpointer data)
 {
     PasteCtx *c = data;
@@ -223,7 +237,7 @@ static void on_uris(GtkClipboard *cb, GtkSelectionData *sel, gpointer data)
     if (files)
         paste_run(c, files, FALSE);
     else
-        gtk_clipboard_request_text(cb, on_text, c);
+        gtk_clipboard_request_image(cb, on_image, c);
 }
 
 static void on_gnome(GtkClipboard *cb, GtkSelectionData *sel, gpointer data)

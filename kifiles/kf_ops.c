@@ -1268,6 +1268,72 @@ void kf_ops_paste_text(KfApp *app, GFile *dir, const char *text)
     g_free(name);
 }
 
+/* Same as kf_ops_paste_text(), for an image on the clipboard: asks a
+ * name, writes PNG. */
+void kf_ops_paste_image(KfApp *app, GFile *dir, GdkPixbuf *pb)
+{
+    char *initial = g_strdup(_("Pasted Image.png"));
+    GFile *probe = g_file_get_child(dir, initial);
+    if (g_file_query_exists(probe, NULL)) {
+        g_object_unref(probe);
+        probe = unique_child(dir, initial);
+        if (probe) {
+            g_free(initial);
+            initial = g_file_get_basename(probe);
+        }
+    }
+    if (probe)
+        g_object_unref(probe);
+    GtkWidget *d = name_dialog(app, _("Paste Image"), _("File name:"), initial, TRUE);
+    g_free(initial);
+    char *name = run_name_dialog(d);
+    if (!name)
+        return;
+    GError *err = NULL;
+    gchar *png = NULL;
+    gsize png_len = 0;
+    if (!gdk_pixbuf_save_to_buffer(pb, &png, &png_len, "png", &err, NULL)) {
+        kf_app_message(app, GTK_MESSAGE_ERROR, _("Could not create the file"), err->message);
+        g_clear_error(&err);
+        g_free(name);
+        return;
+    }
+    GFile *nf = g_file_get_child(dir, name);
+    GFileOutputStream *os = g_file_create(nf, G_FILE_CREATE_NONE, NULL, &err);
+    gboolean ok = os != NULL;
+    if (os) {
+        ok = g_output_stream_write_all(G_OUTPUT_STREAM(os), png, png_len, NULL, NULL, &err);
+        if (!g_output_stream_close(G_OUTPUT_STREAM(os), NULL, ok ? &err : NULL))
+            ok = FALSE;
+        g_object_unref(os);
+    }
+    if (!ok && g_error_matches(err, G_IO_ERROR, G_IO_ERROR_PERMISSION_DENIED) && g_file_is_native(nf)) {
+        g_clear_error(&err);
+        char *path = g_file_get_path(nf);
+        char *const argv[] = { "tee", "--", path, NULL };
+        int rc = xis_rootexec(argv, png, png_len);
+        g_free(path);
+        if (rc != 0) {
+            root_failed(app, rc, _("Could not create the file"));
+            g_object_unref(nf);
+            g_free(png);
+            g_free(name);
+            return;
+        }
+        ok = TRUE;
+    }
+    if (!ok) {
+        kf_app_message(app, GTK_MESSAGE_ERROR, _("Could not create the file"), err->message);
+        g_clear_error(&err);
+    } else {
+        undo_push(app, U_NEW, g_list_append(NULL, pair_new(nf, NULL)));
+        kf_pane_select_when_added(app->active, name);
+    }
+    g_object_unref(nf);
+    g_free(png);
+    g_free(name);
+}
+
 /* ---- trash: restore and undo -------------------------------------------- */
 
 /* The trash:/// entry whose original path is `orig`; the most recently
