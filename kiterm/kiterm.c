@@ -473,7 +473,14 @@ int main(int argc, char **argv)
     gtk_window_set_icon_name(GTK_WINDOW(w->win), "utilities-terminal");
     gtk_window_set_role(GTK_WINDOW(w->win), "kiterm");
     gtk_widget_set_name(w->win, "kiterm");
-    if (w->cfg.opacity < 1.0) {
+    /* ARGB whenever a compositor is running, even at opacity 1.0:
+     * the colormap can only be chosen before the window is shown,
+     * and taking it unconditionally is what lets the opacity
+     * preference apply live instead of in the next window.  At
+     * opacity 1.0 everything still paints fully opaque.  Without a
+     * compositor the window stays plain and opacity degrades to
+     * opaque (kt_term.c bg_alpha). */
+    {
         GdkScreen *scr = gtk_widget_get_screen(w->win);
         GdkColormap *rgba = gdk_screen_get_rgba_colormap(scr);
         if (rgba && gdk_screen_is_composited(scr)) {

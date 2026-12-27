@@ -9,8 +9,14 @@
  * its way to the PTY (see on_vterm_output).
  *
  * Grown from the 2026-12-26 spike that proved the approach; what is
- * still missing (selection, search, match, IME, opacity) is listed
- * in kt_term.h. */
+ * still missing (selection, search, match, IME) is listed in
+ * kt_term.h.
+ *
+ * Opacity (the old vte_terminal_set_opacity semantics): the alpha
+ * applies to the default background only.  Text, cells with an
+ * explicit background, reversed cells and the cursor stay opaque,
+ * and sixel images keep their own alpha.  Without an ARGB visual
+ * (no compositor) the background is painted opaque, as before. */
 #define _GNU_SOURCE
 #include "kt_term.h"
 #include <gdk/gdkkeysyms.h>
@@ -32,6 +38,10 @@
 
 typedef struct {
     int cols;
+    int reverse_video;  /* DEC ?5 state when the line was pushed:
+                         * libvterm folds it into attrs.reverse, so
+                         * view_cell() re-folds against the current
+                         * state before drawing */
     VTermScreenCell *cells;
 } SbLine;
 
@@ -61,7 +71,7 @@ struct _KtTerm {
     /* settings from kt_tab_apply_config */
     GdkColor fg, bg, cursor_color;
     GdkColor palette[16];
-    guint16 opacity;            /* stored; rendering is a later stage */
+    guint16 opacity;            /* default-background alpha, 0..65535 */
     int cursor_shape_cfg;       /* KT_CURSOR_SHAPE_* */
     gboolean cursor_blink_cfg;
     int scrollback_max;
@@ -146,6 +156,45 @@ static void queue_cursor(KtTerm *t)
     VTermPos pos;
     vterm_state_get_cursorpos(t->state, &pos);
     queue_cell(t, pos.row, pos.col);
+}
+
+/* Alpha for the default background.  Only an ARGB visual (depth 32,
+ * chosen by kiterm.c when a compositor is running) can carry it;
+ * on a plain visual painting with alpha < 1 would blend against
+ * whatever pixels were there before, so degrade to opaque. */
+static double bg_alpha(KtTerm *t)
+{
+    GdkWindow *win = gtk_widget_get_window(GTK_WIDGET(t));
+    if (!win || gdk_drawable_get_depth(win) != 32)
+        return 1.0;
+    return t->opacity / 65535.0;
+}
+
+/* The window background the X server paints into newly exposed
+ * areas before our expose handler runs: the default background at
+ * the configured alpha, so a resize does not flash opaque (or
+ * undefined) pixels.  A 1x1 pixmap tiles. */
+static void update_backing(KtTerm *t)
+{
+    GdkWindow *win = gtk_widget_get_window(GTK_WIDGET(t));
+    if (!win)
+        return;
+    const GdkColor *bg = t->reverse_video ? &t->fg : &t->bg;
+    GdkPixmap *pm = gdk_pixmap_new(win, 1, 1, gdk_drawable_get_depth(win));
+    cairo_t *cr = gdk_cairo_create(pm);
+    cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
+    cairo_set_source_rgba(cr, bg->red / 65535.0, bg->green / 65535.0,
+                          bg->blue / 65535.0, bg_alpha(t));
+    cairo_paint(cr);
+    cairo_destroy(cr);
+    gdk_window_set_back_pixmap(win, pm, FALSE);
+    g_object_unref(pm);
+}
+
+static void on_realize(GtkWidget *widget, gpointer user)
+{
+    (void)widget;
+    update_backing(user);
 }
 
 static gboolean on_blink(gpointer user);
@@ -252,6 +301,7 @@ static int cb_sb_pushline(int cols, const VTermScreenCell *cells, void *user)
         }
         SbLine *line = &t->sb[t->sb_count++];
         line->cols = cols;
+        line->reverse_video = t->reverse_video;
         line->cells = g_memdup2(cells, (size_t)cols * sizeof(VTermScreenCell));
     }
     /* Keep the view stable while reading back, unless the setting
@@ -366,6 +416,7 @@ static int cb_settermprop(VTermProp prop, VTermValue *val, void *user)
         break;
     case VTERM_PROP_REVERSE:
         t->reverse_video = val->boolean;
+        update_backing(t);
         gtk_widget_queue_draw(GTK_WIDGET(t));
         break;
     case VTERM_PROP_TITLE:
@@ -655,10 +706,22 @@ static void on_child_watch(GPid pid, gint status, gpointer user)
 /* ---------- rendering ---------- */
 
 static void cell_colors(KtTerm *t, const VTermScreenCell *cell,
-                        double fg[3], double bg[3])
+                        double fg[3], double bg[3], int *bg_is_default)
 {
+    /* libvterm folds DEC reverse video (?5) into attrs.reverse
+     * already (screen.c get_cell), so attrs.reverse alone decides
+     * the fg/bg swap -- XORing reverse_video again here cancelled
+     * ?5 out entirely.  The shown background is the screen's
+     * default background (the one opacity applies to) when the
+     * cell's own pen did not ask for reverse (attrs.reverse ==
+     * reverse_video) and the colour that lands in the background
+     * is the default one -- under ?5 that is the default fg. */
+    *bg_is_default = cell->attrs.reverse == t->reverse_video &&
+                     (t->reverse_video
+                          ? VTERM_COLOR_IS_DEFAULT_FG(&cell->fg)
+                          : VTERM_COLOR_IS_DEFAULT_BG(&cell->bg));
     VTermColor f = cell->fg, b = cell->bg;
-    int rev = cell->attrs.reverse ^ t->reverse_video;
+    int rev = cell->attrs.reverse;
     if (rev) {
         VTermColor tmp = f;
         f = b;
@@ -687,7 +750,10 @@ static const VTermScreenCell *view_cell(KtTerm *t, int vrow, int col,
         SbLine *line = &t->sb[idx];
         if (col >= line->cols)
             return NULL;
-        return &line->cells[col];
+        *scratch = line->cells[col];
+        scratch->attrs.reverse ^=
+            line->reverse_video ^ t->reverse_video;
+        return scratch;
     }
     int row = (int)(abs_line - screen_top);
     if (row >= t->rows)
@@ -748,13 +814,20 @@ static void draw_row(KtTerm *t, cairo_t *cr, int vrow)
         }
 
         double fg[3], bg[3];
-        cell_colors(t, &style, fg, bg);
+        int bg_is_default;
+        cell_colors(t, &style, fg, bg, &bg_is_default);
         int x = col * t->cell_w;
         int y = vrow * t->cell_h;
         int w = run_cols * t->cell_w;
-        cairo_set_source_rgb(cr, bg[0], bg[1], bg[2]);
-        cairo_rectangle(cr, x, y, w, t->cell_h);
-        cairo_fill(cr);
+        /* Default-background runs are already painted, at the
+         * configured alpha, by on_expose's base fill; painting them
+         * again would stack alpha.  Explicit backgrounds (and
+         * reversed cells) are opaque, as with VTE. */
+        if (!bg_is_default) {
+            cairo_set_source_rgb(cr, bg[0], bg[1], bg[2]);
+            cairo_rectangle(cr, x, y, w, t->cell_h);
+            cairo_fill(cr);
+        }
 
         if (text->len > 0) {
             PangoLayout *layout = pango_cairo_create_layout(cr);
@@ -854,11 +927,15 @@ static gboolean on_expose(GtkWidget *widget, GdkEventExpose *ev, gpointer user)
     cairo_rectangle(cr, ev->area.x, ev->area.y, ev->area.width,
                     ev->area.height);
     cairo_clip(cr);
-    /* default background (the configured one; opacity is a later stage) */
+    /* Default background at the configured alpha.  SOURCE, not
+     * OVER: the clip must end up with exactly this alpha, whatever
+     * was painted there before (the double buffer, the theme). */
     const GdkColor *bg = t->reverse_video ? &t->fg : &t->bg;
-    cairo_set_source_rgb(cr, bg->red / 65535.0, bg->green / 65535.0,
-                         bg->blue / 65535.0);
+    cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
+    cairo_set_source_rgba(cr, bg->red / 65535.0, bg->green / 65535.0,
+                          bg->blue / 65535.0, bg_alpha(t));
     cairo_paint(cr);
+    cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
 
     int row0 = ev->area.y / t->cell_h;
     int row1 = (ev->area.y + ev->area.height + t->cell_h - 1) / t->cell_h;
@@ -1215,6 +1292,7 @@ void kt_term_set_colors(KtTerm *t, const GdkColor *fg, const GdkColor *bg,
         VTermColor col = gdk_to_vterm(&palette[i]);
         vterm_state_set_palette_color(t->state, i, &col);
     }
+    update_backing(t);
     gtk_widget_queue_draw(GTK_WIDGET(t));
 }
 
@@ -1227,7 +1305,9 @@ void kt_term_set_color_cursor(KtTerm *t, const GdkColor *cursor)
 
 void kt_term_set_opacity(KtTerm *t, guint16 opacity)
 {
-    t->opacity = opacity; /* rendering it is a later stage */
+    t->opacity = opacity;
+    update_backing(t);
+    gtk_widget_queue_draw(GTK_WIDGET(t)); /* live, like font/colors */
 }
 
 void kt_term_set_scrollback_lines(KtTerm *t, int lines)
@@ -1584,6 +1664,10 @@ static void kt_term_init(KtTerm *t)
                      G_CALLBACK(on_adjustment_changed), t);
 
     gtk_widget_set_can_focus(GTK_WIDGET(t), TRUE);
+    /* We paint every pixel of the expose ourselves, alpha included;
+     * GTK must not fill the window with the opaque theme background
+     * first (update_backing sets the X background instead). */
+    gtk_widget_set_app_paintable(GTK_WIDGET(t), TRUE);
     gtk_widget_add_events(GTK_WIDGET(t),
                           GDK_KEY_PRESS_MASK | GDK_BUTTON_PRESS_MASK |
                           GDK_BUTTON_RELEASE_MASK | GDK_POINTER_MOTION_MASK |
@@ -1647,6 +1731,7 @@ static void kt_term_init(KtTerm *t)
     t->cursor_shape_prop = -1;
     t->cursor_blink_prop = -1;
 
+    g_signal_connect(t, "realize", G_CALLBACK(on_realize), t);
     g_signal_connect(t, "expose-event", G_CALLBACK(on_expose), t);
     g_signal_connect(t, "key-press-event", G_CALLBACK(on_key_press), t);
     g_signal_connect(t, "button-press-event", G_CALLBACK(on_button), t);

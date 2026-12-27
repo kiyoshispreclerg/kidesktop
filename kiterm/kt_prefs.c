@@ -1,7 +1,8 @@
 /* kt_prefs.c - preferences dialog. Every change applies to the open tabs
  * right away and is written to kiterm.conf, so there is no OK/Apply step
- * (same behavior as kiconf). Opacity needs the window to have an RGBA
- * colormap, which can only be chosen before it is shown. */
+ * (same behavior as kiconf). Opacity included: kiterm.c takes an RGBA
+ * colormap whenever a compositor is running, so the slider is live;
+ * without one it degrades to opaque and the note under it says so. */
 #include "kiterm.h"
 #include "../shared/xis_i18n.h"
 #include <string.h>
@@ -53,8 +54,8 @@ static void on_opacity(GtkRange *r, gpointer d)
     w->cfg.opacity = gtk_range_get_value(r) / 100.0;
     changed(w);
     GtkWidget *note = g_object_get_data(G_OBJECT(r), "kt-note");
-    if (note && w->cfg.opacity < 1.0 && !w->argb)
-        gtk_widget_show(note);
+    if (note)
+        gtk_widget_set_visible(note, w->cfg.opacity < 1.0 && !w->argb);
 }
 
 static void on_spin_scroll(GtkSpinButton *s, gpointer d)
@@ -231,7 +232,7 @@ static GtkWidget *page_colors(KtWindow *w)
     GtkWidget *op = gtk_hscale_new_with_range(10, 100, 1);
     gtk_scale_set_value_pos(GTK_SCALE(op), GTK_POS_RIGHT);
     gtk_range_set_value(GTK_RANGE(op), w->cfg.opacity * 100.0);
-    GtkWidget *note = gtk_label_new(_("Transparency starts working in new windows."));
+    GtkWidget *note = gtk_label_new(_("Transparency needs a compositor."));
     gtk_widget_set_no_show_all(note, TRUE);
     g_object_set_data(G_OBJECT(op), "kt-note", note);
     g_signal_connect(op, "value-changed", G_CALLBACK(on_opacity), w);

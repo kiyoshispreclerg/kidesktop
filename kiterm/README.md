@@ -6,7 +6,7 @@ GTK2 series -- present on Ubuntu 22.04/24.04, Debian 12/13 and Devuan 5/6).
 - Tabs (double-click renames, right-click menu, middle-click closes, drag to reorder, tab bar position configurable)
 - Find bar with case/regex options (`Ctrl+Shift+F`, Enter / Shift+Enter)
 - Colors: presets or per-color, 16-color palette, cursor shape/blink
-- Transparency (`opacity=`; needs a compositor, set before the window opens)
+- Transparency (`opacity=`; needs a compositor, applies live from Preferences)
 - Sounds through the KiDesktop sound theme (`shared/xis_sound.h`): the bell
   plays the `bell` event, and a program that finishes in another tab or an
   unfocused window plays `complete`, marks the tab with a dot and flags the

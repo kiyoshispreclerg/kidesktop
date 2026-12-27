@@ -5,7 +5,7 @@
  * Signals: "title-changed", "child-exited", "beep" (no arguments).
  *
  * Not yet (later stages): text selection/copy, search, URL match,
- * IME, opacity.  The corresponding entry points below are honest
+ * IME.  The corresponding entry points below are honest
  * stubs so the UI around them keeps working: copy does nothing,
  * there is never a selection, search finds nothing, match finds
  * nothing.  Paste is real. */
@@ -43,7 +43,11 @@ void kt_term_set_font(KtTerm *t, const PangoFontDescription *fd);
 void kt_term_set_colors(KtTerm *t, const GdkColor *fg, const GdkColor *bg,
                         const GdkColor *palette, int palette_size);
 void kt_term_set_color_cursor(KtTerm *t, const GdkColor *cursor);
-/* Stored only for now; the ARGB/opacity rendering is a later stage. */
+/* Default-background alpha, 0 (transparent) .. 65535 (opaque), the
+ * old vte_terminal_set_opacity meaning: text, explicit cell
+ * backgrounds, reversed cells and the cursor stay opaque.  Only
+ * visible on an ARGB visual (compositor running); otherwise the
+ * background is painted opaque.  Applies immediately. */
 void kt_term_set_opacity(KtTerm *t, guint16 opacity);
 void kt_term_set_scrollback_lines(KtTerm *t, int lines);
 void kt_term_set_cursor_shape(KtTerm *t, int shape);
