@@ -11,7 +11,7 @@
  * its way to the PTY (see on_vterm_output).
  *
  * Grown from the 2026-12-26 spike that proved the approach; what is
- * still missing (search, match) is listed in kt_term.h.  Input
+ * still missing (URL match) is listed in kt_term.h.  Input
  * goes through a GtkIMMulticontext per terminal, so dead keys,
  * compose and real IMs (ibus/fcitx) work like they did in VTE,
  * with the preedit string drawn underlined at the cursor.
@@ -170,9 +170,15 @@ struct _KtTerm {
     int preedit_cursor;         /* byte offset into preedit */
     gboolean im_committed;      /* set by on_im_commit, per key */
 
-    /* stubs' remembered state (search/match stages) */
+    /* search: current match in absolute line coordinates, kept
+     * across pattern changes so incremental typing stays near the
+     * match it already found instead of jumping to the oldest */
     GRegex *search_regex;
     gboolean search_wrap;
+    gboolean search_valid;
+    gboolean search_pattern_changed;
+    SelPos search_start, search_end;
+    /* match stage stub's remembered state */
     GRegex *match_regex;
 };
 
@@ -908,6 +914,8 @@ static void sb_rewrap_all(KtTerm *t)
         t->scroll_off = t->sb_count;
     if (t->sel_active && t->sel_start.line < t->sb_total)
         clear_selection(t);
+    if (t->search_valid && t->search_start.line < t->sb_total)
+        t->search_valid = FALSE;
     drop_images_above(t, t->sb_total - t->sb_count);
     sync_adjustment(t);
     gtk_widget_queue_draw(GTK_WIDGET(t));
@@ -943,6 +951,7 @@ static void clear_scrollback(KtTerm *t)
     t->sb_head = 0;
     t->scroll_off = 0;
     vterm_screen_sb_head_dropped(t->screen);
+    t->search_valid = FALSE;
     clear_selection(t);
     /* Images anchored in the scrollback go with it; ones still on
      * the screen (anchor at or below the screen top) stay. */
@@ -1007,6 +1016,7 @@ static int cb_settermprop(VTermProp prop, VTermValue *val, void *user)
         break;
     case VTERM_PROP_ALTSCREEN:
         t->altscreen = val->boolean;
+        t->search_valid = FALSE;
         clear_selection(t); /* abs lines mean the other screen now */
         /* Leaving the alternate screen (nano, vi, ...) must not land
          * in the blink-off phase with the cursor apparently gone. */
@@ -1744,9 +1754,17 @@ static void clear_selection(KtTerm *t)
  * scrolled entirely out of the scrollback. */
 static void sel_clamp_after_evict(KtTerm *t)
 {
+    long top = sel_abs_top(t);
+    if (t->search_valid) {
+        if (t->search_end.line < top)
+            t->search_valid = FALSE;
+        else if (t->search_start.line < top) {
+            t->search_start.line = top;
+            t->search_start.col = 0;
+        }
+    }
     if (!t->sel_active)
         return;
-    long top = sel_abs_top(t);
     if (t->sel_end.line < top) {
         clear_selection(t);
         return;
@@ -2748,18 +2766,435 @@ gboolean kt_term_spawn(KtTerm *t, const char *cwd, char **argv,
     return TRUE;
 }
 
-/* ---------- stubs for the later stages ----------
- * Search and URL match land in the next stage.  These keep the
- * surrounding UI working without pretending: search and match
- * find nothing.  The patterns are remembered so kt_search.c's
- * state logic (pattern set -> step, not apply again) behaves as
- * before. */
+/* ---------- search ----------
+ * Find in scrollback + screen, like the old VTE search: scan
+ * logical lines (wrapped segments joined, no spurious newline),
+ * scroll the match into view and select it.  The bar in
+ * kt_search.c drives this: pattern/case/regex options arrive as a
+ * ready GRegex, typing re-applies the pattern and finds again, so
+ * the current match is kept as an anchor across pattern changes
+ * and incremental search stays near it instead of jumping to the
+ * oldest match in the scrollback on every keystroke.
+ *
+ * Scanning builds one logical line's UTF-8 text plus a byte ->
+ * cell map at a time; nothing is cached, so new output and
+ * reflow need no invalidation beyond the anchor clamps above.
+ * A full scan is linear in the scrollback; measured on 100k
+ * lines it stays well under a frame per keystroke for the
+ * patterns the bar produces (see RELATORIO-busca.md). */
+
+typedef struct {
+    int byte;                   /* offset in the logical text */
+    long line;                  /* absolute line of the cell */
+    int col;                    /* cell column */
+    int width;                  /* cell width (wide char = 2) */
+} SearchMap;
+
+static long search_logical_first(KtTerm *t, long line, long top)
+{
+    while (line > top && sel_line_wraps(t, line - 1))
+        line--;
+    return line;
+}
+
+static long search_logical_last(KtTerm *t, long line, long bottom)
+{
+    while (line + 1 < bottom && sel_line_wraps(t, line))
+        line++;
+    return line;
+}
+
+/* Build the UTF-8 text of the logical line starting at `first`
+ * (segments joined, wide chars once, combining kept, blanks as
+ * spaces) and, when map is given, the byte -> cell map.
+ * Trailing blanks of the final segment are trimmed, like
+ * extraction; blanks inside a wrapped segment are real cells
+ * and stay.  Returns the last segment's absolute line.
+ * Scrollback segments are read straight from the ring and ASCII
+ * runs are buffered: this runs per logical line on a full
+ * scrollback scan, so per-cell function calls and per-character
+ * GString appends are the difference between a frame and a
+ * stall at 100k lines. */
+static long search_build_line(KtTerm *t, long first, long bottom,
+                              GString *text, GArray *map)
+{
+    char run[512];
+    int runlen = 0;
+    long line = first;
+    for (;;) {
+        int cols = sel_line_cols(t, line);
+        gboolean last = line + 1 >= bottom || !sel_line_wraps(t, line);
+        const VTermScreenCell *cells = NULL;
+        int stored = 0;
+        VTermScreenCell *row = NULL;
+        if (line < t->sb_total) {
+            long idx = line - sel_abs_top(t);
+            if (idx >= 0 && idx < t->sb_count) {
+                SbLine *seg = sb_at(t, (int)idx);
+                cells = seg->cells;
+                stored = seg->len;
+            }
+        } else {
+            row = g_newa(VTermScreenCell, MAX(cols, 1));
+            cells = row;
+            stored = cols;
+            int r = (int)(line - t->sb_total);
+            for (int c = 0; c < cols; c++)
+                if (!vterm_screen_get_cell(t->screen,
+                                           (VTermPos){r, c}, &row[c]))
+                    memset(&row[c], 0, sizeof(row[c]));
+        }
+        for (int c = 0; c < cols; c++) {
+            const VTermScreenCell *cell =
+                c < stored ? &cells[c] : NULL;
+            if (cell && cell->chars[0] == 0xffffffff)
+                continue; /* wide-char continuation */
+            if (map) {
+                SearchMap m = { (int)text->len + runlen, line, c,
+                                cell && cell->width > 1
+                                    ? cell->width : 1 };
+                g_array_append_val(map, m);
+            }
+            uint32_t ch = cell ? cell->chars[0] : 0;
+            if (ch == 0)
+                ch = ' ';
+            if (ch < 0x80 && (!cell || cell->chars[1] == 0)) {
+                if (runlen == (int)sizeof(run)) {
+                    g_string_append_len(text, run, runlen);
+                    runlen = 0;
+                }
+                run[runlen++] = (char)ch;
+                continue;
+            }
+            if (runlen) {
+                g_string_append_len(text, run, runlen);
+                runlen = 0;
+            }
+            for (int i = 0; i < VTERM_MAX_CHARS_PER_CELL &&
+                            cell->chars[i]; i++) {
+                char utf8[8];
+                if (!g_unichar_validate((gunichar)cell->chars[i]))
+                    continue;
+                int n = g_unichar_to_utf8((gunichar)cell->chars[i],
+                                          utf8);
+                g_string_append_len(text, utf8, n);
+            }
+        }
+        if (last)
+            break;
+        line++;
+    }
+    if (runlen)
+        g_string_append_len(text, run, runlen);
+    while (text->len > 0 && text->str[text->len - 1] == ' ')
+        g_string_truncate(text, text->len - 1);
+    if (map)
+        while (map->len > 0 &&
+               g_array_index(map, SearchMap, map->len - 1).byte >=
+                   (int)text->len)
+            g_array_set_size(map, map->len - 1);
+    return line;
+}
+
+/* Cell position of the character at byte offset `byte` (the map
+ * entry containing it), or the end of the line for byte == len. */
+static SelPos search_pos_at(KtTerm *t, GArray *map, int byte, long last)
+{
+    SelPos p = { last, sel_line_cols(t, last) };
+    for (guint i = 0; i < map->len; i++) {
+        SearchMap *m = &g_array_index(map, SearchMap, i);
+        int next = i + 1 < map->len
+                       ? g_array_index(map, SearchMap, i + 1).byte
+                       : G_MAXINT;
+        if (byte >= m->byte && byte < next) {
+            p.line = m->line;
+            p.col = m->col;
+            return p;
+        }
+    }
+    return p;
+}
+
+/* End position (exclusive) of a match ending at byte `byte`. */
+static SelPos search_end_at(KtTerm *t, GArray *map, int byte, long last)
+{
+    if (byte <= 0)
+        return search_pos_at(t, map, 0, last);
+    for (guint i = 0; i < map->len; i++) {
+        SearchMap *m = &g_array_index(map, SearchMap, i);
+        int next = i + 1 < map->len
+                       ? g_array_index(map, SearchMap, i + 1).byte
+                       : G_MAXINT;
+        if (byte - 1 >= m->byte && byte - 1 < next) {
+            SelPos p = { m->line,
+                         MIN(m->col + m->width,
+                             sel_line_cols(t, m->line)) };
+            return p;
+        }
+    }
+    return search_pos_at(t, map, byte, last);
+}
+
+/* If the pattern is a plain literal (the bar escapes literal
+ * searches; regex searches with real metacharacters are not),
+ * return it unescaped for a memmem scan: g_regex_match_full per
+ * line dominates a full-scrollback scan.  Caseless non-ASCII
+ * stays on the regex path (case folding is not ASCII there). */
+static char *search_literal(KtTerm *t, gboolean *caseless)
+{
+    const char *pat = g_regex_get_pattern(t->search_regex);
+    *caseless = (g_regex_get_compile_flags(t->search_regex) &
+                 G_REGEX_CASELESS) != 0;
+    GString *out = g_string_new(NULL);
+    for (const char *p = pat; *p; p++) {
+        if (*p == '\\' && p[1]) {
+            if (g_ascii_isalnum(p[1])) { /* \d, \w, \b ...: regex */
+                g_string_free(out, TRUE);
+                return NULL;
+            }
+            g_string_append_c(out, p[1]);
+            p++;
+        } else if (strchr(".[](){}*+?^$|", *p)) {
+            g_string_free(out, TRUE);
+            return NULL;
+        } else {
+            g_string_append_c(out, *p);
+        }
+    }
+    if (out->len == 0 ||
+        (*caseless && !g_str_is_ascii(out->str))) {
+        g_string_free(out, TRUE);
+        return NULL;
+    }
+    return g_string_free(out, FALSE);
+}
+
+/* Find a match in one logical line.  Forward: first match with
+ * start >= *min (if given) and start < *max (if given).
+ * Backward: last such match.  Empty matches never count.
+ * text/map/cands are caller scratch, reused across lines; the
+ * byte -> cell map is only built for a line that matches. */
+static long search_in_line(KtTerm *t, long first, long bottom,
+                           gboolean forward,
+                           const SelPos *min, const SelPos *max,
+                           const char *literal, gboolean caseless,
+                           GString *text, GArray *map, GArray *cands,
+                           SelPos *out_start, SelPos *out_end,
+                           gboolean *found)
+{
+    g_string_truncate(text, 0);
+    g_array_set_size(cands, 0);
+    long last = search_build_line(t, first, bottom, text, NULL);
+    *found = FALSE;
+    if (text->len == 0)
+        return last;
+    if (literal) {
+        int nlen = (int)strlen(literal);
+        for (int pos = 0; pos + nlen <= (int)text->len;) {
+            const char *hit = caseless
+                ? strcasestr(text->str + pos, literal)
+                : memmem(text->str + pos, text->len - pos,
+                         literal, nlen);
+            if (!hit)
+                break;
+            int s = (int)(hit - text->str);
+            SearchMap cand = { s, s + nlen, 0, 0 };
+            g_array_append_val(cands, cand);
+            if (forward && !min && !max)
+                break;
+            pos = s + 1; /* byte step: overlapping matches count,
+                          * and a valid UTF-8 needle never matches
+                          * starting on a continuation byte */
+        }
+    } else {
+        int pos = 0;
+        while (pos <= (int)text->len) {
+            GMatchInfo *mi = NULL;
+            if (!g_regex_match_full(t->search_regex, text->str,
+                                    (gssize)text->len, pos, 0, &mi,
+                                    NULL)) {
+                g_match_info_free(mi);
+                break;
+            }
+            int s = -1, e = -1;
+            g_match_info_fetch_pos(mi, 0, &s, &e);
+            g_match_info_free(mi);
+            if (s < 0)
+                break;
+            if (e > s) {
+                SearchMap cand = { s, e, 0, 0 };
+                g_array_append_val(cands, cand);
+                if (forward && !min && !max)
+                    break;
+            }
+            /* Advance one character past the match start so
+             * overlapping matches are found too. */
+            const char *next = g_utf8_next_char(text->str + s);
+            pos = (int)(next - text->str);
+            if (pos <= s)
+                break;
+        }
+    }
+    if (cands->len == 0)
+        return last;
+    g_array_set_size(map, 0);
+    g_string_truncate(text, 0);
+    search_build_line(t, first, bottom, text, map);
+    for (guint i = 0; i < cands->len; i++) {
+        SearchMap *cand = &g_array_index(cands, SearchMap, i);
+        SelPos ms = search_pos_at(t, map, cand->byte, last);
+        if ((min && sel_pos_cmp(ms, *min) < 0) ||
+            (max && sel_pos_cmp(ms, *max) >= 0))
+            continue;
+        *out_start = ms;
+        *out_end = search_end_at(t, map, (int)cand->line, last);
+        *found = TRUE;
+        if (forward)
+            break;
+    }
+    return last;
+}
+
+static void search_show_match(KtTerm *t, SelPos start, SelPos end)
+{
+    t->search_valid = TRUE;
+    t->search_start = start;
+    t->search_end = end;
+    t->sel_mode = 0;
+    t->sel_anchor_start = start;
+    t->sel_anchor_end = end;
+    t->sel_start = start;
+    t->sel_end = end;
+    t->sel_active = TRUE;
+    sel_set_clipboard(t, GDK_SELECTION_PRIMARY);
+    /* Scroll the match into view, minimally: already visible
+     * stays put, above goes to the top, below to the bottom. */
+    long view_top = t->sb_total - t->scroll_off;
+    if (start.line < view_top)
+        set_scroll_off(t, (int)(t->sb_total - start.line));
+    else if (start.line >= view_top + t->rows)
+        set_scroll_off(t, (int)(t->sb_total -
+                                (start.line - t->rows + 1)));
+    gtk_widget_queue_draw(GTK_WIDGET(t));
+}
+
+/* One cell forward in flow order (for overlapping next matches),
+ * clamped to the searchable range. */
+static SelPos search_advance(KtTerm *t, SelPos p, long bottom)
+{
+    if (p.col + 1 < sel_line_cols(t, p.line))
+        p.col++;
+    else if (p.line + 1 < bottom) {
+        p.line++;
+        p.col = 0;
+    }
+    return p;
+}
+
+static gboolean search_step(KtTerm *t, gboolean forward)
+{
+    if (!t->search_regex)
+        return FALSE;
+    /* The alternate screen has no scrollback of its own; search
+     * only what is on it, not the main screen's history behind. */
+    long top = t->altscreen ? t->sb_total : sel_abs_top(t);
+    long bottom = sel_abs_bottom(t);
+    if (bottom <= top)
+        return FALSE;
+
+    SelPos anchor;
+    gboolean have_anchor = t->search_valid &&
+                           t->search_start.line >= top &&
+                           t->search_start.line < bottom;
+    if (have_anchor) {
+        anchor = t->search_start;
+        if (forward && !t->search_pattern_changed)
+            anchor = search_advance(t, anchor, bottom);
+    } else if (forward) {
+        anchor = (SelPos){ t->sb_total - t->scroll_off, 0 };
+        if (anchor.line < top)
+            anchor.line = top;
+    } else {
+        anchor = (SelPos){ MIN(t->sb_total - t->scroll_off + t->rows,
+                                bottom),
+                           0 };
+    }
+    t->search_pattern_changed = FALSE;
+
+    SelPos ms, me;
+    gboolean found = FALSE;
+    gboolean caseless = FALSE;
+    char *literal = search_literal(t, &caseless);
+    GString *text = g_string_new(NULL);
+    GArray *map = g_array_new(FALSE, FALSE, sizeof(SearchMap));
+    GArray *cands = g_array_new(FALSE, FALSE, sizeof(SearchMap));
+    if (forward) {
+        long line = search_logical_first(t, MIN(anchor.line, bottom - 1),
+                                         top);
+        for (; line < bottom && !found;) {
+            long last = search_in_line(t, line, bottom, TRUE,
+                                       &anchor, NULL, literal, caseless,
+                                       text, map, cands, &ms, &me, &found);
+            line = last + 1;
+        }
+        if (!found && t->search_wrap) {
+            for (line = top; line < bottom && !found;) {
+                long last = search_in_line(t, line, bottom, TRUE,
+                                           NULL, &anchor, literal,
+                                           caseless, text, map, cands,
+                                           &ms, &me, &found);
+                if (last + 1 <= line)
+                    break;
+                line = last + 1;
+                if (line > anchor.line)
+                    break;
+            }
+        }
+    } else {
+        long line = anchor.line >= bottom
+                        ? bottom - 1
+                        : search_logical_first(t, anchor.line, top);
+        for (; line >= top && !found;) {
+            search_in_line(t, line, bottom, FALSE,
+                           NULL, &anchor, literal, caseless,
+                           text, map, cands, &ms, &me, &found);
+            if (line == top)
+                break;
+            line = search_logical_first(t, line - 1, top);
+        }
+        if (!found && t->search_wrap) {
+            line = search_logical_first(t, bottom - 1, top);
+            for (; line >= top && !found;) {
+                search_in_line(t, line, bottom, FALSE,
+                               &anchor, NULL, literal, caseless,
+                               text, map, cands, &ms, &me, &found);
+                if (line == top)
+                    break;
+                line = search_logical_first(t, line - 1, top);
+                if (line < anchor.line &&
+                    search_logical_last(t, line, bottom) < anchor.line)
+                    break;
+            }
+        }
+    }
+    g_free(literal);
+    g_string_free(text, TRUE);
+    g_array_free(map, TRUE);
+    g_array_free(cands, TRUE);
+    if (!found)
+        return FALSE;
+    search_show_match(t, ms, me);
+    return TRUE;
+}
 
 void kt_term_search_set_gregex(KtTerm *t, GRegex *re)
 {
     if (t->search_regex)
         g_regex_unref(t->search_regex);
     t->search_regex = re ? g_regex_ref(re) : NULL;
+    /* Keep the current match as the incremental-search anchor;
+     * the next find starts at it, not after it. */
+    t->search_pattern_changed = TRUE;
 }
 
 GRegex *kt_term_search_get_gregex(KtTerm *t)
@@ -2772,8 +3207,17 @@ void kt_term_search_set_wrap_around(KtTerm *t, gboolean wrap)
     t->search_wrap = wrap;
 }
 
-gboolean kt_term_search_find_next(KtTerm *t) { (void)t; return FALSE; }
-gboolean kt_term_search_find_previous(KtTerm *t) { (void)t; return FALSE; }
+gboolean kt_term_search_find_next(KtTerm *t)
+{
+    return search_step(t, TRUE);
+}
+
+gboolean kt_term_search_find_previous(KtTerm *t)
+{
+    return search_step(t, FALSE);
+}
+
+/* ---------- URL match stub (next stage) ---------- */
 
 int kt_term_match_add_gregex(KtTerm *t, GRegex *re)
 {

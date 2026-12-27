@@ -4,10 +4,9 @@
  *
  * Signals: "title-changed", "child-exited", "beep" (no arguments).
  *
- * Not yet (later stages): search, URL match.  Their entry
- * points below are honest stubs so the UI around them keeps
- * working: search finds nothing, match finds nothing.  Selection,
- * copy, paste and IME/dead keys are real. */
+ * Not yet (later stage): URL match, an honest stub below so the
+ * UI around it keeps working.  Selection, copy, paste, search
+ * and IME/dead keys are real. */
 #ifndef KT_TERM_H
 #define KT_TERM_H
 
@@ -81,13 +80,16 @@ gboolean kt_term_get_has_selection(KtTerm *t);
 void kt_term_select_all(KtTerm *t);
 void kt_term_select_none(KtTerm *t);
 
-/* Search and URL match: stubs until their stages.  The pattern is
- * remembered so kt_search.c's state logic behaves; nothing is found. */
+/* Search scrollback + screen for the regex, scroll the match
+ * into view and select it, like the old VTE search.  Setting a
+ * new pattern keeps the current match as the anchor, so the
+ * bar's incremental search stays near it. */
 void kt_term_search_set_gregex(KtTerm *t, GRegex *re);
 GRegex *kt_term_search_get_gregex(KtTerm *t);
 void kt_term_search_set_wrap_around(KtTerm *t, gboolean wrap);
 gboolean kt_term_search_find_next(KtTerm *t);
 gboolean kt_term_search_find_previous(KtTerm *t);
+/* URL match: stub until its stage. */
 int kt_term_match_add_gregex(KtTerm *t, GRegex *re);
 void kt_term_match_set_cursor_type(KtTerm *t, int tag, GdkCursorType type);
 char *kt_term_match_check(KtTerm *t, int col, int row, int *tag);
