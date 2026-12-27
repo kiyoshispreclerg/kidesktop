@@ -1434,6 +1434,8 @@ int sni_item_visible(int idx);
 void sni_set_item_visible(int idx, int visible);
 int sni_visible_count(void);
 int sni_visible_item(int pos); /* display position -> item index, -1 if none */
+int sni_hidden_count(void);
+int sni_display_item(int pos, int include_hidden); /* as above, optionally counting hidden */
 const char *sni_title(int idx); /* "" if idx out of range */
 cairo_surface_t *sni_icon(int idx); /* NULL if unknown/idx out of range */
 void sni_activate(int idx, int x, int y); /* left click */

@@ -30,6 +30,12 @@
  * rows=2 sits mid-panel, not in the corner. Only visible items are
  * laid out, in the order xispanel-tray.conf gives them (edited in
  * kiconf's Paineis tab; sni.c owns that state).
+ *
+ * Hidden items: when any exist, a half-slot chevron at the leading
+ * edge says so. Clicking it expands the tray to every item (hidden
+ * ones in their configured places) for as long as the pointer stays
+ * over the widget; leaving collapses it again. The chevron stays
+ * while expanded (pointing back) and clicking it collapses at once.
  */
 #include "../xispanel.h"
 
@@ -50,6 +56,8 @@ typedef struct {
      * icon_size_for() in ewmh.c and tray_layout() below. */
     int icon_padding;
     int rows; /* rows=<N>, default 1 -- see the file comment */
+    int expanded; /* hidden items shown, until the pointer leaves */
+    uint64_t leave_since_ms; /* when the pointer left while expanded, 0 = over it */
 } TrayPriv;
 
 static int tray_init(PanelWidget *w)
@@ -88,6 +96,26 @@ static int tray_on_tick(PanelWidget *w, uint64_t now)
     int icon_px, slot, pad, rows;
     tray_layout(w, &icon_px, &slot, &pad, &rows);
     sni_set_icon_target_size(icon_fetch_size_for(icon_px));
+
+    /* Expanded only while the pointer is over the widget (checked on
+     * the fast tick below; hover state is already tracked by the
+     * panel, so this costs one comparison). */
+    TrayPriv *tp = w->priv;
+    if (tp->expanded) {
+        if (panel_widget_hover_local_x(w, NULL)) {
+            tp->leave_since_ms = 0;
+        } else if (!tp->leave_since_ms) {
+            tp->leave_since_ms = now;
+        } else if (now - tp->leave_since_ms >= 800) {
+            /* a grace period, so brushing past the edge or aiming
+             * for a just-revealed icon doesn't collapse it under
+             * the pointer */
+            tp->expanded = 0;
+            tp->leave_since_ms = 0;
+            return 1; /* repaint + relayout without the hidden icons */
+        }
+        w->next_tick_ms = now + 100;
+    }
     return 0;
 }
 
@@ -119,16 +147,26 @@ static void tray_layout(PanelWidget *w, int *out_icon_px, int *out_slot, int *ou
     *out_rows = rows;
 }
 
-/* Visible items in configured display order (xispanel-tray.conf,
- * via sni.c): position in the grid -> item index. */
-static int tray_visible_count(void)
+/* Items in configured display order (xispanel-tray.conf, via sni.c):
+ * position in the grid -> item index. Collapsed, only the visible
+ * ones; expanded, every item in its configured place. */
+static int tray_display_count(PanelWidget *w)
 {
-    return sni_visible_count();
+    TrayPriv *tp = w->priv;
+    return tp->expanded ? sni_count() : sni_visible_count();
 }
 
-static int tray_visible_item(int pos)
+static int tray_display_item(PanelWidget *w, int pos)
 {
-    return sni_visible_item(pos);
+    TrayPriv *tp = w->priv;
+    return sni_display_item(pos, tp->expanded);
+}
+
+/* Width of the leading chevron cell, or 0 when nothing is hidden:
+ * half a slot, so it reads as an indicator, not another icon. */
+static int tray_arrow_w(int slot)
+{
+    return sni_hidden_count() > 0 ? slot / 2 : 0;
 }
 
 /* Cross-axis offset of column `col`: the last column, when it holds
@@ -151,9 +189,9 @@ static void tray_measure(PanelWidget *w, int cross_axis, int *out_len, int *out_
     (void)cross_axis;
     int icon_px, slot, pad, rows;
     tray_layout(w, &icon_px, &slot, &pad, &rows);
-    int n = tray_visible_count();
+    int n = tray_display_count(w);
     int cols = n > 0 ? (n + rows - 1) / rows : 0;
-    *out_len = cols > 0 ? pad + cols * slot : 0;
+    *out_len = tray_arrow_w(slot) + (cols > 0 ? pad + cols * slot : 0);
     *out_min_len = *out_len;
 }
 
@@ -168,16 +206,38 @@ static void tray_paint(PanelWidget *w, cairo_t *cr)
 
     int icon_px, slot, pad, rows;
     tray_layout(w, &icon_px, &slot, &pad, &rows);
-    int n = tray_visible_count();
+    int n = tray_display_count(w);
+    int arrow_w = tray_arrow_w(slot);
     int hover_local_x, hover_local_y;
     int hovered = (panel_widget_hover_local_x(w, &hover_local_x) && panel_widget_hover_local_y(w, &hover_local_y))
-                      ? tray_hit_test(hover_local_x, hover_local_y, icon_px, slot, pad, rows, n)
+                      ? tray_hit_test(hover_local_x - arrow_w, hover_local_y, icon_px, slot, pad, rows, n)
                       : -1;
+    if (arrow_w > 0) {
+        /* Chevron in the panel foreground, centered across the
+         * thickness: pointing toward the icons collapsed, back
+         * toward the leading edge expanded. Local +x is along the
+         * panel, so the panel transform orients it on any edge. */
+        TrayPriv *tp = w->priv;
+        double cx = ox + arrow_w / 2.0;
+        double cy = oy + w->thickness / 2.0;
+        double a = icon_px * 0.18;
+        double dir = tp->expanded ? 1 : -1;
+        if (panel_widget_hover_local_x(w, &hover_local_x) && hover_local_x < arrow_w)
+            widget_paint_hover_cell(w, cr, ox, oy, arrow_w, w->thickness);
+        cairo_set_source_rgb(cr, w->panel->fg_r, w->panel->fg_g, w->panel->fg_b);
+        cairo_set_line_width(cr, icon_px * 0.09 > 1.5 ? icon_px * 0.09 : 1.5);
+        cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+        cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
+        cairo_move_to(cr, cx - dir * a * 0.6, cy - a);
+        cairo_line_to(cr, cx + dir * a * 0.6, cy);
+        cairo_line_to(cr, cx - dir * a * 0.6, cy + a);
+        cairo_stroke(cr);
+    }
     for (int i = 0; i < n; i++) {
-        int item = tray_visible_item(i);
+        int item = tray_display_item(w, i);
         int col = i / rows;
         int row = i % rows;
-        int bx = ox + pad + col * slot;
+        int bx = ox + arrow_w + pad + col * slot;
         int by = oy + pad + tray_col_offset(n, rows, slot, col) + row * slot;
         if (i == hovered) {
             widget_paint_hover_cell(w, cr, bx, by, icon_px, icon_px);
@@ -249,16 +309,17 @@ static int tray_get_tooltip(PanelWidget *w, int local_x, char *buf, size_t bufsz
         }
         local_y = pad;
     }
-    int idx = tray_hit_test(local_x, local_y, icon_px, slot, pad, rows, tray_visible_count());
+    int arrow_w = tray_arrow_w(slot);
+    int idx = tray_hit_test(local_x - arrow_w, local_y, icon_px, slot, pad, rows, tray_display_count(w));
     if (idx < 0) {
         return 0;
     }
-    const char *title = sni_title(tray_visible_item(idx));
+    const char *title = sni_title(tray_display_item(w, idx));
     if (!title[0]) {
         return 0;
     }
     snprintf(buf, bufsz, "%s", title);
-    *anchor_x = pad + (idx / rows) * slot;
+    *anchor_x = arrow_w + pad + (idx / rows) * slot;
     *anchor_w = icon_px;
     return 1;
 }
@@ -288,12 +349,23 @@ static int tray_on_button(PanelWidget *w, int button, int local_x, int local_y, 
 {
     int icon_px, slot, pad, rows;
     tray_layout(w, &icon_px, &slot, &pad, &rows);
-    int idx = tray_hit_test(local_x, local_y, icon_px, slot, pad, rows, tray_visible_count());
+    int arrow_w = tray_arrow_w(slot);
+    if (arrow_w > 0 && local_x < arrow_w) {
+        if (button == Button1) {
+            TrayPriv *tp = w->priv;
+            tp->expanded = !tp->expanded;
+            tp->leave_since_ms = 0;
+            w->next_tick_ms = now_ms(); /* fast tick watches for leaving */
+            return 1;
+        }
+        return 0;
+    }
+    int idx = tray_hit_test(local_x - arrow_w, local_y, icon_px, slot, pad, rows, tray_display_count(w));
     if (idx < 0) {
         return 0;
     }
-    int anchor_x = pad + (idx / rows) * slot;
-    idx = tray_visible_item(idx);
+    int anchor_x = arrow_w + pad + (idx / rows) * slot;
+    idx = tray_display_item(w, idx);
     switch (button) {
     case Button1:
         tray_wait_button_release(Button1);
@@ -330,11 +402,11 @@ static int tray_key_item(PanelWidget *w, int i, int *x, int *len, int *y, int *t
 {
     int icon_px, slot, pad, rows;
     tray_layout(w, &icon_px, &slot, &pad, &rows);
-    int n = tray_visible_count();
+    int n = tray_display_count(w);
     if (i < 0 || i >= n) {
         return n;
     }
-    *x = pad + (i / rows) * slot; /* column-major, as tray_paint() */
+    *x = tray_arrow_w(slot) + pad + (i / rows) * slot; /* column-major, as tray_paint() */
     *y = pad + tray_col_offset(n, rows, slot, i / rows) + (i % rows) * slot;
     *len = icon_px;
     *thick = icon_px;

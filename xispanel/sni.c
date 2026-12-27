@@ -1531,19 +1531,26 @@ int sni_visible_count(void)
     return n;
 }
 
-/* The visible item at display position `pos`, in configured order
- * (rank, then registration order), or -1. Selection over at most
- * SNI_MAX_ITEMS items, called per icon per paint: trivial. */
-int sni_visible_item(int pos)
+int sni_hidden_count(void)
+{
+    return sni_count() - sni_visible_count();
+}
+
+/* The item at display position `pos`, in configured order (rank, then
+ * registration order), or -1. include_hidden also counts the hidden
+ * ones, in their configured places -- the tray's expanded state.
+ * Selection over at most SNI_MAX_ITEMS items, called per icon per
+ * paint: trivial. */
+int sni_display_item(int pos, int include_hidden)
 {
     int best = -1;
     for (int i = 0; i < g_n_items; i++) {
-        if (!g_items[i].visible) {
+        if (!include_hidden && !g_items[i].visible) {
             continue;
         }
         int before = 0;
         for (int j = 0; j < g_n_items; j++) {
-            if (j != i && g_items[j].visible &&
+            if (j != i && (include_hidden || g_items[j].visible) &&
                 (g_items[j].rank < g_items[i].rank ||
                  (g_items[j].rank == g_items[i].rank && g_items[j].seq < g_items[i].seq))) {
                 before++;
@@ -1555,6 +1562,11 @@ int sni_visible_item(int pos)
         }
     }
     return best;
+}
+
+int sni_visible_item(int pos)
+{
+    return sni_display_item(pos, 0);
 }
 
 const char *sni_title(int idx)
