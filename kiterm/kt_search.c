@@ -5,13 +5,13 @@
 
 static void apply_pattern(KtWindow *w)
 {
-    VteTerminal *t = kt_window_current(w);
+    KtTerm *t = kt_window_current(w);
     if (!t)
         return;
     const char *text = gtk_entry_get_text(GTK_ENTRY(w->search_entry));
     if (!*text) {
-        vte_terminal_search_set_gregex(t, NULL);
-        vte_terminal_select_none(t);
+        kt_term_search_set_gregex(t, NULL);
+        kt_term_select_none(t);
         gtk_widget_modify_base(w->search_entry, GTK_STATE_NORMAL, NULL);
         return;
     }
@@ -28,24 +28,24 @@ static void apply_pattern(KtWindow *w)
         return;
     }
     gtk_widget_modify_base(w->search_entry, GTK_STATE_NORMAL, NULL);
-    vte_terminal_search_set_gregex(t, re);
+    kt_term_search_set_gregex(t, re);
     g_regex_unref(re);
-    vte_terminal_search_set_wrap_around(t, TRUE);
-    vte_terminal_select_none(t);
-    vte_terminal_search_find_next(t);
+    kt_term_search_set_wrap_around(t, TRUE);
+    kt_term_select_none(t);
+    kt_term_search_find_next(t);
 }
 
 void kt_search_step(KtWindow *w, gboolean forward)
 {
-    VteTerminal *t = kt_window_current(w);
+    KtTerm *t = kt_window_current(w);
     if (!t)
         return;
-    if (!vte_terminal_search_get_gregex(t))
+    if (!kt_term_search_get_gregex(t))
         apply_pattern(w);
     else if (forward)
-        vte_terminal_search_find_next(t);
+        kt_term_search_find_next(t);
     else
-        vte_terminal_search_find_previous(t);
+        kt_term_search_find_previous(t);
 }
 
 static void on_changed(GtkEditable *e, gpointer d) { (void)e; apply_pattern(d); }
@@ -116,8 +116,8 @@ void kt_search_show(KtWindow *w)
     gtk_widget_show(w->search_bar);
     gtk_widget_grab_focus(w->search_entry);
     /* Pre-fill with the selection, like most terminals. */
-    VteTerminal *t = kt_window_current(w);
-    if (t && vte_terminal_get_has_selection(t)) {
+    KtTerm *t = kt_window_current(w);
+    if (t && kt_term_get_has_selection(t)) {
         GtkClipboard *cb = gtk_widget_get_clipboard(GTK_WIDGET(t), GDK_SELECTION_PRIMARY);
         char *sel = gtk_clipboard_wait_for_text(cb);
         if (sel && *sel && !strchr(sel, '\n'))
@@ -130,9 +130,9 @@ void kt_search_show(KtWindow *w)
 void kt_search_hide(KtWindow *w)
 {
     gtk_widget_hide(w->search_bar);
-    VteTerminal *t = kt_window_current(w);
+    KtTerm *t = kt_window_current(w);
     if (t) {
-        vte_terminal_search_set_gregex(t, NULL);
+        kt_term_search_set_gregex(t, NULL);
         gtk_widget_grab_focus(GTK_WIDGET(t));
     }
 }

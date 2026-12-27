@@ -1,4 +1,4 @@
-/* kiterm - tabbed terminal emulator for KiDesktop, GTK2 + VTE 0.28.
+/* kiterm - tabbed terminal emulator for KiDesktop, GTK2 + libvterm (vendored).
  *
  * One process per window; Ctrl+Shift+N starts another. Settings live in
  * ~/.config/kiterm.conf (kt_config.c) and are edited from the context
@@ -26,13 +26,13 @@ static void usage(void)
 }
 
 /* Each notebook page is an hbox: the terminal plus its scrollbar. */
-VteTerminal *kt_window_nth_term(KtWindow *w, int n)
+KtTerm *kt_window_nth_term(KtWindow *w, int n)
 {
     GtkWidget *page = gtk_notebook_get_nth_page(GTK_NOTEBOOK(w->notebook), n);
-    return page ? VTE_TERMINAL(g_object_get_data(G_OBJECT(page), "kt-page-term")) : NULL;
+    return page ? KT_TERM(g_object_get_data(G_OBJECT(page), "kt-page-term")) : NULL;
 }
 
-VteTerminal *kt_window_current(KtWindow *w)
+KtTerm *kt_window_current(KtWindow *w)
 {
     int n = gtk_notebook_get_current_page(GTK_NOTEBOOK(w->notebook));
     if (n < 0)
@@ -42,7 +42,7 @@ VteTerminal *kt_window_current(KtWindow *w)
 
 void kt_window_update_title(KtWindow *w)
 {
-    VteTerminal *t = kt_window_current(w);
+    KtTerm *t = kt_window_current(w);
     if (w->title_override) {
         gtk_window_set_title(GTK_WINDOW(w->win), w->title_override);
         return;
@@ -98,9 +98,9 @@ void kt_window_new_tab(KtWindow *w, const char *cwd, char **argv)
     GtkWidget *page = gtk_hbox_new(FALSE, 0);
     g_object_set_data(G_OBJECT(page), "kt-page-term", term);
     gtk_box_pack_start(GTK_BOX(page), term, TRUE, TRUE, 0);
-    GtkWidget *sb = gtk_vscrollbar_new(vte_terminal_get_adjustment(VTE_TERMINAL(term)));
+    GtkWidget *sb = gtk_vscrollbar_new(kt_term_get_adjustment(KT_TERM(term)));
     gtk_box_pack_start(GTK_BOX(page), sb, FALSE, FALSE, 0);
-    int idx = gtk_notebook_insert_page(nb, page, kt_tab_make_label(w, VTE_TERMINAL(term)), pos);
+    int idx = gtk_notebook_insert_page(nb, page, kt_tab_make_label(w, KT_TERM(term)), pos);
     gtk_notebook_set_tab_reorderable(nb, page, TRUE);
     gtk_widget_show_all(page);
     gtk_notebook_set_current_page(nb, idx);
@@ -147,12 +147,12 @@ static gboolean grid_load(int *cols, int *rows)
     return ok;
 }
 
-static void grid_save(KtWindow *w, VteTerminal *t)
+static void grid_save(KtWindow *w, KtTerm *t)
 {
     if (!t || (gdk_window_get_state(gtk_widget_get_window(w->win)) & (GDK_WINDOW_STATE_MAXIMIZED | GDK_WINDOW_STATE_FULLSCREEN)))
         return;
     char *path = grid_path(), *dir = g_path_get_dirname(path);
-    char *text = g_strdup_printf("%ld %ld\n", vte_terminal_get_column_count(t), vte_terminal_get_row_count(t));
+    char *text = g_strdup_printf("%d %d\n", kt_term_get_column_count(t), kt_term_get_row_count(t));
     g_mkdir_with_parents(dir, 0755);
     g_file_set_contents(path, text, -1, NULL);
     g_free(text);
@@ -167,7 +167,7 @@ static void remove_tab(KtWindow *w, GtkWidget *term)
     if (idx < 0)
         return;
     if (gtk_notebook_get_n_pages(nb) == 1)
-        grid_save(w, VTE_TERMINAL(term));
+        grid_save(w, KT_TERM(term));
     gtk_notebook_remove_page(nb, idx);
     if (gtk_notebook_get_n_pages(nb) == 0) {
         gtk_main_quit();
@@ -184,7 +184,7 @@ void kt_window_close_tab(KtWindow *w, GtkWidget *term)
 {
     if (!term)
         return;
-    if (kt_tab_busy(VTE_TERMINAL(term)) &&
+    if (kt_tab_busy(KT_TERM(term)) &&
         !confirm(w, _("A program is still running in this tab. Close it anyway?")))
         return;
     remove_tab(w, term);
@@ -215,7 +215,7 @@ static gboolean on_key(GtkWidget *win, GdkEventKey *ev, gpointer data)
     guint mods = ev->state & gtk_accelerator_get_default_mod_mask();
     guint key = gdk_keyval_to_lower(ev->keyval);
     GtkNotebook *nb = GTK_NOTEBOOK(w->notebook);
-    VteTerminal *t = kt_window_current(w);
+    KtTerm *t = kt_window_current(w);
     const guint cs = GDK_CONTROL_MASK | GDK_SHIFT_MASK;
 
     if (mods == cs) {
@@ -233,8 +233,8 @@ static gboolean on_key(GtkWidget *win, GdkEventKey *ev, gpointer data)
             return TRUE;
         }
         case GDK_KEY_w: kt_window_close_tab(w, GTK_WIDGET(t)); return TRUE;
-        case GDK_KEY_c: if (t) vte_terminal_copy_clipboard(t); return TRUE;
-        case GDK_KEY_v: if (t) vte_terminal_paste_clipboard(t); return TRUE;
+        case GDK_KEY_c: if (t) kt_term_copy_clipboard(t); return TRUE;
+        case GDK_KEY_v: if (t) kt_term_paste_clipboard(t); return TRUE;
         case GDK_KEY_f: kt_search_show(w); return TRUE;
         case GDK_KEY_g: kt_search_step(w, TRUE); return TRUE;
         case GDK_KEY_r: if (t) kt_tab_rename(w, t); return TRUE;
@@ -265,11 +265,11 @@ static gboolean on_key(GtkWidget *win, GdkEventKey *ev, gpointer data)
         return TRUE;
     }
     if (mods == GDK_SHIFT_MASK && key == GDK_KEY_Insert) {
-        if (t) vte_terminal_paste_clipboard(t);
+        if (t) kt_term_paste_clipboard(t);
         return TRUE;
     }
     if (mods == GDK_CONTROL_MASK && key == GDK_KEY_Insert) {
-        if (t) vte_terminal_copy_clipboard(t);
+        if (t) kt_term_copy_clipboard(t);
         return TRUE;
     }
     if (ev->keyval == GDK_KEY_F11 && !mods) {
@@ -287,7 +287,7 @@ static gboolean title_idle(gpointer data)
 {
     KtWindow *w = data;
     kt_window_update_title(w);
-    VteTerminal *t = kt_window_current(w);
+    KtTerm *t = kt_window_current(w);
     if (t && w->focused)
         kt_tab_set_attention(t, FALSE);     /* seen now */
     return FALSE;
@@ -308,9 +308,9 @@ static gboolean poll_jobs(gpointer data)
     KtWindow *w = data;
     GtkNotebook *nb = GTK_NOTEBOOK(w->notebook);
     gint64 now = g_get_monotonic_time();
-    VteTerminal *cur = kt_window_current(w);
+    KtTerm *cur = kt_window_current(w);
     for (int i = 0; i < gtk_notebook_get_n_pages(nb); i++) {
-        VteTerminal *t = kt_window_nth_term(w, i);
+        KtTerm *t = kt_window_nth_term(w, i);
         gint64 since = (gint64)GPOINTER_TO_SIZE(g_object_get_data(G_OBJECT(t), "kt-busy-since"));
         gboolean busy = kt_tab_busy(t);
         if (busy && !since) {
@@ -343,7 +343,7 @@ static gboolean on_focus_in(GtkWidget *win, GdkEvent *ev, gpointer data)
     KtWindow *w = data;
     w->focused = TRUE;
     gtk_window_set_urgency_hint(GTK_WINDOW(win), FALSE);
-    VteTerminal *t = kt_window_current(w);
+    KtTerm *t = kt_window_current(w);
     if (t)
         kt_tab_set_attention(t, FALSE);
     kt_window_poll_update(w);
@@ -361,7 +361,7 @@ static gboolean on_focus_out(GtkWidget *win, GdkEvent *ev, gpointer data)
 
 /* With an RGBA colormap GTK would paint the theme background opaquely over
  * everything; the window is cleared to transparent only under the terminal
- * (VTE paints its own translucent background there) and keeps the theme
+ * (the terminal paints its own background there) and keeps the theme
  * background everywhere else: tab bar, find bar, borders. */
 static gboolean on_expose_clear(GtkWidget *win, GdkEventExpose *ev, gpointer data)
 {
@@ -371,7 +371,7 @@ static gboolean on_expose_clear(GtkWidget *win, GdkEventExpose *ev, gpointer dat
     cairo_clip(cr);
     gdk_cairo_set_source_color(cr, &gtk_widget_get_style(win)->bg[GTK_STATE_NORMAL]);
     cairo_paint(cr);
-    VteTerminal *t = kt_window_current(w);
+    KtTerm *t = kt_window_current(w);
     if (t && gtk_widget_get_mapped(GTK_WIDGET(t))) {
         GtkAllocation a;
         gint x, y;
@@ -416,12 +416,12 @@ static gboolean on_tab_click(GtkWidget *nb, GdkEventButton *ev, gpointer data)
         }
     } else if (ev->button == 1 && ev->type == GDK_2BUTTON_PRESS) {
         if ((page = tab_at(nb, ev))) {
-            kt_tab_rename(w, VTE_TERMINAL(page));
+            kt_tab_rename(w, KT_TERM(page));
             return TRUE;
         }
     } else if (ev->button == 3 && ev->type == GDK_BUTTON_PRESS) {
         if ((page = tab_at(nb, ev))) {
-            kt_tab_label_menu(w, VTE_TERMINAL(page), ev);
+            kt_tab_label_menu(w, KT_TERM(page), ev);
             return TRUE;
         }
     }

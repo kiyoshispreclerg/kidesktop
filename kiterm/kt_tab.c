@@ -22,38 +22,7 @@ static GRegex *url_regex;
 static const char *const kUrlPattern =
     "(?:[a-z][a-z0-9+.-]*://|www\\.)[-A-Za-z0-9._~:/?#@!$&'()*+,;=%\\[\\]]*[-A-Za-z0-9_~/#@$&=%+]";
 
-/* VTE never sets a background on its GdkWindow, so GDK paints the default
- * (opaque black, alpha ignored) before every expose -- and VTE defers its
- * own paint while an update is pending, which is right after a resize:
- * that black frame is what reaches the screen. Give the window the colour
- * VTE itself paints (translucent when the toplevel is ARGB). */
-static void sync_backing(VteTerminal *t, const KtConfig *c, gboolean argb)
-{
-    GdkWindow *gw = gtk_widget_get_window(GTK_WIDGET(t));
-    if (!gw)
-        return;
-    if (!argb || c->opacity >= 1.0) {
-        gdk_window_set_background(gw, &c->bg);
-        return;
-    }
-    GdkPixmap *pm = gdk_pixmap_new(gw, 1, 1, -1);
-    cairo_t *cr = gdk_cairo_create(pm);
-    cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
-    cairo_set_source_rgba(cr, c->bg.red / 65535.0, c->bg.green / 65535.0,
-                          c->bg.blue / 65535.0, c->opacity);
-    cairo_paint(cr);
-    cairo_destroy(cr);
-    gdk_window_set_back_pixmap(gw, pm, FALSE);
-    g_object_unref(pm);
-}
-
-static void on_term_realize(GtkWidget *t, gpointer data)
-{
-    KtWindow *w = data;
-    sync_backing(VTE_TERMINAL(t), &w->cfg, w->argb);
-}
-
-void kt_tab_apply_config(KtWindow *w, VteTerminal *t)
+void kt_tab_apply_config(KtWindow *w, KtTerm *t)
 {
     const KtConfig *c = &w->cfg;
     PangoFontDescription *fd = pango_font_description_from_string(c->font);
@@ -61,38 +30,37 @@ void kt_tab_apply_config(KtWindow *w, VteTerminal *t)
         double size = pango_font_description_get_size(fd) * w->zoom;
         pango_font_description_set_size(fd, (gint)(size > PANGO_SCALE ? size : PANGO_SCALE));
     }
-    vte_terminal_set_font(t, fd);
+    kt_term_set_font(t, fd);
     pango_font_description_free(fd);
-    vte_terminal_set_colors(t, &c->fg, &c->bg, c->palette, 16);
-    vte_terminal_set_color_cursor(t, &c->cursor);
-    vte_terminal_set_opacity(t, (guint16)(c->opacity * 65535.0));
-    sync_backing(t, c, w->argb);
-    if (!g_object_get_data(G_OBJECT(t), "kt-backing")) {
-        g_object_set_data(G_OBJECT(t), "kt-backing", GINT_TO_POINTER(1));
-        g_signal_connect(t, "realize", G_CALLBACK(on_term_realize), w);
-    }
-    vte_terminal_set_scrollback_lines(t, c->scrollback);
-    vte_terminal_set_cursor_shape(t, c->cursor_shape);
-    vte_terminal_set_cursor_blink_mode(t, c->cursor_blink ? VTE_CURSOR_BLINK_ON : VTE_CURSOR_BLINK_OFF);
-    /* VTE's own beep is always off: the bell goes through the sound theme
-     * (on_beep), so one setting controls it for the whole desktop. */
-    vte_terminal_set_audible_bell(t, FALSE);
-    vte_terminal_set_scroll_on_output(t, c->scroll_on_output);
-    vte_terminal_set_scroll_on_keystroke(t, c->scroll_on_keystroke);
-    vte_terminal_set_word_chars(t, c->word_chars);
-    vte_terminal_set_mouse_autohide(t, TRUE);
+    kt_term_set_colors(t, &c->fg, &c->bg, c->palette, 16);
+    kt_term_set_color_cursor(t, &c->cursor);
+    kt_term_set_opacity(t, (guint16)(c->opacity * 65535.0));
+    kt_term_set_scrollback_lines(t, c->scrollback);
+    kt_term_set_cursor_shape(t, c->cursor_shape);
+    kt_term_set_cursor_blink(t, c->cursor_blink);
+    /* The bell goes through the sound theme (on_beep), so one setting
+     * controls it for the whole desktop. */
+    kt_term_set_scroll_on_output(t, c->scroll_on_output);
+    kt_term_set_scroll_on_keystroke(t, c->scroll_on_keystroke);
+    kt_term_set_word_chars(t, c->word_chars);
+    kt_term_set_mouse_autohide(t, TRUE);
+    /* A font change (zoom, prefs) must not resurrect the full-grid
+     * size request: keep the window shrinkable, with the minimum
+     * re-measured in the new cell size. */
+    if (w->shrinkable)
+        kt_tab_allow_shrink(t);
 }
 
-/* VTE requests the size of its current grid, so a window could only ever
- * grow. Once the initial size is fixed the request drops to a few cells and
- * the window manager's size is what counts. */
-void kt_tab_allow_shrink(VteTerminal *t)
+/* The terminal requests the size of its current grid, so a window could
+ * only ever grow. Once the initial size is fixed the request drops to a
+ * few cells and the window manager's size is what counts. */
+void kt_tab_allow_shrink(KtTerm *t)
 {
-    glong cw = vte_terminal_get_char_width(t), ch = vte_terminal_get_char_height(t);
+    int cw = kt_term_get_char_width(t), ch = kt_term_get_char_height(t);
     gtk_widget_set_size_request(GTK_WIDGET(t), (gint)(cw * 4), (gint)(ch * 2));
 }
 
-char *kt_tab_cwd(VteTerminal *t)
+char *kt_tab_cwd(KtTerm *t)
 {
     GPid pid = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(t), KEY_PID));
     if (pid <= 0)
@@ -107,26 +75,26 @@ char *kt_tab_cwd(VteTerminal *t)
 }
 
 /* A foreground job other than the shell itself is running. */
-gboolean kt_tab_busy(VteTerminal *t)
+gboolean kt_tab_busy(KtTerm *t)
 {
     GPid pid = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(t), KEY_PID));
-    int fd = vte_terminal_get_pty(t);
+    int fd = kt_term_get_pty(t);
     if (pid <= 0 || fd < 0)
         return FALSE;
     pid_t fg = tcgetpgrp(fd);
     return fg > 0 && fg != pid;
 }
 
-const char *kt_tab_title(VteTerminal *t)
+const char *kt_tab_title(KtTerm *t)
 {
     const char *custom = g_object_get_data(G_OBJECT(t), KEY_CUSTOM);
     if (custom)
         return custom;
-    const char *title = vte_terminal_get_window_title(t);
+    const char *title = kt_term_get_window_title(t);
     return title && *title ? title : "Terminal";
 }
 
-static void tab_label_refresh(VteTerminal *t)
+static void tab_label_refresh(KtTerm *t)
 {
     GtkWidget *label = g_object_get_data(G_OBJECT(t), KEY_LABEL);
     if (!label)
@@ -139,7 +107,7 @@ static void tab_label_refresh(VteTerminal *t)
     gtk_widget_set_tooltip_text(label, title);
 }
 
-void kt_tab_set_attention(VteTerminal *t, gboolean on)
+void kt_tab_set_attention(KtTerm *t, gboolean on)
 {
     if ((g_object_get_data(G_OBJECT(t), KEY_ATTN) != NULL) == on)
         return;
@@ -147,14 +115,14 @@ void kt_tab_set_attention(VteTerminal *t, gboolean on)
     tab_label_refresh(t);
 }
 
-gint64 kt_tab_age_us(VteTerminal *t)
+gint64 kt_tab_age_us(KtTerm *t)
 {
     gint64 born = (gint64)GPOINTER_TO_SIZE(g_object_get_data(G_OBJECT(t), KEY_BORN));
     return g_get_monotonic_time() - born;
 }
 
 /* A program that was running in a tab nobody was looking at is done. */
-void kt_tab_job_done(KtWindow *w, VteTerminal *t)
+void kt_tab_job_done(KtWindow *w, KtTerm *t)
 {
     xis_sound_play("complete");
     kt_tab_set_attention(t, TRUE);
@@ -162,14 +130,14 @@ void kt_tab_job_done(KtWindow *w, VteTerminal *t)
         gtk_window_set_urgency_hint(GTK_WINDOW(w->win), TRUE);
 }
 
-static void on_title_changed(VteTerminal *t, gpointer data)
+static void on_title_changed(KtTerm *t, gpointer data)
 {
     KtWindow *w = data;
     tab_label_refresh(t);
     kt_window_update_title(w);
 }
 
-static void on_child_exited(VteTerminal *t, gpointer data)
+static void on_child_exited(KtTerm *t, gpointer data)
 {
     KtWindow *w = data;
     /* A `-e` command ending in a tab or window nobody is watching. */
@@ -179,7 +147,7 @@ static void on_child_exited(VteTerminal *t, gpointer data)
     kt_window_close_tab(w, GTK_WIDGET(t));
 }
 
-static void on_beep(VteTerminal *t, gpointer data)
+static void on_beep(KtTerm *t, gpointer data)
 {
     KtWindow *w = data;
     if (w->cfg.audible_bell)
@@ -203,15 +171,15 @@ static void open_url(const char *url)
 static gboolean on_button_press(GtkWidget *wd, GdkEventButton *ev, gpointer data)
 {
     KtWindow *w = data;
-    VteTerminal *t = VTE_TERMINAL(wd);
+    KtTerm *t = KT_TERM(wd);
     if (ev->type != GDK_BUTTON_PRESS)
         return FALSE;
     if (ev->button == 1 && (ev->state & GDK_CONTROL_MASK)) {
-        glong cw = vte_terminal_get_char_width(t), ch = vte_terminal_get_char_height(t);
+        int cw = kt_term_get_char_width(t), ch = kt_term_get_char_height(t);
         if (cw <= 0 || ch <= 0)
             return FALSE;
         int tag;
-        char *m = vte_terminal_match_check(t, (glong)(ev->x / cw), (glong)(ev->y / ch), &tag);
+        char *m = kt_term_match_check(t, (glong)(ev->x / cw), (glong)(ev->y / ch), &tag);
         if (m) {
             open_url(m);
             g_free(m);
@@ -237,8 +205,7 @@ static gboolean on_scroll(GtkWidget *wd, GdkEventScroll *ev, gpointer data)
     return TRUE;
 }
 
-/* Dropped files become shell-quoted paths, not the file:// URIs VTE's own
- * handler would type. */
+/* Dropped files become shell-quoted paths, not file:// URIs. */
 static void on_drag_data(GtkWidget *wd, GdkDragContext *ctx, gint x, gint y, GtkSelectionData *sel,
                          guint info, guint time, gpointer data)
 {
@@ -260,7 +227,7 @@ static void on_drag_data(GtkWidget *wd, GdkDragContext *ctx, gint x, gint y, Gtk
             g_free(q);
             g_free(path);
         }
-        vte_terminal_feed_child(VTE_TERMINAL(wd), out->str, out->len);
+        kt_term_feed_child(KT_TERM(wd), out->str, out->len);
         g_string_free(out, TRUE);
         g_strfreev(uris);
     }
@@ -275,7 +242,7 @@ static void on_close_clicked(GtkButton *b, gpointer data)
     kt_window_close_tab(data, term);
 }
 
-GtkWidget *kt_tab_make_label(KtWindow *w, VteTerminal *t)
+GtkWidget *kt_tab_make_label(KtWindow *w, KtTerm *t)
 {
     GtkWidget *box = gtk_hbox_new(FALSE, 4);
     GtkWidget *label = gtk_label_new("Terminal");
@@ -302,18 +269,18 @@ GtkWidget *kt_tab_create(KtWindow *w, const char *cwd, char **argv)
     if (!url_regex)
         url_regex = g_regex_new(kUrlPattern, G_REGEX_CASELESS | G_REGEX_OPTIMIZE, 0, NULL);
 
-    GtkWidget *wd = vte_terminal_new();
-    VteTerminal *t = VTE_TERMINAL(wd);
+    GtkWidget *wd = kt_term_new();
+    KtTerm *t = KT_TERM(wd);
     kt_tab_apply_config(w, t);
-    vte_terminal_set_size(t, w->cfg.cols, w->cfg.rows);
+    kt_term_set_size(t, w->cfg.cols, w->cfg.rows);
     if (w->shrinkable)
         kt_tab_allow_shrink(t);
     if (url_regex) {
-        int tag = vte_terminal_match_add_gregex(t, url_regex, 0);
-        vte_terminal_match_set_cursor_type(t, tag, GDK_HAND2);
+        int tag = kt_term_match_add_gregex(t, url_regex);
+        kt_term_match_set_cursor_type(t, tag, GDK_HAND2);
     }
 
-    g_signal_connect(t, "window-title-changed", G_CALLBACK(on_title_changed), w);
+    g_signal_connect(t, "title-changed", G_CALLBACK(on_title_changed), w);
     g_signal_connect(t, "child-exited", G_CALLBACK(on_child_exited), w);
     g_signal_connect(t, "beep", G_CALLBACK(on_beep), w);
     g_signal_connect(t, "button-press-event", G_CALLBACK(on_button_press), w);
@@ -328,31 +295,18 @@ GtkWidget *kt_tab_create(KtWindow *w, const char *cwd, char **argv)
         shell_argv[0] = (char *)(sh && *sh ? sh : "/bin/sh");
         run = shell_argv;
     }
-    /* VTE forces TERM=xterm, which stock bashrc files (Debian/Ubuntu) don't
-     * treat as a color terminal: no colored prompt, no ls colors. env(1)
-     * execs in place, so the pid stays the child's. */
-    int nrun = 0;
-    while (run[nrun])
-        nrun++;
-    char **wrapped = g_new0(char *, nrun + 3);
-    wrapped[0] = (char *)"env";
-    wrapped[1] = (char *)"TERM=xterm-256color";
-    memcpy(&wrapped[2], run, (nrun + 1) * sizeof(char *));
-    run = wrapped;
     GPid pid = 0;
     GError *err = NULL;
     /* Login shells are not wanted (a terminal inherits the session's
-     * environment); VTE's PTY flags add the utmp/wtmp entries. */
-    if (!vte_terminal_fork_command_full(t, VTE_PTY_DEFAULT, cwd, run, NULL,
-                                        G_SPAWN_SEARCH_PATH,
-                                        NULL, NULL, &pid, &err)) {
-        char *msg = g_strdup_printf(_("Could not start \"%s\": %s"), run[2], err ? err->message : "?");
-        vte_terminal_feed(t, msg, -1);
-        vte_terminal_feed(t, "\r\n", 2);
+     * environment).  kt_term_spawn sets TERM=xterm-256color itself;
+     * no utmp/wtmp entries, which VTE's PTY flags used to add. */
+    if (!kt_term_spawn(t, cwd, run, &pid, &err)) {
+        char *msg = g_strdup_printf(_("Could not start \"%s\": %s"), run[0], err ? err->message : "?");
+        kt_term_feed(t, msg, -1);
+        kt_term_feed(t, "\r\n", 2);
         g_free(msg);
         g_clear_error(&err);
     }
-    g_free(wrapped);
     g_object_set_data(G_OBJECT(t), KEY_PID, GINT_TO_POINTER((int)pid));
     g_object_set_data(G_OBJECT(t), KEY_BORN, GSIZE_TO_POINTER((gsize)g_get_monotonic_time()));
     return wd;
@@ -360,7 +314,7 @@ GtkWidget *kt_tab_create(KtWindow *w, const char *cwd, char **argv)
 
 /* ---- rename + context menu --------------------------------------------- */
 
-void kt_tab_rename(KtWindow *w, VteTerminal *t)
+void kt_tab_rename(KtWindow *w, KtTerm *t)
 {
     GtkWidget *dlg = gtk_dialog_new_with_buttons(_("Rename tab"), GTK_WINDOW(w->win),
         GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT,
@@ -382,9 +336,9 @@ void kt_tab_rename(KtWindow *w, VteTerminal *t)
     gtk_widget_destroy(dlg);
 }
 
-static void m_copy(GtkMenuItem *i, gpointer d) { (void)i; vte_terminal_copy_clipboard(VTE_TERMINAL(d)); }
-static void m_paste(GtkMenuItem *i, gpointer d) { (void)i; vte_terminal_paste_clipboard(VTE_TERMINAL(d)); }
-static void m_selall(GtkMenuItem *i, gpointer d) { (void)i; vte_terminal_select_all(VTE_TERMINAL(d)); }
+static void m_copy(GtkMenuItem *i, gpointer d) { (void)i; kt_term_copy_clipboard(KT_TERM(d)); }
+static void m_paste(GtkMenuItem *i, gpointer d) { (void)i; kt_term_paste_clipboard(KT_TERM(d)); }
+static void m_selall(GtkMenuItem *i, gpointer d) { (void)i; kt_term_select_all(KT_TERM(d)); }
 static void m_find(GtkMenuItem *i, gpointer d) { (void)i; kt_search_show(d); }
 static void m_prefs(GtkMenuItem *i, gpointer d) { (void)i; kt_prefs_show(d); }
 static void m_rename(GtkMenuItem *i, gpointer d)
@@ -433,8 +387,8 @@ static const struct { int num; const char *name; const char *desc; } kSignals[] 
 
 static void m_signal(GtkMenuItem *i, gpointer d)
 {
-    VteTerminal *t = d;
-    int fd = vte_terminal_get_pty(t);
+    KtTerm *t = d;
+    int fd = kt_term_get_pty(t);
     pid_t pg = fd >= 0 ? tcgetpgrp(fd) : -1;
     if (pg <= 0)
         pg = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(t), KEY_PID));
@@ -442,7 +396,7 @@ static void m_signal(GtkMenuItem *i, gpointer d)
         killpg(pg, GPOINTER_TO_INT(g_object_get_data(G_OBJECT(i), "kt-signal")));
 }
 
-static GtkWidget *signal_menu(VteTerminal *t)
+static GtkWidget *signal_menu(KtTerm *t)
 {
     GtkWidget *sub = gtk_menu_new();
     for (size_t n = 0; n < G_N_ELEMENTS(kSignals); n++) {
@@ -459,13 +413,13 @@ static GtkWidget *signal_menu(VteTerminal *t)
 static void m_reset(GtkMenuItem *i, gpointer d)
 {
     (void)i;
-    vte_terminal_reset(VTE_TERMINAL(d), TRUE, TRUE);
+    kt_term_reset(KT_TERM(d));
 }
 
 static void lm_rename(GtkMenuItem *i, gpointer d)
 {
     KtWindow *w = g_object_get_data(G_OBJECT(i), "kt-window");
-    kt_tab_rename(w, VTE_TERMINAL(d));
+    kt_tab_rename(w, KT_TERM(d));
 }
 static void lm_close(GtkMenuItem *i, gpointer d)
 {
@@ -486,10 +440,10 @@ static void add_sep(GtkWidget *menu)
     gtk_menu_shell_append(GTK_MENU_SHELL(menu), gtk_separator_menu_item_new());
 }
 
-void kt_tab_popup_menu(KtWindow *w, VteTerminal *t, GdkEventButton *ev)
+void kt_tab_popup_menu(KtWindow *w, KtTerm *t, GdkEventButton *ev)
 {
     GtkWidget *menu = gtk_menu_new();
-    add_item(menu, _("_Copy"), G_CALLBACK(m_copy), t, vte_terminal_get_has_selection(t));
+    add_item(menu, _("_Copy"), G_CALLBACK(m_copy), t, kt_term_get_has_selection(t));
     add_item(menu, _("_Paste"), G_CALLBACK(m_paste), t, TRUE);
     add_item(menu, _("Select _all"), G_CALLBACK(m_selall), t, TRUE);
     add_sep(menu);
@@ -512,7 +466,7 @@ void kt_tab_popup_menu(KtWindow *w, VteTerminal *t, GdkEventButton *ev)
 }
 
 /* Context menu of a tab label: acts on that tab, not the current one. */
-void kt_tab_label_menu(KtWindow *w, VteTerminal *t, GdkEventButton *ev)
+void kt_tab_label_menu(KtWindow *w, KtTerm *t, GdkEventButton *ev)
 {
     GtkWidget *menu = gtk_menu_new();
     GtkWidget *mi = gtk_menu_item_new_with_mnemonic(_("_Rename tab..."));

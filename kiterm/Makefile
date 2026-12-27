@@ -1,6 +1,6 @@
-# kiterm - tabbed terminal emulator (GTK2 + VTE 0.28).
+# kiterm - tabbed terminal emulator (GTK2 + vendored libvterm).
 CFLAGS ?= -Wall -Wextra -O2
-PKGS := gtk+-2.0 vte
+PKGS := gtk+-2.0
 PKG_CFLAGS := $(shell pkg-config --cflags $(PKGS))
 PKG_LIBS := $(shell pkg-config --libs $(PKGS))
 
@@ -15,26 +15,33 @@ LOCALEDIR := $(DATADIR)/locale
 PKG_CFLAGS += -DLOCALEDIR='"$(LOCALEDIR)"' -DGLIB_DISABLE_DEPRECATION_WARNINGS
 # gettext is in glibc; only musl/BSD need a separate -lintl.
 LIBINTL := $(shell echo 'int main(void){return 0;}' | $(CC) -x c - -o /dev/null -lintl 2>/dev/null && echo -lintl)
-PKG_LIBS += $(LIBINTL)
+PKG_LIBS += $(LIBINTL) -lutil
 
 LINGUAS := $(shell test -f po/LINGUAS && grep -v '^\#' po/LINGUAS)
 MOFILES := $(foreach lang,$(LINGUAS),po/$(lang).mo)
 
-SRCS := kiterm.c kt_config.c kt_tab.c kt_search.c kt_prefs.c ../shared/xis_sound.c ../shared/xis_winstate.c ../shared/xis_safefile.c
+SRCS := kiterm.c kt_config.c kt_tab.c kt_search.c kt_prefs.c kt_term.c kt_sixel.c ../shared/xis_sound.c ../shared/xis_winstate.c ../shared/xis_safefile.c
 OBJS := $(SRCS:.c=.o)
-HDRS := kiterm.h kt_config.h ../shared/xis_i18n.h ../shared/xis_winstate.h
+HDRS := kiterm.h kt_config.h kt_term.h kt_sixel.h ../shared/xis_i18n.h ../shared/xis_winstate.h
+# Vendored libvterm (libvterm/VENDORED.md): pristine upstream, built
+# static.  -w only for its objects; our code keeps -Wall -Wextra.
+VTERM_SRCS := $(wildcard libvterm/src/*.c)
+VTERM_OBJS := $(VTERM_SRCS:.c=.o)
 
 all: kiterm
 
-# Checked here rather than at parse time so `make clean` works without VTE.
+# Checked here rather than at parse time so `make clean` works without GTK2.
 check-deps:
-	@pkg-config --exists $(PKGS) || { echo "kiterm: gtk+-2.0 and vte (the GTK2 one, libvte-dev 0.28) are required" >&2; exit 1; }
+	@pkg-config --exists $(PKGS) || { echo "kiterm: gtk+-2.0 (libgtk2.0-dev) is required" >&2; exit 1; }
 
-kiterm: check-deps $(OBJS)
-	$(CC) $(CFLAGS) -o $@ $(OBJS) $(PKG_LIBS)
+kiterm: check-deps $(OBJS) $(VTERM_OBJS)
+	$(CC) $(CFLAGS) -o $@ $(OBJS) $(VTERM_OBJS) $(PKG_LIBS)
 
 %.o: %.c $(HDRS)
 	$(CC) $(CFLAGS) $(PKG_CFLAGS) -c -o $@ $<
+
+libvterm/src/%.o: libvterm/src/%.c
+	$(CC) -O2 -w -Ilibvterm/include -Ilibvterm/src -c -o $@ $<
 
 pot: po/kiterm.pot
 
@@ -71,6 +78,6 @@ uninstall:
 	done
 
 clean:
-	rm -f kiterm kiterm.desktop $(OBJS) po/*.mo
+	rm -f kiterm kiterm.desktop $(OBJS) $(VTERM_OBJS) po/*.mo
 
 .PHONY: all check-deps clean install uninstall pot update-po mo

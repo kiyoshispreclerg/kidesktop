@@ -12,7 +12,7 @@ typedef struct {
     double opacity;             /* 0.1 .. 1.0 */
     GdkColor fg, bg, cursor;
     GdkColor palette[16];
-    int cursor_shape;           /* VteTerminalCursorShape */
+    int cursor_shape;           /* KT_CURSOR_SHAPE_* (kt_term.h) */
     gboolean cursor_blink;
     gboolean audible_bell;
     gboolean urgent_on_bell;

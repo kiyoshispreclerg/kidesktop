@@ -5,7 +5,6 @@
  * LC_NUMERIC on startup and pt_BR would otherwise read "0.85" as 0. */
 #include "kt_config.h"
 #include "../shared/xis_i18n.h"
-#include <vte/vte.h>
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -49,7 +48,7 @@ void kt_config_defaults(KtConfig *c)
     g_strlcpy(c->font, "Monospace 11", sizeof(c->font));
     c->scrollback = 10000;
     c->opacity = 1.0;
-    c->cursor_shape = VTE_CURSOR_SHAPE_BLOCK;
+    c->cursor_shape = 0; /* block */
     c->cursor_blink = TRUE;
     c->audible_bell = TRUE;      /* plays the sound theme's "bell"; the theme decides if it is heard */
     c->notify_done = TRUE;

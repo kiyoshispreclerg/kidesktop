@@ -4,10 +4,10 @@
 
 #include <gtk/gtk.h>
 #include <gdk/gdkkeysyms.h>
-#include <vte/vte.h>
+#include "kt_term.h"
 #include "kt_config.h"
 
-#define KITERM_VERSION "0.1.10"
+#define KITERM_VERSION "0.2.0"
 
 typedef struct KtWindow {
     GtkWidget *win;
@@ -27,9 +27,9 @@ typedef struct KtWindow {
 } KtWindow;
 
 /* kiterm.c */
-VteTerminal *kt_window_current(KtWindow *w);
+KtTerm *kt_window_current(KtWindow *w);
 void kt_window_new_tab(KtWindow *w, const char *cwd, char **argv);
-VteTerminal *kt_window_nth_term(KtWindow *w, int n);
+KtTerm *kt_window_nth_term(KtWindow *w, int n);
 void kt_window_close_tab(KtWindow *w, GtkWidget *term);
 void kt_window_apply_config(KtWindow *w);
 void kt_window_update_title(KtWindow *w);
@@ -38,19 +38,19 @@ void kt_window_spawn_self(const char *cwd);
 
 /* kt_tab.c */
 GtkWidget *kt_tab_create(KtWindow *w, const char *cwd, char **argv);
-GtkWidget *kt_tab_make_label(KtWindow *w, VteTerminal *t);
-void kt_tab_apply_config(KtWindow *w, VteTerminal *t);
-void kt_tab_allow_shrink(VteTerminal *t);
-char *kt_tab_cwd(VteTerminal *t);
-gboolean kt_tab_busy(VteTerminal *t);
-const char *kt_tab_title(VteTerminal *t);
-void kt_tab_set_attention(VteTerminal *t, gboolean on);
-void kt_tab_job_done(KtWindow *w, VteTerminal *t);
-gint64 kt_tab_age_us(VteTerminal *t);
+GtkWidget *kt_tab_make_label(KtWindow *w, KtTerm *t);
+void kt_tab_apply_config(KtWindow *w, KtTerm *t);
+void kt_tab_allow_shrink(KtTerm *t);
+char *kt_tab_cwd(KtTerm *t);
+gboolean kt_tab_busy(KtTerm *t);
+const char *kt_tab_title(KtTerm *t);
+void kt_tab_set_attention(KtTerm *t, gboolean on);
+void kt_tab_job_done(KtWindow *w, KtTerm *t);
+gint64 kt_tab_age_us(KtTerm *t);
 void kt_window_poll_update(KtWindow *w);
-void kt_tab_rename(KtWindow *w, VteTerminal *t);
-void kt_tab_label_menu(KtWindow *w, VteTerminal *t, GdkEventButton *ev);
-void kt_tab_popup_menu(KtWindow *w, VteTerminal *t, GdkEventButton *ev);
+void kt_tab_rename(KtWindow *w, KtTerm *t);
+void kt_tab_label_menu(KtWindow *w, KtTerm *t, GdkEventButton *ev);
+void kt_tab_popup_menu(KtWindow *w, KtTerm *t, GdkEventButton *ev);
 
 /* kt_search.c */
 void kt_search_init(KtWindow *w, GtkWidget *vbox);
