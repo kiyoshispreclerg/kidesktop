@@ -752,7 +752,7 @@ int scan_all_apps(DesktopApp *out, int max)
 /* ---- kisession.conf ----------------------------------------------------- */
 
 const KisessionServiceDef KISESSION_SERVICES[] = {
-    {"dbus", N_("Barramento de sessao (D-Bus) + ambiente de ativacao"), 1},
+    {"dbus", N_("Barramento de sessao (D-Bus) + ambiente de ativacao (vale a partir do proximo login)"), 1},
     {"a11y", N_("Acessibilidade (barramento AT-SPI; vale a partir do proximo login)"), 0},
     {"xisguard", N_("Permissoes XNOTIFY"), 1},
     {"kiconfd", N_("Daemon de tema/cursor/configuracoes"), 1},

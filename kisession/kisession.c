@@ -80,7 +80,7 @@
 #include <unistd.h>
 #include "../shared/xis_safefile.h"
 
-#define KISESSION_VERSION "0.1.25"
+#define KISESSION_VERSION "0.1.26"
 
 #define MAX_ARGS 16
 #define MAX_PIDS_PER_SVC 4
@@ -1802,7 +1802,7 @@ static void reap_children(void)
             handle_wm_exit(idx);
             break;
         case SVC_SUPERVISED:
-            if (g_state[idx].n_pids == 0 &&
+            if (g_state[idx].enabled && g_state[idx].n_pids == 0 &&
                 !(strcmp(SERVICES[idx].name, "xisdesk") == 0 &&
                   adopt_xisdesk_replacement(idx, pid))) {
                 schedule_restart(idx);
@@ -1893,6 +1893,11 @@ static void reload_config(void)
             fprintf(stderr, "kisession: service '%s' enabled\n", SERVICES[i].name);
             g_state[i].fail_count = 0;
             g_state[i].next_start = 0;
+            /* A oneshot that already ran this session (kicomp toggled
+             * off, xisguard exited) must run again when re-enabled:
+             * oneshot_done means "started once since it was enabled",
+             * not "once per session". */
+            g_state[i].oneshot_done = 0;
         } else {
             fprintf(stderr, "kisession: service '%s' disabled\n", SERVICES[i].name);
             stop_service(i, SIGTERM);
