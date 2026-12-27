@@ -834,6 +834,41 @@ void kisession_load(KisessionConfig *c)
     fclose(f);
 }
 
+/* SIGHUP to the running kisession, by the pidfile it writes for exactly
+ * this (xisserve's "Sair" finds it the same way), verifying /proc/<pid>/comm
+ * so a stale pidfile can never signal a recycled pid. Falls back to the
+ * pkill-by-name path when there is no usable pidfile. */
+static void signal_kisession(void)
+{
+    const char *runtime = getenv("XDG_RUNTIME_DIR");
+    char path[PATH_MAX];
+    if (runtime && *runtime && fmt_fits(path, sizeof(path), "%s/kisession.pid", runtime)) {
+        FILE *f = fopen(path, "r");
+        int pid = 0;
+        if (f) {
+            if (fscanf(f, "%d", &pid) != 1) {
+                pid = 0;
+            }
+            fclose(f);
+        }
+        if (pid > 1 && fmt_fits(path, sizeof(path), "/proc/%d/comm", pid)) {
+            f = fopen(path, "r");
+            char comm[64] = "";
+            if (f) {
+                if (!fgets(comm, sizeof(comm), f)) {
+                    comm[0] = '\0';
+                }
+                fclose(f);
+            }
+            comm[strcspn(comm, "\n")] = '\0';
+            if (strcmp(comm, "kisession") == 0 && kill(pid, SIGHUP) == 0) {
+                return;
+            }
+        }
+    }
+    signal_daemon("kisession");
+}
+
 void kisession_save(const KisessionConfig *c)
 {
     char path[PATH_MAX];
@@ -854,7 +889,7 @@ void kisession_save(const KisessionConfig *c)
                 c->enabled[i], KISESSION_SERVICES[i].doc);
     }
     xis_write_commit(f, tmp, path, xis_check_lines);
-    signal_daemon("kisession");
+    signal_kisession();
 }
 
 
