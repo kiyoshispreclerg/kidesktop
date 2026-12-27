@@ -436,13 +436,31 @@ static void add_fact(GtkWidget *box, const char *label, const char *value)
     g_free(markup);
     gtk_label_set_line_wrap(GTK_LABEL(lbl), TRUE);
     gtk_misc_set_alignment(GTK_MISC(lbl), 0.0, 0.0);
-    /* GtkLabel only actually wraps once it has a fixed width to wrap
-     * against -- left to negotiate its own size inside a plain vbox, it
-     * requests one unbroken line and gets clipped instead by whatever
-     * width the sysinfo panel ends up with. */
-    gtk_widget_set_size_request(lbl, 460, -1);
+    /* Wrap against whatever width the panel actually gets, not a
+     * fixed one: facts_box_allocated() below pins each label's
+     * request to the box's allocated width. (width_chars would cap
+     * the wrap at that many characters even when allocated more,
+     * and no request at all makes the label ask for one unbroken
+     * line and clip.) */
     gtk_label_set_selectable(GTK_LABEL(lbl), TRUE);
-    gtk_box_pack_start(GTK_BOX(box), lbl, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(box), lbl, TRUE, TRUE, 0);
+}
+
+/* Pin every fact label's width request to the facts box's allocated
+ * width, so line-wrap breaks at the window's real edge and reflows
+ * on resize. */
+static void facts_box_allocated(GtkWidget *box, GtkAllocation *alloc, gpointer data)
+{
+    (void)data;
+    GList *children = gtk_container_get_children(GTK_CONTAINER(box));
+    for (GList *l = children; l; l = l->next) {
+        GtkWidget *lbl = l->data;
+        int cur = -1;
+        gtk_widget_get_size_request(lbl, &cur, NULL);
+        if (cur != alloc->width)
+            gtk_widget_set_size_request(lbl, alloc->width, -1);
+    }
+    g_list_free(children);
 }
 
 /* Set by kiconf/Makefile from ../VERSION; the fallback only matters for
@@ -453,8 +471,26 @@ static void add_fact(GtkWidget *box, const char *label, const char *value)
 
 GtkWidget *build_sobre_tab(void)
 {
+    /* Logo column on the left (~200px), facts flowing over the rest
+     * of the window's width. */
+    GtkWidget *outer = gtk_hbox_new(FALSE, 16);
+    gtk_container_set_border_width(GTK_CONTAINER(outer), 12);
+
+    GtkWidget *logo_box = gtk_vbox_new(FALSE, 8);
+    gtk_widget_set_size_request(logo_box, 200, -1);
+    GdkPixbuf *logo = gtk_icon_theme_load_icon(gtk_icon_theme_get_default(),
+                                               "kidesktop-ki-green", 160, 0, NULL);
+    if (logo) {
+        GtkWidget *img = gtk_image_new_from_pixbuf(logo);
+        g_object_unref(logo);
+        gtk_misc_set_alignment(GTK_MISC(img), 0.5, 0.0);
+        gtk_box_pack_start(GTK_BOX(logo_box), img, FALSE, FALSE, 0);
+    }
+    gtk_box_pack_start(GTK_BOX(outer), logo_box, FALSE, FALSE, 0);
+
     GtkWidget *box = gtk_vbox_new(FALSE, 8);
-    gtk_container_set_border_width(GTK_CONTAINER(box), 12);
+    g_signal_connect(box, "size-allocate", G_CALLBACK(facts_box_allocated), NULL);
+    gtk_box_pack_start(GTK_BOX(outer), box, TRUE, TRUE, 0);
 
     char user[NAME_LEN], host[NAME_LEN], distro[256], kernel[256];
     char xserver[256], ram[64], cpu[320], gpu[1024];
@@ -487,5 +523,6 @@ GtkWidget *build_sobre_tab(void)
     add_fact(box, "Memoria RAM:", ram);
     add_fact(box, "GPU:", gpu);
 
-    return box;
+    /* Scroll when the facts are taller than the window. */
+    return scrolled_with_footer(outer, NULL);
 }
