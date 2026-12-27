@@ -74,6 +74,27 @@ struct VTermState
    * width, and the next row is a continuation of the same logical
    * line, not a new line. */
   int phantom_newline;
+  /* kiterm local patch: the last glyph wrapped from pending wrap
+   * onto a fresh row (readline writes prompt + one input char +
+   * CRLF when the prompt length equals the width); an immediate
+   * CRLF then continues the same logical line. */
+  int wrap_glyph_newline;
+  /* Column to restore when suppressing the LF of that CRLF
+   * (the wrapped glyph's end), or -1 for pending wrap. */
+  int phantom_newline_col;
+  /* A suppressed LF (above): 1 = pending wrap, 2 = wrapped
+   * glyph.  Readline follows it with CR; that CR must advance
+   * to the next row in case 1 and be ignored in case 2. */
+  int suppressed_newline;
+  /* kiterm local patch: CR arrived with the cursor in the last
+   * column but not at pending wrap (one blank cell left).
+   * Readline breaks a prompt that would exactly fill the width
+   * after cols-1 chars with CRLF CR; that break is a wrap of
+   * the same logical line, not a hard newline.  An immediate
+   * LF tentatively marks the next row as a continuation; the
+   * following CR confirms it, anything else unmarks it. */
+  int crlf_at_edge;
+  int crlf_wrap_row; /* tentative continuation row, or -1 */
 
   int scrollregion_top;
   int scrollregion_bottom; /* -1 means unbounded */

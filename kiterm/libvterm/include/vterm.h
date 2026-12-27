@@ -565,6 +565,28 @@ void *vterm_screen_get_unrecognised_fbdata(VTermScreen *screen);
 
 void vterm_screen_enable_reflow(VTermScreen *screen, bool reflow);
 
+/* kiterm local patch: cursor placement on reflow.  Default (0):
+ * preserve the cursor's segment offset within its logical line,
+ * which is what readline's classic SIGWINCH redraw expects (it
+ * clears the previous prompt layout upwards from the cursor).
+ * With 1, the cursor goes to the first row of its logical line
+ * instead: newer readline redraws the prompt with a bare
+ * CR + erase-line + prompt, with no cursor-up, so it expects the
+ * cursor on the prompt's first row when SIGWINCH arrives; with
+ * segment offset preserved, growing back from a wrapped prompt
+ * strands the cursor below the prompt and the redraw writes a
+ * second copy there.  The consumer picks per child by observing
+ * its redraw style.  Primary buffer only. */
+void vterm_screen_set_cursor_line_start_on_resize(VTermScreen *screen, bool line_start);
+
+/* kiterm local patch: the bottom scrollback line flows into the
+ * screen top, and the screen part has since been rewritten in
+ * place (readline prompt redraw), so the scrollback head is a
+ * stale copy: drop it instead of backfilling it on grow, then
+ * call vterm_screen_sb_head_dropped(). */
+int  vterm_screen_sb_head_stale(VTermScreen *screen);
+void vterm_screen_sb_head_dropped(VTermScreen *screen);
+
 // Back-compat alias for the brief time it was in 0.3-RC1
 #define vterm_screen_set_reflow  vterm_screen_enable_reflow
 

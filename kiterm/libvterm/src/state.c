@@ -269,10 +269,27 @@ static void set_lineinfo(VTermState *state, int row, int force, int dwl, int dhl
     state->lineinfo[row] = info;
 }
 
+/* kiterm local patch: resolve a tentative CRLF-at-edge wrap
+ * (see crlf_at_edge in vterm_internal.h) as a hard newline:
+ * the next input was not the CR that confirms the wrap. */
+static void crlf_wrap_unmark(VTermState *state)
+{
+  if(state->crlf_wrap_row > 0) {
+    int row = state->crlf_wrap_row - 1;
+    if(row < state->rows && state->pos.row == row)
+      state->lineinfo[row].continuation = 0;
+    state->crlf_wrap_row = 0;
+  }
+  state->crlf_at_edge = 0;
+}
+
 static int on_text(const char bytes[], size_t len, void *user)
 {
   VTermState *state = user;
   state->phantom_newline = 0;
+  state->wrap_glyph_newline = 0;
+  state->suppressed_newline = 0;
+  crlf_wrap_unmark(state);
 
   VTermPos oldpos = state->pos;
 
@@ -385,11 +402,17 @@ static int on_text(const char bytes[], size_t len, void *user)
     printf("}, onscreen width %d\n", width);
 #endif
 
+    state->wrap_glyph_newline = 0;
     if(state->at_phantom || state->pos.col + width > THISROWWIDTH(state)) {
+      int was_phantom = state->at_phantom;
       linefeed(state);
       state->pos.col = 0;
       state->at_phantom = 0;
       state->lineinfo[state->pos.row].continuation = 1;
+      /* kiterm local patch: remember a lone glyph that wrapped
+       * from pending wrap; see wrap_glyph_newline. */
+      if(was_phantom && width == 1)
+        state->wrap_glyph_newline = 1;
     }
 
     if(state->mode.insert) {
@@ -453,6 +476,13 @@ static int on_control(unsigned char control, void *user)
 
   VTermPos oldpos = state->pos;
 
+  if(control != 0x0a && control != 0x0b && control != 0x0c &&
+     control != 0x0d) {
+    state->wrap_glyph_newline = 0;
+    state->suppressed_newline = 0;
+    crlf_wrap_unmark(state);
+  }
+
   switch(control) {
   case 0x07: // BEL - ECMA-48 8.3.3
     if(state->callbacks && state->callbacks->bell)
@@ -472,31 +502,90 @@ static int on_control(unsigned char control, void *user)
   case 0x0b: // VT
   case 0x0c: // FF
     {
-      /* kiterm local patch: a linefeed at pending wrap (or right
-       * after the CR of a CRLF at pending wrap) continues the
-       * same logical line.  Readline emits exactly that when the
-       * prompt fills the width; treating the next row as a new
-       * line split the prompt in two for reflow/selection and
-       * made resize redraws duplicate it. */
-      int continuation = state->at_phantom || state->phantom_newline;
-      int old_row = state->pos.row;
-      int scrolled = state->pos.row == SCROLLREGION_BOTTOM(state) - 1;
-      state->at_phantom = 0;
-      state->phantom_newline = 0;
+      /* kiterm local patch: suppress a linefeed at pending wrap,
+       * right after the CR of a CRLF at pending wrap, or right
+       * after a lone glyph wrapped from pending wrap.  Readline
+       * emits CRLF in exactly those spots when the prompt fills
+       * (or equals) the width, forcing the wrap it thinks has
+       * not happened; honouring it creates an extra row its
+       * layout model does not count, so the next resize redraw
+       * clears one row too few and the prompt duplicates every
+       * shrink/grow cycle.  Suppressing keeps the layout the
+       * program modelled: the next glyph wraps naturally, or
+       * continues after the wrapped glyph. */
+      if(state->at_phantom || state->phantom_newline ||
+         state->wrap_glyph_newline) {
+        if(state->phantom_newline &&
+           state->phantom_newline_col >= 0) {
+          state->pos.col = state->phantom_newline_col;
+          state->suppressed_newline = 2;
+        }
+        else if(state->wrap_glyph_newline) {
+          state->suppressed_newline = 2;
+        }
+        else {
+          state->pos.col = THISROWWIDTH(state) - 1;
+          state->at_phantom = 1;
+          state->suppressed_newline = 1;
+        }
+        state->phantom_newline = 0;
+        state->wrap_glyph_newline = 0;
+        break;
+      }
       linefeed(state);
-      if(continuation && (scrolled || state->pos.row != old_row))
+      /* kiterm local patch: CRLF with the cursor in the last
+       * column (readline breaking a prompt that would exactly
+       * fill the width after cols-1 chars): tentatively mark
+       * the new row as a continuation of the same logical
+       * line.  The CR readline emits next confirms it; any
+       * other input unmarks it (crlf_wrap_unmark).  Without
+       * this the break is a hard newline, so on the next
+       * shrink the first segment reflows into two rows and
+       * readline's cleanup, which counts its own layout rows,
+       * leaves the top segment behind -- one duplicated
+       * prompt line above the real one per crossing. */
+      if(state->crlf_at_edge) {
         state->lineinfo[state->pos.row].continuation = 1;
+        state->crlf_wrap_row = state->pos.row + 1;
+        state->crlf_at_edge = 0;
+      }
     }
     if(state->mode.newline)
       state->pos.col = 0;
     break;
 
   case 0x0d: // CR - ECMA-48 8.3.15
+    /* kiterm local patch: CR right after a suppressed LF (the
+     * readline CRLF CR pattern) completes the forced wrap in
+     * the pending-wrap case and is ignored after a wrapped
+     * glyph, where the rest of the line continues after it. */
+    if(state->suppressed_newline == 1) {
+      state->suppressed_newline = 0;
+      state->at_phantom = 0;
+      linefeed(state);
+      state->pos.col = 0;
+      state->lineinfo[state->pos.row].continuation = 1;
+      break;
+    }
+    if(state->suppressed_newline == 2) {
+      state->suppressed_newline = 0;
+      break;
+    }
+    /* kiterm local patch: this CR confirms a tentative
+     * CRLF-at-edge wrap; keep the continuation mark. */
+    state->crlf_wrap_row = 0;
     /* kiterm local patch: CR cancels pending wrap (the next glyph
      * overwrites this row, it does not wrap first), remembering
-     * it only for an immediately following LF. */
-    state->phantom_newline = state->at_phantom;
+     * it only for an immediately following LF.  Also remember a
+     * CR in the last column for the CRLF CR wrap above. */
+    state->crlf_at_edge = !state->at_phantom &&
+      state->pos.col >= THISROWWIDTH(state) - 1;
+    state->phantom_newline = state->at_phantom ||
+      state->wrap_glyph_newline;
+    state->phantom_newline_col = state->wrap_glyph_newline
+      ? state->pos.col : -1;
     state->at_phantom = 0;
+    state->wrap_glyph_newline = 0;
     state->pos.col = 0;
     break;
 
@@ -552,7 +641,9 @@ static int on_control(unsigned char control, void *user)
     return 0;
   }
 
-  updatecursor(state, &oldpos, 1);
+  /* kiterm local patch: a suppressed LF restored pending wrap;
+   * do not let updatecursor cancel it again. */
+  updatecursor(state, &oldpos, !state->suppressed_newline);
 
 #ifdef DEBUG
   if(state->pos.row < 0 || state->pos.row >= state->rows ||
@@ -613,6 +704,9 @@ static int on_escape(const char *bytes, size_t len, void *user)
 {
   VTermState *state = user;
   state->phantom_newline = 0;
+  state->wrap_glyph_newline = 0;
+  state->suppressed_newline = 0;
+  crlf_wrap_unmark(state);
 
   /* Easier to decode this from the first byte, even though the final
    * byte terminates it
@@ -949,6 +1043,9 @@ static int on_csi(const char *leader, const long args[], int argcount, const cha
 {
   VTermState *state = user;
   state->phantom_newline = 0;
+  state->wrap_glyph_newline = 0;
+  state->suppressed_newline = 0;
+  crlf_wrap_unmark(state);
   int leader_byte = 0;
   int intermed_byte = 0;
   int cancel_phantom = 1;
@@ -1973,6 +2070,8 @@ static int on_resize(int rows, int cols, void *user)
 {
   VTermState *state = user;
   VTermPos oldpos = state->pos;
+  state->crlf_at_edge = 0;
+  state->crlf_wrap_row = 0;
 
   if(cols != state->cols) {
     unsigned char *newtabstops = vterm_allocator_malloc(state->vt, (cols + 7) / 8);

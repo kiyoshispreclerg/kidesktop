@@ -22,7 +22,7 @@ MOFILES := $(foreach lang,$(LINGUAS),po/$(lang).mo)
 
 SRCS := kiterm.c kt_config.c kt_tab.c kt_search.c kt_prefs.c kt_term.c kt_sixel.c ../shared/xis_sound.c ../shared/xis_winstate.c ../shared/xis_safefile.c
 OBJS := $(SRCS:.c=.o)
-HDRS := kiterm.h kt_config.h kt_term.h kt_sixel.h ../shared/xis_i18n.h ../shared/xis_winstate.h
+HDRS := kiterm.h kt_config.h kt_term.h kt_sixel.h ../shared/xis_i18n.h ../shared/xis_winstate.h libvterm/include/vterm.h
 # Vendored libvterm (libvterm/VENDORED.md): upstream plus documented
 # local patches, built static.  -w only for its objects; our code
 # keeps -Wall -Wextra.
@@ -41,7 +41,7 @@ kiterm: check-deps $(OBJS) $(VTERM_OBJS)
 %.o: %.c $(HDRS)
 	$(CC) $(CFLAGS) $(PKG_CFLAGS) -c -o $@ $<
 
-libvterm/src/%.o: libvterm/src/%.c
+libvterm/src/%.o: libvterm/src/%.c $(wildcard libvterm/include/*.h libvterm/src/*.h)
 	$(CC) -O2 -w -Ilibvterm/include -Ilibvterm/src -c -o $@ $<
 
 pot: po/kiterm.pot

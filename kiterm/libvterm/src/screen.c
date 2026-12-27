@@ -60,6 +60,7 @@ struct VTermScreen
 
   unsigned int global_reverse : 1;
   unsigned int reflow : 1;
+  unsigned int cursor_line_start_on_resize : 1; /* kiterm local patch */
 
   /* Primary and Altscreen. buffers[1] is lazily allocated as needed */
   ScreenCell *buffers[2];
@@ -69,6 +70,15 @@ struct VTermScreen
 
   /* buffer for a single screen row used in scrollback storage callbacks */
   VTermScreenCell *sb_buffer;
+
+  /* kiterm local patch: bottom scrollback line flows into the
+   * screen top (live), and the screen part has since been
+   * rewritten in place (stale): the scrollback head is then a
+   * stale copy the consumer should drop instead of backfilling.
+   * Scrolling output does not mark stale; only putglyph/erase
+   * on the continuation top row does. */
+  int sb_head_live;
+  int sb_head_stale;
 
   ScreenPen pen;
 };
@@ -170,10 +180,21 @@ static void damagescreen(VTermScreen *screen)
   damagerect(screen, rect);
 }
 
+static void sb_head_maybe_stale(VTermScreen *screen, int row)
+{
+  if(row == 0 && screen->sb_head_live &&
+     screen->buffer == screen->buffers[BUFIDX_PRIMARY]) {
+    const VTermLineInfo *top = vterm_state_get_lineinfo(screen->state, 0);
+    if(top && top->continuation)
+      screen->sb_head_stale = 1;
+  }
+}
+
 static int putglyph(VTermGlyphInfo *info, VTermPos pos, void *user)
 {
   VTermScreen *screen = user;
   ScreenCell *cell = getcell(screen, pos.row, pos.col);
+  sb_head_maybe_stale(screen, pos.row);
 
   if(!cell)
     return 0;
@@ -283,6 +304,7 @@ static int moverect_user(VTermRect dest, VTermRect src, void *user)
 static int erase_internal(VTermRect rect, int selective, void *user)
 {
   VTermScreen *screen = user;
+  sb_head_maybe_stale(screen, rect.start_row);
 
   for(int row = rect.start_row; row < screen->state->rows && row < rect.end_row; row++) {
     const VTermLineInfo *info = vterm_state_get_lineinfo(screen->state, row);
@@ -577,6 +599,19 @@ static void sb_push_cells(VTermScreen *screen, int cols,
     (*screen->callbacks->sb_pushline2)(cols, cells, wraps, screen->cbdata);
   else if(screen->callbacks->sb_pushline)
     (*screen->callbacks->sb_pushline)(cols, cells, screen->cbdata);
+  screen->sb_head_live = wraps;
+  screen->sb_head_stale = 0;
+}
+
+int vterm_screen_sb_head_stale(VTermScreen *screen)
+{
+  return screen->sb_head_stale;
+}
+
+void vterm_screen_sb_head_dropped(VTermScreen *screen)
+{
+  screen->sb_head_live = 0;
+  screen->sb_head_stale = 0;
 }
 
 /* Push one row of an arbitrary buffer (not necessarily the active
@@ -714,15 +749,29 @@ static void resize_buffer(VTermScreen *screen, int bufidx, int new_rows, int new
 
     /* kiterm local patch: cursor mapping preserves the cursor's
      * segment offset within its logical line (and its column,
-     * clamped), not its logical cell position.  Readline redraws
-     * the prompt on SIGWINCH by clearing the previous layout --
-     * CR, erase, cursor-up (previous prompt lines - 1) -- from
-     * wherever the cursor is.  If reflow first moves the cursor
-     * to the prompt's new logical end, that clearing misses the
-     * first segment(s) and the prompt duplicates at every resize
-     * step, concatenating fragments.  Keeping the offset the
-     * program last saw makes its clearing land exactly on the
-     * old segments, which its rewrite then overwrites. */
+     * clamped), not its logical cell position.  Classic readline
+     * redraws the prompt on SIGWINCH by clearing the previous
+     * layout -- CR, erase, cursor-up (previous prompt lines - 1)
+     * -- from wherever the cursor is.  If reflow first moves the
+     * cursor to the prompt's new logical end, that clearing
+     * misses the first segment(s) and the prompt duplicates at
+     * every resize step, concatenating fragments.  Keeping the
+     * offset the program last saw makes its clearing land exactly
+     * on the old segments, which its rewrite then overwrites.
+     *
+     * Newer readline instead redraws with a bare CR + erase-line
+     * + prompt and no cursor-up at all (verified from a real
+     * diagnostic log: every SIGWINCH redraw was exactly that).
+     * That style expects the cursor on the prompt's first row:
+     * shrinking works either way (offset 0), but growing back
+     * from a wrapped prompt strands a segment-offset cursor on a
+     * blank row below the collapsed prompt, and the redraw
+     * writes a second prompt there -- one copy per cycle.  The
+     * two styles are incompatible, so the consumer selects with
+     * vterm_screen_set_cursor_line_start_on_resize() after
+     * observing the child's redraw; line-start mode puts the
+     * cursor on the first row of its logical line (primary
+     * buffer only). */
     int cursor_offset = -1;
     if(old_cursor.row >= old_row_start && old_cursor.row <= old_row_end)
       cursor_offset = old_cursor.row - old_row_start;
@@ -832,12 +881,12 @@ static void resize_buffer(VTermScreen *screen, int bufidx, int new_rows, int new
       }
 
       if(cursor_offset >= 0) {
-        /* Virtual line start is -head_segs; clamp onto screen. */
-        new_cursor.row = cursor_offset - head_segs;
-        if(new_cursor.row < 0)
-          new_cursor.row = 0;
-        if(new_cursor.row >= new_rows)
-          new_cursor.row = new_rows - 1;
+        /* Virtual line start is -head_segs.  Row may fall outside
+         * the grid; the shift at the end of resize_buffer makes
+         * room instead of clamping, which would break the
+         * segment-offset invariant readline relies on. */
+        new_cursor.row = (screen->cursor_line_start_on_resize &&
+          bufidx == BUFIDX_PRIMARY ? 0 : cursor_offset) - head_segs;
         new_cursor.col = old_cursor.col;
         if(new_cursor.col >= new_cols)
           new_cursor.col = new_cols - 1;
@@ -872,11 +921,12 @@ static void resize_buffer(VTermScreen *screen, int bufidx, int new_rows, int new
       new_lineinfo[row].continuation = seg > 0 || top_continuation;
     }
     if(cursor_offset >= 0) {
-      new_cursor.row = new_row_start + cursor_offset;
-      if(new_cursor.row >= new_rows)
-        new_cursor.row = new_rows - 1;
-      if(new_cursor.row < 0)
-        new_cursor.row = 0;
+      /* Row may fall below the grid when the line rewraps to
+       * fewer segments than the cursor offset (grow) and the
+       * line sits at the bottom; shifted into view below. */
+      new_cursor.row = new_row_start +
+        (screen->cursor_line_start_on_resize &&
+         bufidx == BUFIDX_PRIMARY ? 0 : cursor_offset);
       new_cursor.col = old_cursor.col;
       if(new_cursor.col >= new_cols)
         new_cursor.col = new_cols - 1;
@@ -920,8 +970,13 @@ static void resize_buffer(VTermScreen *screen, int bufidx, int new_rows, int new
       else
         popped = screen->callbacks->sb_popline(old_cols,
             screen->sb_buffer, screen->cbdata);
-      if(!popped)
+      if(!popped) {
+        screen->sb_head_live = 0;
+        screen->sb_head_stale = 0;
         break;
+      }
+      screen->sb_head_live = continuation;
+      screen->sb_head_stale = 0;
 
       int src_cols = screen->callbacks->sb_popline2 ? new_cols : old_cols;
       VTermPos pos = { .row = new_row };
@@ -979,6 +1034,55 @@ static void resize_buffer(VTermScreen *screen, int bufidx, int new_rows, int new
         clearcell(screen, &new_buffer[new_row * new_cols + col]);
       new_lineinfo[new_row] = (VTermLineInfo){ 0 };
     }
+  }
+
+  /* kiterm local patch: make room for the offset-preserved
+   * cursor instead of clamping it.  Readline clears the previous
+   * prompt layout by moving up (previous lines - 1) from the
+   * cursor; if reflow clamped the cursor to the bottom row
+   * (grow with the prompt at the bottom of a short window) or
+   * the top, that clearing lands on the wrong rows and every
+   * shrink/grow cycle leaves another copy of the prompt, with
+   * fragments below the cursor.  Shifting the whole buffer
+   * keeps cursor_row - line_start_row == segment offset. */
+  if(active && new_cursor.row >= new_rows) {
+    int shift = new_cursor.row - (new_rows - 1);
+    if(shift > new_rows)
+      shift = new_rows;
+    if(bufidx == BUFIDX_PRIMARY && screen->callbacks &&
+       (screen->callbacks->sb_pushline2 ||
+        screen->callbacks->sb_pushline)) {
+      for(int row = 0; row < shift; row++) {
+        int wraps = row + 1 < new_rows &&
+          new_lineinfo[row + 1].continuation;
+        sb_push_buffer_row(screen, new_buffer, new_cols, row, wraps);
+      }
+    }
+    memmove(&new_buffer[0], &new_buffer[shift * new_cols],
+        (new_rows - shift) * new_cols * sizeof(ScreenCell));
+    memmove(&new_lineinfo[0], &new_lineinfo[shift],
+        (new_rows - shift) * sizeof(new_lineinfo[0]));
+    for(int row = new_rows - shift; row < new_rows; row++) {
+      for(int col = 0; col < new_cols; col++)
+        clearcell(screen, &new_buffer[row * new_cols + col]);
+      new_lineinfo[row] = (VTermLineInfo){ 0 };
+    }
+    new_cursor.row -= shift;
+  }
+  if(active && new_cursor.row < 0) {
+    int shift = -new_cursor.row;
+    if(shift > new_rows)
+      shift = new_rows;
+    memmove(&new_buffer[shift * new_cols], &new_buffer[0],
+        (new_rows - shift) * new_cols * sizeof(ScreenCell));
+    memmove(&new_lineinfo[shift], &new_lineinfo[0],
+        (new_rows - shift) * sizeof(new_lineinfo[0]));
+    for(int row = 0; row < shift; row++) {
+      for(int col = 0; col < new_cols; col++)
+        clearcell(screen, &new_buffer[row * new_cols + col]);
+      new_lineinfo[row] = (VTermLineInfo){ 0 };
+    }
+    new_cursor.row += shift;
   }
 
   vterm_allocator_free(screen->vt, old_buffer);
@@ -1134,6 +1238,7 @@ static VTermScreen *screen_new(VTerm *vt)
 
   screen->global_reverse = false;
   screen->reflow = false;
+  screen->cursor_line_start_on_resize = false;
 
   screen->callbacks = NULL;
   screen->cbdata    = NULL;
@@ -1293,6 +1398,12 @@ VTermScreen *vterm_obtain_screen(VTerm *vt)
 void vterm_screen_enable_reflow(VTermScreen *screen, bool reflow)
 {
   screen->reflow = reflow;
+}
+
+/* kiterm local patch: see vterm.h. */
+void vterm_screen_set_cursor_line_start_on_resize(VTermScreen *screen, bool line_start)
+{
+  screen->cursor_line_start_on_resize = line_start;
 }
 
 #undef vterm_screen_set_reflow

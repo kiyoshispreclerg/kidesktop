@@ -27,6 +27,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <pty.h>
 #include <signal.h>
 #include <stdlib.h>
@@ -129,6 +130,9 @@ struct _KtTerm {
                                  * onto the scrollback afterwards */
     int pop_queue_count;
     guint sb_rewrap_id;         /* debounce for sb_rewrap_all */
+    guint winsize_id;           /* debounce for TIOCSWINSZ */
+    int redraw_scan;            /* SIGWINCH redraw classifier state,
+                                 * -1 = not awaiting a redraw */
 
     /* selection (see SelPos) */
     gboolean sel_active;
@@ -413,10 +417,37 @@ static void sb_append_line(KtTerm *t, int cols,
                      reverse_video);
 }
 
+/* Drop the bottom scrollback logical line when it is the stale
+ * head of the screen-top line: the program rewrote the visible
+ * part (readline redrawing the prompt after a resize pushed the
+ * head), so backfilling the head on a later grow would resurrect
+ * a copy of the prompt above the live one, cycle after cycle. */
+static void sb_drop_stale_head(KtTerm *t)
+{
+    if (!vterm_screen_sb_head_stale(t->screen) || t->sb_count == 0)
+        return;
+    int first = t->sb_count - 1;
+    while (first > 0 && sb_at(t, first - 1)->wraps)
+        first--;
+    int dropped = t->sb_count - first;
+    for (int i = first; i < t->sb_count; i++) {
+        free(sb_at(t, i)->cells);
+        sb_at(t, i)->cells = NULL;
+    }
+    t->sb_count = first;
+    t->sb_total -= dropped;
+    if (t->scroll_off > t->sb_count)
+        t->scroll_off = t->sb_count;
+    if (t->sel_active && t->sel_start.line < t->sb_total + dropped)
+        clear_selection(t);
+    vterm_screen_sb_head_dropped(t->screen);
+}
+
 static int sb_push_common(KtTerm *t, int cols,
                           const VTermScreenCell *cells, int wraps,
                           int exact_wraps)
 {
+    sb_drop_stale_head(t);
     t->sb_total++;
     if (t->scrollback_max > 0) {
         if (!exact_wraps) {
@@ -554,6 +585,8 @@ static int cb_sb_popline2(int cols, VTermScreenCell *cells,
                           int *continuation, void *user)
 {
     KtTerm *t = user;
+    if (t->pop_queue_count == 0)
+        sb_drop_stale_head(t);
     if (t->pop_queue_count == 0) {
         if (t->sb_count == 0)
             return 0;
@@ -730,6 +763,7 @@ static void clear_scrollback(KtTerm *t)
     t->sb_count = 0;
     t->sb_head = 0;
     t->scroll_off = 0;
+    vterm_screen_sb_head_dropped(t->screen);
     clear_selection(t);
     /* Images anchored in the scrollback go with it; ones still on
      * the screen (anchor at or below the screen top) stay. */
@@ -1064,6 +1098,43 @@ static void feed_bytes(KtTerm *t, const char *buf, size_t len)
         snap_to_bottom(t);
 }
 
+/* Classify the child's SIGWINCH redraw style from the first
+ * output after a TIOCSWINSZ, and pick the reflow cursor model
+ * that style expects (see vterm_screen_set_cursor_line_start_
+ * on_resize).  Classic readline clears the previous prompt
+ * layout upwards: CR ESC[K CR ...  Newer readline redraws with
+ * a bare CR ESC[K + prompt, no cursor-up and no second CR --
+ * verified from a diagnostic log on a real machine, where every
+ * redraw was exactly that and the segment-offset cursor left a
+ * fresh prompt copy below the real one on every grow.  The two
+ * styles need incompatible cursor placement, so observe and
+ * adapt; reclassify on every winsize, so exec'ing a different
+ * shell re-teaches it.  Anything that does not start with the
+ * readline signature leaves the current model alone. */
+static void classify_redraw(KtTerm *t, const char *buf, size_t len)
+{
+    static const char sig[] = "\r\x1b[K";
+    for (size_t i = 0; i < len && t->redraw_scan >= 0; i++) {
+        unsigned char c = (unsigned char)buf[i];
+        if (t->redraw_scan < 4) {
+            if (c != (unsigned char)sig[t->redraw_scan]) {
+                t->redraw_scan = -1;
+                return;
+            }
+            t->redraw_scan++;
+        } else {
+            /* Byte after CR ESC[K: a second CR is the classic
+             * clear-upwards redraw; anything else (OSC title,
+             * SGR, prompt text) is the bare redraw. */
+            if (!t->altscreen)
+                vterm_screen_set_cursor_line_start_on_resize(
+                    t->screen, c != '\r');
+            t->redraw_scan = -1;
+            return;
+        }
+    }
+}
+
 static gboolean on_pty_readable(GIOChannel *chan, GIOCondition cond,
                                 gpointer user)
 {
@@ -1072,8 +1143,10 @@ static gboolean on_pty_readable(GIOChannel *chan, GIOCondition cond,
     gsize n = 0;
     GError *err = NULL;
     GIOStatus st = g_io_channel_read_chars(chan, buf, sizeof(buf), &n, &err);
-    if (st == G_IO_STATUS_NORMAL && n > 0)
+    if (st == G_IO_STATUS_NORMAL && n > 0) {
+        classify_redraw(t, buf, n);
         feed_bytes(t, buf, n);
+    }
     g_clear_error(&err);
     if (cond & (G_IO_HUP | G_IO_ERR)) {
         t->pty_watch = 0;
@@ -2064,7 +2137,7 @@ static gboolean on_focus(GtkWidget *widget, GdkEventFocus *ev, gpointer user)
     return FALSE;
 }
 
-static void apply_winsize(KtTerm *t)
+static void do_apply_winsize(KtTerm *t)
 {
     if (t->pty_fd < 0)
         return;
@@ -2075,6 +2148,54 @@ static void apply_winsize(KtTerm *t)
     ws.ws_xpixel = (unsigned short)(t->cols * t->cell_w);
     ws.ws_ypixel = (unsigned short)(t->rows * t->cell_h);
     ioctl(t->pty_fd, TIOCSWINSZ, &ws);
+    t->redraw_scan = 0; /* classify the redraw this provokes */
+}
+
+static gboolean winsize_timeout(gpointer user)
+{
+    KtTerm *t = user;
+    t->winsize_id = 0;
+    do_apply_winsize(t);
+    return FALSE;
+}
+
+/* Coalesce TIOCSWINSZ during a drag: the grid reflows live,
+ * but the child only gets SIGWINCH once the size settles for
+ * 50 ms.  Sending every intermediate size makes readline
+ * queue a prompt redraw per step; those redraws carry no
+ * width tag, so when they are read after further resizes
+ * their cleanup erases the wrong rows and the prompt
+ * duplicates above the real one.  One redraw at the settled
+ * size is always consistent with the grid it lands on. */
+static void apply_winsize(KtTerm *t)
+{
+    if (t->winsize_id)
+        g_source_remove(t->winsize_id);
+    t->winsize_id = g_timeout_add(50, winsize_timeout, t);
+}
+
+/* Feed any PTY output already queued before reflowing, so a
+ * redraw generated for the current size lands on the grid it
+ * was drawn for, not on the next one.  Bounded so a flooding
+ * child cannot stall the resize. */
+static void drain_pty(KtTerm *t)
+{
+    if (t->pty_fd < 0)
+        return;
+    char buf[65536];
+    size_t budget = 262144;
+    while (budget > 0) {
+        struct pollfd pfd = { .fd = t->pty_fd, .events = POLLIN };
+        if (poll(&pfd, 1, 0) <= 0 || !(pfd.revents & POLLIN))
+            break;
+        ssize_t n = read(t->pty_fd, buf,
+                         budget < sizeof(buf) ? budget : sizeof(buf));
+        if (n <= 0)
+            break;
+        classify_redraw(t, buf, (size_t)n);
+        feed_bytes(t, buf, (size_t)n);
+        budget -= (size_t)n;
+    }
 }
 
 /* Resize: vterm_set_size, then settle the scrollback.  The
@@ -2107,6 +2228,7 @@ static void on_size_allocate(GtkWidget *widget, GtkAllocation *alloc,
     rows = MAX(rows, 1);
     if (cols == t->cols && rows == t->rows)
         return;
+    drain_pty(t);
     term_set_size(t, rows, cols);
     t->cols = cols;
     t->rows = rows;
@@ -2479,6 +2601,10 @@ static void kt_term_dispose(GObject *obj)
         g_source_remove(t->sb_rewrap_id);
         t->sb_rewrap_id = 0;
     }
+    if (t->winsize_id) {
+        g_source_remove(t->winsize_id);
+        t->winsize_id = 0;
+    }
     if (t->pty_watch) {
         g_source_remove(t->pty_watch);
         t->pty_watch = 0;
@@ -2550,6 +2676,7 @@ static void kt_term_init(KtTerm *t)
     t->cursor_shape_prop = -1;
     t->blink_on = TRUE;
     t->scrollback_max = 10000;
+    t->redraw_scan = -1;
     t->scroll_on_keystroke = TRUE;
     t->opacity = 65535;
     gdk_color_parse("#d3d7cf", &t->fg);
