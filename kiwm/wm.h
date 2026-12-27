@@ -133,11 +133,6 @@ typedef enum {
     BTN_SCOPE_BOTH,         /* both at once */
 } ButtonTintScope;
 
-/* How close together (ms, comparing xcb_timestamp_t's, which are itself
- * server milliseconds) two titlebar clicks must land to count as a
- * double-click (see events.c's handle_button_press). Not configurable --
- * matches a typical desktop double-click speed closely enough. */
-#define DOUBLE_CLICK_MS   400
 
 /* Fallback cap (ms/frame) for how often a move/resize drag actually
  * reconfigures+redraws+reshapes the window (events.c's handle_motion()),

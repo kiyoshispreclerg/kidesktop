@@ -24,6 +24,7 @@ static GtkWidget *g_pointer_combo;
 static GtkWidget *g_pointer_accel_spin;
 static GtkWidget *g_pointer_natural_chk, *g_pointer_lefth_chk, *g_pointer_tap_chk;
 static GtkWidget *g_pointer_middle_chk;
+static GtkWidget *g_double_click_spin;
 static GtkWidget *g_kbd_repeat_chk, *g_kbd_delay_spin, *g_kbd_rate_spin;
 static GtkWidget *g_bell_percent_spin, *g_bell_pitch_spin, *g_bell_dur_spin;
 static GtkWidget *g_disable_primsel_chk;
@@ -70,6 +71,7 @@ typedef struct {
     int kick_hotkeys_on_release;
     int middle_click_emulation;
     int tap_to_click;
+    int double_click_ms; /* 0 = unset, desktop default (400) */
     /* Keyboard layout (XKB); empty layout = unmanaged (system's). */
     char xkb_model[64];
     char xkb_layout[128];
@@ -84,6 +86,7 @@ static void input_config_defaults(InputSessionConfig *c)
     c->kick_hotkeys_on_release = 0;
     c->middle_click_emulation = 0;
     c->tap_to_click = 0;
+    c->double_click_ms = 0;
     c->xkb_model[0] = c->xkb_layout[0] = c->xkb_variant[0] = c->xkb_options[0] = '\0';
 }
 
@@ -119,6 +122,8 @@ static void input_config_load(InputSessionConfig *c)
             c->middle_click_emulation = atoi(val) != 0;
         } else if (!strcmp(key, "tap_to_click")) {
             c->tap_to_click = atoi(val) != 0;
+        } else if (!strcmp(key, "double_click_ms")) {
+            c->double_click_ms = atoi(val);
         } else if (!strcmp(key, "xkb_model")) {
             snprintf(c->xkb_model, sizeof(c->xkb_model), "%.63s", val);
         } else if (!strcmp(key, "xkb_layout")) {
@@ -150,6 +155,7 @@ static void input_config_save(const InputSessionConfig *c)
     fprintf(f, "kick_hotkeys_on_release = %d\n", c->kick_hotkeys_on_release ? 1 : 0);
     fprintf(f, "middle_click_emulation = %d\n", c->middle_click_emulation ? 1 : 0);
     fprintf(f, "tap_to_click = %d\n", c->tap_to_click ? 1 : 0);
+    fprintf(f, "double_click_ms = %d\n", c->double_click_ms);
     fprintf(f, "xkb_model = %s\n", c->xkb_model);
     fprintf(f, "xkb_layout = %s\n", c->xkb_layout);
     fprintf(f, "xkb_variant = %s\n", c->xkb_variant);
@@ -700,6 +706,7 @@ static void apply_entrada_cb(GtkWidget *widget, gpointer data)
     ic.toggle_mods_on_press = toggle_mods;
     ic.kick_hotkeys_on_release = kick_hotkeys;
     ic.middle_click_emulation = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(g_pointer_middle_chk));
+    ic.double_click_ms = gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(g_double_click_spin));
     /* The tap checkbox mirrors the selected device and is insensitive when
      * it has no tapping, so only then keep what was saved before. */
     if (gtk_widget_get_sensitive(g_pointer_tap_chk)) {
@@ -745,7 +752,7 @@ GtkWidget *build_input_tab(void)
     GtkWidget *outer = gtk_vbox_new(FALSE, 8);
     gtk_container_set_border_width(GTK_CONTAINER(outer), 12);
 
-    GtkWidget *ptr_table = gtk_table_new(6, 2, FALSE);
+    GtkWidget *ptr_table = gtk_table_new(7, 2, FALSE);
     g_pointer_combo = gtk_combo_box_new_text();
     char devnames[32][NAME_LEN];
     int ndev = list_pointer_devices(devnames, 32);
@@ -766,6 +773,13 @@ GtkWidget *build_input_tab(void)
         _("Emular clique do meio com clique direito e esquerdo simultaneos"));
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(g_pointer_middle_chk), ic.middle_click_emulation);
     gtk_table_attach(GTK_TABLE(ptr_table), g_pointer_middle_chk, 0, 2, 5, 6, GTK_FILL, GTK_FILL, 4, 2);
+    g_double_click_spin = gtk_spin_button_new_with_range(100, 2000, 10);
+    gtk_spin_button_set_value(GTK_SPIN_BUTTON(g_double_click_spin),
+                              ic.double_click_ms ? ic.double_click_ms : 400);
+    gtk_widget_set_tooltip_text(g_double_click_spin,
+        _("Tempo maximo entre dois cliques para contar como duplo clique, "
+          "para todo o KiDesktop e aplicativos GTK."));
+    labeled_row(ptr_table, 6, _("Tempo do duplo clique (ms):"), g_double_click_spin);
     gtk_box_pack_start(GTK_BOX(outer), frame_with(_("Ponteiro/touchpad"), ptr_table), FALSE, FALSE, 0);
     g_signal_connect(g_pointer_combo, "changed", G_CALLBACK(on_pointer_device_changed), NULL);
     kiconf_track_ignore(g_pointer_combo);

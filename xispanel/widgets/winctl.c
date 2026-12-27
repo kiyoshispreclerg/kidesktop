@@ -19,6 +19,7 @@
  * every action as its own always-visible button.
  */
 #include "../xispanel.h"
+#include "../../shared/xis_double_click.h"
 
 #include <X11/Xlib.h>
 
@@ -124,13 +125,12 @@ typedef struct {
     int btn_orig_idx[WINCTL_MAX_BUTTONS];
 
     /* Last Button1 timestamp on the icon/title area (not a button slot) --
-     * a second click within WINCTL_DBLCLICK_MS toggles maximize. Reset to
+     * a second click within xis_double_click_ms() toggles maximize. Reset to
      * 0 right after firing so a third click doesn't immediately retrigger
      * as "double" against the second. */
     uint64_t last_title_click_ms;
 } WinctlPriv;
 
-#define WINCTL_DBLCLICK_MS 400
 
 static void parse_buttons(const char *kvline, char *out, int *out_n)
 {
@@ -738,10 +738,10 @@ static int winctl_on_button(PanelWidget *w, int button, int local_x, int local_y
     }
 
     /* Fell through every button slot -- this click landed on the
-     * icon/title area instead. A second one within WINCTL_DBLCLICK_MS
+     * icon/title area instead. A second one within xis_double_click_ms()
      * toggles maximize, same as double-clicking a real titlebar. */
     uint64_t now = now_ms();
-    if (wp->last_title_click_ms && now - wp->last_title_click_ms < WINCTL_DBLCLICK_MS) {
+    if (wp->last_title_click_ms && now - wp->last_title_click_ms < (uint64_t)xis_double_click_ms()) {
         wp->last_title_click_ms = 0;
         ewmh_toggle_maximize(wp->active_win);
         XFlush(g_dpy);

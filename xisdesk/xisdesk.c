@@ -92,6 +92,7 @@
 #include "../kitheme/core/kitheme.h"
 #include "../shared/xis_outputs.h"
 #include "../shared/xis_spawn.h"
+#include "../shared/xis_double_click.h"
 
 #include <ctype.h>
 #include <dirent.h>
@@ -113,10 +114,9 @@
 #include <time.h>
 #include <unistd.h>
 
-#define XISDESK_VERSION "0.2.0"
+#define XISDESK_VERSION "0.2.1"
 #define MAX_ITEMS 512
 #define MAX_OUTPUT_CFGS 32
-#define DOUBLE_CLICK_MS 400
 /* Grid defaults mirror kifiles' icon view (margin 6, column spacing
  * 2, row spacing 4); margin=/spacing= in the config override them. */
 #define DEFAULT_GRID_MARGIN 6
@@ -3397,7 +3397,7 @@ static void handle_button(App *app, OutputState *out, XButtonEvent *ev)
     }
     uint64_t now = now_ms();
     int dbl = idx == out->last_click_item &&
-              now - out->last_click_ms <= DOUBLE_CLICK_MS;
+              now - out->last_click_ms <= (uint64_t)xis_double_click_ms();
     out->last_click_item = idx;
     out->last_click_ms = now;
     sel_only(out, idx);

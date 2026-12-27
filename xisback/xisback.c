@@ -90,15 +90,15 @@
 #include <time.h>
 #include <unistd.h>
 #include "../shared/xis_safefile.h"
+#include "../shared/xis_double_click.h"
 
-#define XISBACK_VERSION "0.5.3"
+#define XISBACK_VERSION "0.5.4"
 #define MAX_LAYERS 32
 #define LINE_MAX_LEN (PATH_MAX + 256)
 #define FADE_MS_MIN 0
 #define FADE_MS_MAX 5000
 #define FADE_TICK_USEC 33000 /* ~30fps while a crossfade is in flight */
 #define ACTION_CMD_LEN 512
-#define DOUBLE_CLICK_MS 400
 #define COLOR_STR_LEN 16
 #define OVERLAP_CHECK_INTERVAL_SEC 10
 
@@ -265,7 +265,7 @@ static char g_action_scroll_up[ACTION_CMD_LEN];
 static char g_action_scroll_down[ACTION_CMD_LEN];
 
 /* Single in-flight click debounce: waiting to see if a second same-button
- * click arrives within DOUBLE_CLICK_MS before deciding it was a single
+ * click arrives within the double-click time before deciding it was a single
  * click. Only used when a double-click action is actually configured --
  * otherwise single clicks fire immediately with zero added latency. Scroll
  * (Button4/5) never goes through this: there's no "double-scroll" concept,
@@ -2346,7 +2346,7 @@ static int run_as_daemon(const char *sockpath, const char *configpath, const Com
             clock_gettime(CLOCK_MONOTONIC, &mono_now);
             double elapsed_ms = (double)(mono_now.tv_sec - g_click_pending_time.tv_sec) * 1000.0 +
                                  (double)(mono_now.tv_nsec - g_click_pending_time.tv_nsec) / 1e6;
-            long remaining = (long)(DOUBLE_CLICK_MS - elapsed_ms);
+            long remaining = (long)(xis_double_click_ms() - elapsed_ms);
             if (remaining < 0) {
                 remaining = 0;
             }
@@ -2572,7 +2572,7 @@ static int run_as_daemon(const char *sockpath, const char *configpath, const Com
                             double elapsed_ms = (double)(mono_now.tv_sec - g_click_pending_time.tv_sec) * 1000.0 +
                                                  (double)(mono_now.tv_nsec - g_click_pending_time.tv_nsec) / 1e6;
                             g_click_pending_button = 0;
-                            if (elapsed_ms <= DOUBLE_CLICK_MS) {
+                            if (elapsed_ms <= xis_double_click_ms()) {
                                 run_action(g_action_double, l->output, l->desktop, image, ev.xbutton.x_root, ev.xbutton.y_root);
                             } else {
                                 /* Second click arrived too late to count as
@@ -2611,7 +2611,7 @@ static int run_as_daemon(const char *sockpath, const char *configpath, const Com
             clock_gettime(CLOCK_MONOTONIC, &mono_now);
             double elapsed_ms = (double)(mono_now.tv_sec - g_click_pending_time.tv_sec) * 1000.0 +
                                  (double)(mono_now.tv_nsec - g_click_pending_time.tv_nsec) / 1e6;
-            if (elapsed_ms >= DOUBLE_CLICK_MS) {
+            if (elapsed_ms >= xis_double_click_ms()) {
                 const char *single = (g_click_pending_button == Button1) ? g_action_left
                                     : (g_click_pending_button == Button2) ? g_action_middle
                                     : g_action_right;

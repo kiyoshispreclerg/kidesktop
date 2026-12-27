@@ -10,7 +10,7 @@ BINDIR := $(PREFIX)/bin
 # xispanel and kiconfd -- compiled directly in, same as every other
 # source file here, so each program stays independently buildable and
 # installable on its own (no shared library to depend on at runtime).
-SHARED_SRC := ../shared/xis_outputs.c ../shared/xis_spawn.c ../shared/xis_safefile.c
+SHARED_SRC := ../shared/xis_outputs.c ../shared/xis_spawn.c ../shared/xis_safefile.c ../shared/xis_double_click.c
 
 all: xisback
 

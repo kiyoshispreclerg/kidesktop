@@ -172,8 +172,9 @@
 #include <time.h>
 #include <unistd.h>
 #include "../shared/xis_safefile.h"
+#include "../shared/xis_double_click.h"
 
-#define KICONFD_VERSION "0.2.33"
+#define KICONFD_VERSION "0.2.34"
 #define LINE_MAX_LEN 512
 #define COLOR_LEN 16
 #define NAME_LEN 128
@@ -1090,6 +1091,10 @@ static void apply_xsettings(void)
     xs_string("Gtk/FontName", g_font_general);
     xs_string("Gtk/CursorThemeName", g_cursor_theme);
     xs_int("Gtk/CursorThemeSize", g_cursor_size);
+    /* Desktop-wide double-click time (kiconf Entrada tab): GTK
+     * programs read it live from here; KiDesktop's own hand-rolled
+     * detectors read the same key via shared/xis_double_click. */
+    xs_int("Gtk/DoubleClickTime", xis_double_click_ms());
     {
         char sound_theme[64];
         int sound_on;
@@ -1681,6 +1686,7 @@ typedef struct {
     int kick_hotkeys_on_release;
     int middle_click_emulation;
     int tap_to_click;
+    int double_click_ms;
     /* Keyboard layout (XKB). Empty layout = not managed: whatever the
      * server started with (system config) stands, which is the
      * behaviour from before this existed. */
@@ -1719,6 +1725,7 @@ static int load_input_config(InputSessionConfig *c)
     c->kick_hotkeys_on_release = 0;
     c->middle_click_emulation = 0;
     c->tap_to_click = 0;
+    c->double_click_ms = 0;
     c->xkb_model[0] = c->xkb_layout[0] = c->xkb_variant[0] = c->xkb_options[0] = '\0';
 
     FILE *f = xis_fopen_read(g_inputpath, xis_check_usable);
@@ -1748,6 +1755,8 @@ static int load_input_config(InputSessionConfig *c)
             c->middle_click_emulation = atoi(val) != 0;
         } else if (!strcmp(key, "tap_to_click")) {
             c->tap_to_click = atoi(val) != 0;
+        } else if (!strcmp(key, "double_click_ms")) {
+            c->double_click_ms = atoi(val);
         } else if (!strcmp(key, "xkb_model")) {
             snprintf(c->xkb_model, sizeof(c->xkb_model), "%.63s", val);
         } else if (!strcmp(key, "xkb_layout")) {

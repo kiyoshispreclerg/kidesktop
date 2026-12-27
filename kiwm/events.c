@@ -18,6 +18,7 @@
 #include "sync.h"
 
 #include "../shared/xis_spawn.h"
+#include "../shared/xis_double_click.h"
 #include "grip.h"
 
 #include <xcb/randr.h>
@@ -818,9 +819,10 @@ static void handle_button_press(xcb_button_press_event_t *ev)
          * click): double-click
          * toggles maximize, same as most desktops -- X has no double-click
          * event of its own, so this compares consecutive ButtonPress
-         * timestamps by hand (see wm.h's DOUBLE_CLICK_MS). */
+         * timestamps by hand; the window is the desktop-wide
+         * double-click time from kiconf's Entrada tab. */
         bool is_double = (c->frame == wm.last_titlebar_click_frame) &&
-                         (xcb_timestamp_t)(ev->time - wm.last_titlebar_click_time) < DOUBLE_CLICK_MS;
+                         (xcb_timestamp_t)(ev->time - wm.last_titlebar_click_time) < (xcb_timestamp_t)xis_double_click_ms();
         wm.last_titlebar_click_frame = c->frame;
         wm.last_titlebar_click_time = ev->time;
         if (is_double) {

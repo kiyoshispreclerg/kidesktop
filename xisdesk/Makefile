@@ -20,7 +20,7 @@ CFLAGS += -DKITHEME_DATADIR='"$(DATADIR)/kitheme"'
 # same way kiconf does it, for the selection colors.
 SHARED_SRC := ../shared/xis_icon.c ../shared/xis_icon_cache.c \
               ../shared/xis_outputs.c ../shared/xis_spawn.c \
-              ../shared/xis_safefile.c ../shared/xis_launchfx.c \
+              ../shared/xis_safefile.c ../shared/xis_double_click.c ../shared/xis_launchfx.c \
               ../shared/xis_launchfx_conf.c \
               ../kitheme/core/kt_color.c ../kitheme/core/kt_config.c \
               ../kitheme/core/kt_draw.c
