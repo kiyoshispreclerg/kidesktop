@@ -1158,7 +1158,9 @@ static void refresh_wp_layers(void)
         WpLayer *l = &g_wp_layers[i];
         char interval_s[16], fade_s[16];
         snprintf(interval_s, sizeof(interval_s), "%d", l->interval);
-        snprintf(fade_s, sizeof(fade_s), "%.1fs", l->fade_ms / 1000.0);
+        int fade_tenths = (l->fade_ms > 0 ? l->fade_ms + 50 : 0) / 100;
+        snprintf(fade_s, sizeof(fade_s), "%d.%ds",
+                 fade_tenths / 10, fade_tenths % 10);
         GtkTreeIter it;
         gtk_list_store_append(g_wp_layers_store, &it);
         gtk_list_store_set(g_wp_layers_store, &it, COL_WP_OUTPUT, l->output, COL_WP_DESKTOP, l->desktop,
