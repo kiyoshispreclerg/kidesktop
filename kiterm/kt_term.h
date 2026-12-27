@@ -4,10 +4,10 @@
  *
  * Signals: "title-changed", "child-exited", "beep" (no arguments).
  *
- * Not yet (later stages): search, URL match, IME.  Their entry
+ * Not yet (later stages): search, URL match.  Their entry
  * points below are honest stubs so the UI around them keeps
  * working: search finds nothing, match finds nothing.  Selection,
- * copy and paste are real. */
+ * copy, paste and IME/dead keys are real. */
 #ifndef KT_TERM_H
 #define KT_TERM_H
 

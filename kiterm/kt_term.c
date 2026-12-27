@@ -11,8 +11,10 @@
  * its way to the PTY (see on_vterm_output).
  *
  * Grown from the 2026-12-26 spike that proved the approach; what is
- * still missing (search, match, IME) is listed in
- * kt_term.h.
+ * still missing (search, match) is listed in kt_term.h.  Input
+ * goes through a GtkIMMulticontext per terminal, so dead keys,
+ * compose and real IMs (ibus/fcitx) work like they did in VTE,
+ * with the preedit string drawn underlined at the cursor.
  *
  * Opacity (the old vte_terminal_set_opacity semantics): the alpha
  * applies to the default background only.  Text, cells with an
@@ -158,6 +160,16 @@ struct _KtTerm {
     /* OSC 52 accumulation */
     GString *sel_buf;
 
+    /* IME: one multicontext per terminal (per tab), so a dead key
+     * or composition in one tab never leaks into another.  The
+     * preedit string is drawn at the cursor, underlined, and is
+     * not part of the grid or the selection. */
+    GtkIMContext *im;
+    char *preedit;              /* NULL when not composing */
+    PangoAttrList *preedit_attrs;
+    int preedit_cursor;         /* byte offset into preedit */
+    gboolean im_committed;      /* set by on_im_commit, per key */
+
     /* stubs' remembered state (search/match stages) */
     GRegex *search_regex;
     gboolean search_wrap;
@@ -171,6 +183,8 @@ static guint signals[N_SIGNALS];
 
 static void clear_selection(KtTerm *t);
 static void sel_clamp_after_evict(KtTerm *t);
+static void hide_mouse(KtTerm *t);
+static void im_update_cursor_location(KtTerm *t);
 
 /* ---------- small helpers ---------- */
 
@@ -245,8 +259,21 @@ static void update_backing(KtTerm *t)
 
 static void on_realize(GtkWidget *widget, gpointer user)
 {
+    KtTerm *t = user;
+    update_backing(t);
+    if (t->im) {
+        gtk_im_context_set_client_window(t->im,
+                                         gtk_widget_get_window(widget));
+        im_update_cursor_location(t);
+    }
+}
+
+static void on_unrealize(GtkWidget *widget, gpointer user)
+{
     (void)widget;
-    update_backing(user);
+    KtTerm *t = user;
+    if (t->im)
+        gtk_im_context_set_client_window(t->im, NULL);
 }
 
 static gboolean on_blink(gpointer user);
@@ -286,6 +313,158 @@ static void set_scroll_off(KtTerm *t, int off)
 static void snap_to_bottom(KtTerm *t)
 {
     set_scroll_off(t, 0);
+}
+
+/* ---------- IME (dead keys, compose, ibus/fcitx) ----------
+ * Keys go to the IM context first (on_key_press); what it does not
+ * consume falls through to the terminal's own handling, and what
+ * it commits is typed as UTF-8.  Window shortcuts (Ctrl+Shift+C
+ * and friends) never reach here: kiterm.c's window handler runs
+ * before propagation to the focused terminal. */
+
+/* Side effects of typing, shared by plain keys, IM commits and
+ * the start of a composition: deselect, snap to the bottom, hide
+ * the pointer, show the cursor now. */
+static void note_typing(KtTerm *t)
+{
+    clear_selection(t); /* typing deselects, like VTE */
+    if (t->scroll_on_keystroke)
+        snap_to_bottom(t);
+    if (t->mouse_autohide)
+        hide_mouse(t);
+    reset_blink(t);
+    queue_cursor(t); /* typing shows the cursor now, not next tick */
+}
+
+/* Tell the IM where the cursor is, so its candidate/preedit
+ * window opens next to the text being composed. */
+static void im_update_cursor_location(KtTerm *t)
+{
+    if (!t->im)
+        return;
+    VTermPos pos;
+    vterm_state_get_cursorpos(t->state, &pos);
+    GdkRectangle rect = { pos.col * t->cell_w, pos.row * t->cell_h,
+                          t->cell_w, t->cell_h };
+    gtk_im_context_set_cursor_location(t->im, &rect);
+}
+
+static void on_im_commit(GtkIMContext *im, const char *str, gpointer user)
+{
+    (void)im;
+    KtTerm *t = user;
+    if (!str || !*str)
+        return;
+    t->im_committed = TRUE;
+    note_typing(t);
+    pty_write(t, str, strlen(str));
+}
+
+static void on_im_preedit_changed(GtkIMContext *im, gpointer user)
+{
+    KtTerm *t = user;
+    char *str = NULL;
+    PangoAttrList *attrs = NULL;
+    int cursor = 0;
+    gtk_im_context_get_preedit_string(im, &str, &attrs, &cursor);
+    g_free(t->preedit);
+    if (t->preedit_attrs)
+        pango_attr_list_unref(t->preedit_attrs);
+    t->preedit = str && *str ? str : NULL;
+    if (!t->preedit)
+        g_free(str);
+    t->preedit_attrs = attrs;
+    t->preedit_cursor = cursor;
+    if (t->preedit)
+        note_typing(t); /* a dead key is typing, too */
+    im_update_cursor_location(t);
+    gtk_widget_queue_draw(GTK_WIDGET(t));
+}
+
+static void on_im_preedit_start_end(GtkIMContext *im, gpointer user)
+{
+    (void)im;
+    gtk_widget_queue_draw(GTK_WIDGET(user));
+}
+
+/* Cell width of one preedit character.  Combining marks get a
+ * cell of their own here (they are rare in preedit and the
+ * underline keeps them readable); wide chars get two. */
+static int preedit_char_cells(gunichar uc)
+{
+    return g_unichar_iswide(uc) ? 2 : 1;
+}
+
+/* Where the cursor sits inside the preedit string, in grid
+ * coordinates, wrapping at the right edge like the drawing. */
+static void preedit_cursor_pos(KtTerm *t, int *row_out, int *col_out)
+{
+    VTermPos pos;
+    vterm_state_get_cursorpos(t->state, &pos);
+    int row = pos.row, col = pos.col;
+    const char *p = t->preedit;
+    while (p && *p && p - t->preedit < t->preedit_cursor) {
+        gunichar uc = g_utf8_get_char(p);
+        int w = preedit_char_cells(uc);
+        if (col + w > t->cols) {
+            col = 0;
+            row++;
+        }
+        col += w;
+        p = g_utf8_next_char(p);
+    }
+    if (col >= t->cols) {
+        col = 0;
+        row++;
+    }
+    *row_out = MIN(row, t->rows - 1);
+    *col_out = col;
+}
+
+/* The composition string at the cursor, underlined, over the
+ * grid: it is not terminal content, so it is painted last (over
+ * cells and sixel) and never enters selection or scrollback. */
+static void draw_preedit(KtTerm *t, cairo_t *cr)
+{
+    if (!t->preedit || t->scroll_off > 0)
+        return;
+    VTermPos pos;
+    vterm_state_get_cursorpos(t->state, &pos);
+    int row = pos.row, col = pos.col;
+    const GdkColor *fg = t->reverse_video ? &t->bg : &t->fg;
+    const GdkColor *bg = t->reverse_video ? &t->fg : &t->bg;
+    for (const char *p = t->preedit; *p; p = g_utf8_next_char(p)) {
+        gunichar uc = g_utf8_get_char(p);
+        int w = preedit_char_cells(uc);
+        if (col + w > t->cols) {
+            col = 0;
+            if (++row >= t->rows)
+                return;
+        }
+        int x = col * t->cell_w, y = row * t->cell_h;
+        cairo_set_source_rgb(cr, bg->red / 65535.0, bg->green / 65535.0,
+                             bg->blue / 65535.0);
+        cairo_rectangle(cr, x, y, w * t->cell_w, t->cell_h);
+        cairo_fill(cr);
+        PangoLayout *layout = pango_cairo_create_layout(cr);
+        pango_layout_set_font_description(layout, t->fonts[0]);
+        pango_layout_set_text(layout, p,
+                              (int)(g_utf8_next_char(p) - p));
+        cairo_save(cr);
+        cairo_rectangle(cr, x, y, w * t->cell_w, t->cell_h);
+        cairo_clip(cr);
+        cairo_set_source_rgb(cr, fg->red / 65535.0, fg->green / 65535.0,
+                             fg->blue / 65535.0);
+        cairo_move_to(cr, x, y);
+        pango_cairo_show_layout(cr, layout);
+        cairo_restore(cr);
+        g_object_unref(layout);
+        cairo_set_source_rgb(cr, fg->red / 65535.0, fg->green / 65535.0,
+                             fg->blue / 65535.0);
+        cairo_rectangle(cr, x, y + t->ascent + 2, w * t->cell_w, 1);
+        cairo_fill(cr);
+        col += w;
+    }
 }
 
 static void drop_images_above(KtTerm *t, long oldest_kept)
@@ -803,6 +982,7 @@ static int cb_movecursor(VTermPos pos, VTermPos oldpos, int visible, void *user)
     t->cursor_visible = visible;
     queue_cell(t, oldpos.row, oldpos.col);
     queue_cell(t, pos.row, pos.col);
+    im_update_cursor_location(t);
     return 1;
 }
 
@@ -1374,6 +1554,8 @@ static void draw_cursor(KtTerm *t, cairo_t *cr)
         return;
     VTermPos pos;
     vterm_state_get_cursorpos(t->state, &pos);
+    if (t->preedit)
+        preedit_cursor_pos(t, &pos.row, &pos.col);
     int x = pos.col * t->cell_w;
     int y = pos.row * t->cell_h;
     double r = t->cursor_color.red / 65535.0;
@@ -1451,6 +1633,7 @@ static gboolean on_expose(GtkWidget *widget, GdkEventExpose *ev, gpointer user)
         cairo_fill(cr);
     }
 
+    draw_preedit(t, cr);
     draw_cursor(t, cr);
     cairo_destroy(cr);
     return TRUE;
@@ -1933,6 +2116,21 @@ static gboolean on_key_press(GtkWidget *widget, GdkEventKey *ev, gpointer user)
         }
     }
 
+    /* IME before everything else: dead keys, compose and real IMs
+     * consume what they need (including Ctrl+Shift+U hex input and
+     * an IM's own toggle), commit through on_im_commit, and let
+     * the rest through.  Plain text commits inside this call, so
+     * it must not also fall through to the unichar path below. */
+    t->im_committed = FALSE;
+    gboolean had_preedit = t->preedit != NULL;
+    if (t->im && gtk_im_context_filter_keypress(t->im, ev))
+        return TRUE;
+    /* The simple context commits hex input on Return but reports
+     * the key unconsumed; without this the Return would also be
+     * typed, executing the command the composition just finished. */
+    if (had_preedit && t->im_committed)
+        return TRUE;
+
     VTermKey key = VTERM_KEY_NONE;
     switch (kv) {
     case GDK_KEY_Return: case GDK_KEY_KP_Enter: key = VTERM_KEY_ENTER; break;
@@ -1961,13 +2159,7 @@ static gboolean on_key_press(GtkWidget *widget, GdkEventKey *ev, gpointer user)
         !(uc > 0 && (mod & VTERM_MOD_CTRL)))
         return FALSE; /* modifier-only and friends: not ours */
 
-    clear_selection(t); /* typing deselects, like VTE */
-    if (t->scroll_on_keystroke)
-        snap_to_bottom(t);
-    if (t->mouse_autohide)
-        hide_mouse(t);
-    reset_blink(t);
-    queue_cursor(t); /* typing shows the cursor now, not next tick */
+    note_typing(t);
     if (key != VTERM_KEY_NONE) {
         vterm_keyboard_key(t->vt, key, mod);
         return TRUE;
@@ -1980,6 +2172,15 @@ static gboolean on_key_press(GtkWidget *widget, GdkEventKey *ev, gpointer user)
      * control codes from GDK; hand libvterm the base char. */
     vterm_keyboard_unichar(t->vt, uc + 0x40, mod);
     return TRUE;
+}
+
+/* Some IMs act on key release; the terminal itself does not. */
+static gboolean on_key_release(GtkWidget *widget, GdkEventKey *ev,
+                               gpointer user)
+{
+    (void)widget;
+    KtTerm *t = user;
+    return t->im && gtk_im_context_filter_keypress(t->im, ev);
 }
 
 static void mouse_at(KtTerm *t, double x, double y, guint state)
@@ -2127,12 +2328,23 @@ static gboolean on_focus(GtkWidget *widget, GdkEventFocus *ev, gpointer user)
     (void)widget;
     t->focused = ev->in;
     reset_blink(t);
-    if (ev->in)
+    if (ev->in) {
         show_mouse(t);
-    if (ev->in)
         vterm_state_focus_in(t->state);
-    else
+        if (t->im) {
+            gtk_im_context_focus_in(t->im);
+            im_update_cursor_location(t);
+        }
+    } else {
         vterm_state_focus_out(t->state);
+        if (t->im) {
+            gtk_im_context_focus_out(t->im);
+            /* A composition must not survive into the next focus
+             * (another tab, another window): cancel whatever the
+             * IM did not commit on focus-out. */
+            gtk_im_context_reset(t->im);
+        }
+    }
     queue_cursor(t);
     return FALSE;
 }
@@ -2613,6 +2825,11 @@ static void kt_term_dispose(GObject *obj)
         close(t->pty_fd); /* the child gets SIGHUP, like closing VTE */
         t->pty_fd = -1;
     }
+    if (t->im) {
+        gtk_im_context_set_client_window(t->im, NULL);
+        g_object_unref(t->im);
+        t->im = NULL;
+    }
     G_OBJECT_CLASS(kt_term_parent_class)->dispose(obj);
 }
 
@@ -2637,6 +2854,9 @@ static void kt_term_finalize(GObject *obj)
     g_string_free(t->title_buf, TRUE);
     g_string_free(t->dcs_buf, TRUE);
     g_string_free(t->sel_buf, TRUE);
+    g_free(t->preedit);
+    if (t->preedit_attrs)
+        pango_attr_list_unref(t->preedit_attrs);
     g_free(t->title);
     g_free(t->word_chars);
     if (t->search_regex)
@@ -2696,7 +2916,8 @@ static void kt_term_init(KtTerm *t)
      * first (update_backing sets the X background instead). */
     gtk_widget_set_app_paintable(GTK_WIDGET(t), TRUE);
     gtk_widget_add_events(GTK_WIDGET(t),
-                          GDK_KEY_PRESS_MASK | GDK_BUTTON_PRESS_MASK |
+                          GDK_KEY_PRESS_MASK | GDK_KEY_RELEASE_MASK |
+                          GDK_BUTTON_PRESS_MASK |
                           GDK_BUTTON_RELEASE_MASK | GDK_POINTER_MOTION_MASK |
                           GDK_SCROLL_MASK | GDK_FOCUS_CHANGE_MASK);
     /* Dropped files are typed as shell-quoted paths by kt_tab.c. */
@@ -2760,9 +2981,26 @@ static void kt_term_init(KtTerm *t)
     t->cursor_shape_prop = -1;
     t->cursor_blink_prop = -1;
 
+    /* Multicontext: the user's configured IM (ibus, fcitx, ...)
+     * when there is one, GTK's simple context otherwise -- the
+     * simple one is what makes dead keys and compose work with no
+     * IM daemon running, as in VTE. */
+    t->im = gtk_im_multicontext_new();
+    gtk_im_context_set_use_preedit(t->im, TRUE);
+    g_signal_connect(t->im, "commit", G_CALLBACK(on_im_commit), t);
+    g_signal_connect(t->im, "preedit-changed",
+                     G_CALLBACK(on_im_preedit_changed), t);
+    g_signal_connect(t->im, "preedit-start",
+                     G_CALLBACK(on_im_preedit_start_end), t);
+    g_signal_connect(t->im, "preedit-end",
+                     G_CALLBACK(on_im_preedit_start_end), t);
+
     g_signal_connect(t, "realize", G_CALLBACK(on_realize), t);
+    g_signal_connect(t, "unrealize", G_CALLBACK(on_unrealize), t);
     g_signal_connect(t, "expose-event", G_CALLBACK(on_expose), t);
     g_signal_connect(t, "key-press-event", G_CALLBACK(on_key_press), t);
+    g_signal_connect(t, "key-release-event",
+                     G_CALLBACK(on_key_release), t);
     g_signal_connect(t, "button-press-event", G_CALLBACK(on_button), t);
     g_signal_connect(t, "button-release-event", G_CALLBACK(on_button), t);
     g_signal_connect(t, "motion-notify-event", G_CALLBACK(on_motion), t);
