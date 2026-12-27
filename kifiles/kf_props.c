@@ -754,7 +754,7 @@ static void on_opens_with_change(GtkButton *b, gpointer d)
 {
     (void)b;
     OpensWith *ow = d;
-    GAppInfo *ai = xis_app_chooser_run(ow->dlg, ow->ctype);
+    GAppInfo *ai = xis_app_chooser_run(ow->dlg, ow->ctype, NULL);
     if (!ai)
         return;
     GError *err = NULL;

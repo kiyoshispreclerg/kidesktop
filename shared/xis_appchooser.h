@@ -15,7 +15,15 @@
  * (may be NULL) only decides which applications are listed first.
  * Returns a new reference to the chosen GAppInfo -- an installed
  * application or one built from the typed command, with %F appended
- * when the command has no field code -- or NULL when cancelled. */
-GAppInfo *xis_app_chooser_run(GtkWindow *parent, const char *content_type);
+ * when the command has no field code -- or NULL when cancelled.
+ *
+ * When `remember_default` is not NULL (and there is a content type),
+ * a "Remember this association" checkbox is shown, unchecked; on a
+ * choice it reports whether the user ticked it, and making the
+ * chosen application the default for the type is then the caller's
+ * job. NULL hides the checkbox (callers that always set the
+ * default, like Properties' "Opens with:"). */
+GAppInfo *xis_app_chooser_run(GtkWindow *parent, const char *content_type,
+                              gboolean *remember_default);
 
 #endif

@@ -1421,9 +1421,19 @@ static void launch_with(KfApp *app, GAppInfo *ai, GList *files)
 /* The shared chooser, for "Other..." and for types nothing is registered for. */
 static void open_with_chooser(KfApp *app, GList *files, const char *ctype)
 {
-    GAppInfo *ai = xis_app_chooser_run(GTK_WINDOW(app->win), ctype);
+    gboolean remember = FALSE;
+    GAppInfo *ai = xis_app_chooser_run(GTK_WINDOW(app->win), ctype, &remember);
     if (!ai)
         return;
+    if (remember && ctype) {
+        GError *err = NULL;
+        if (!g_app_info_set_as_default_for_type(ai, ctype, &err)) {
+            kf_app_message(app, GTK_MESSAGE_ERROR,
+                           _("Could not change the default application"),
+                           err ? err->message : NULL);
+            g_clear_error(&err);
+        }
+    }
     launch_with(app, ai, files);
     g_object_unref(ai);
 }

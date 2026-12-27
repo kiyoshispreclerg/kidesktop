@@ -133,7 +133,8 @@ static GAppInfo *from_command(Chooser *c, const char *text)
     return ai;
 }
 
-GAppInfo *xis_app_chooser_run(GtkWindow *parent, const char *content_type)
+GAppInfo *xis_app_chooser_run(GtkWindow *parent, const char *content_type,
+                              gboolean *remember_default)
 {
     Chooser c = { 0 };
     c.dlg = gtk_dialog_new_with_buttons(_("Open With"), parent, GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT,
@@ -173,6 +174,13 @@ GAppInfo *xis_app_chooser_run(GtkWindow *parent, const char *content_type)
     gtk_box_pack_start(GTK_BOX(box), hint, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(box), c.entry, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(box), sw, TRUE, TRUE, 0);
+    GtkWidget *remember = NULL;
+    if (remember_default && content_type) {
+        remember = gtk_check_button_new_with_mnemonic(_("_Remember this association"));
+        gtk_widget_set_tooltip_text(remember,
+            _("Make the chosen application the default for this file type"));
+        gtk_box_pack_start(GTK_BOX(box), remember, FALSE, FALSE, 0);
+    }
     gtk_box_pack_start(GTK_BOX(GTK_DIALOG(c.dlg)->vbox), box, TRUE, TRUE, 0);
 
     g_signal_connect(c.entry, "changed", G_CALLBACK(on_changed), &c);
@@ -194,6 +202,9 @@ GAppInfo *xis_app_chooser_run(GtkWindow *parent, const char *content_type)
             result = from_command(&c, text);
         }
     }
+    if (remember_default)
+        *remember_default = result && remember &&
+                            gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(remember));
     gtk_widget_destroy(c.dlg);
     g_object_unref(c.filter);
     g_object_unref(st);
