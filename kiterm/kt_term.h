@@ -4,11 +4,10 @@
  *
  * Signals: "title-changed", "child-exited", "beep" (no arguments).
  *
- * Not yet (later stages): text selection/copy, search, URL match,
- * IME.  The corresponding entry points below are honest
- * stubs so the UI around them keeps working: copy does nothing,
- * there is never a selection, search finds nothing, match finds
- * nothing.  Paste is real. */
+ * Not yet (later stages): search, URL match, IME.  Their entry
+ * points below are honest stubs so the UI around them keeps
+ * working: search finds nothing, match finds nothing.  Selection,
+ * copy and paste are real. */
 #ifndef KT_TERM_H
 #define KT_TERM_H
 
@@ -72,8 +71,10 @@ void kt_term_feed(KtTerm *t, const char *data, gssize len);
 void kt_term_feed_child(KtTerm *t, const char *data, gssize len);
 void kt_term_reset(KtTerm *t);
 
-/* Clipboard: paste is real (bracketed when the program asked for it);
- * copy/selection are stubs until the selection stage. */
+/* Clipboard/selection: drag, double-click word, triple-click
+ * logical line, Shift+click extends, Shift+drag selects locally
+ * even under mouse reporting.  Selection feeds PRIMARY; copy
+ * feeds CLIPBOARD; paste is bracketed when the program asked. */
 void kt_term_paste_clipboard(KtTerm *t);
 void kt_term_copy_clipboard(KtTerm *t);
 gboolean kt_term_get_has_selection(KtTerm *t);

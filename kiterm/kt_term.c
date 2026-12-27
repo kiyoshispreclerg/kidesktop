@@ -2,14 +2,16 @@
  *
  * GtkDrawingArea + the vendored libvterm screen layer + its own PTY.
  * Rendering is cairo/pango with damage rectangles from libvterm;
- * scrollback is a ring of copied cell lines fed by sb_pushline;
+ * scrollback is a compact circular ring of trimmed cell lines fed
+ * by sb_pushline; mouse selection works over it in absolute line
+ * coordinates;
  * sixel images arrive through the unrecognised-DCS fallback, are
  * decoded by kt_sixel.c and anchored to absolute scrollback lines.
  * libvterm answers DA1 without sixel, so the reply is rewritten on
  * its way to the PTY (see on_vterm_output).
  *
  * Grown from the 2026-12-26 spike that proved the approach; what is
- * still missing (selection, search, match, IME) is listed in
+ * still missing (search, match, IME) is listed in
  * kt_term.h.
  *
  * Opacity (the old vte_terminal_set_opacity semantics): the alpha
@@ -37,13 +39,29 @@
 #include <unistd.h>
 
 typedef struct {
-    int cols;
+    int cols;           /* grid width when the line was pushed */
+    int len;            /* cells actually stored: trailing blank
+                         * default cells are trimmed, so a short
+                         * line costs its real width, not the grid's
+                         * (the full-width copy cost ~3.2 KiB/line) */
     int reverse_video;  /* DEC ?5 state when the line was pushed:
                          * libvterm folds it into attrs.reverse, so
                          * view_cell() re-folds against the current
                          * state before drawing */
+    int wraps;          /* this line flows into the next one (wrap,
+                         * not a newline): extraction joins them */
     VTermScreenCell *cells;
 } SbLine;
+
+/* Selection position in absolute line coordinates: line counts
+ * scrollback lines ever pushed (sb_total) plus the screen row, so
+ * a selection stays put while output scrolls under it.  col is a
+ * cell boundary, 0..cols of that line; the selection end is
+ * exclusive. */
+typedef struct {
+    long line;
+    int col;
+} SelPos;
 
 typedef struct {
     cairo_surface_t *surf;
@@ -90,14 +108,31 @@ struct _KtTerm {
     GString *title_buf;         /* accumulates fragmented OSC title */
     char *title;
 
-    /* scrollback */
+    /* scrollback: circular ring, sb_head is the oldest line;
+     * evicting is O(1), no memmove of the whole array per line */
     SbLine *sb;
     int sb_cap;
+    int sb_head;
     int sb_count;
     long sb_total;              /* lines ever pushed (minus popped) */
     int scroll_off;             /* lines scrolled back from the bottom */
     GtkAdjustment *adjustment;
     gboolean syncing_adjustment;
+    int pushes_since_damage;    /* wrap-flag batch detection, below */
+
+    /* selection (see SelPos) */
+    gboolean sel_active;
+    gboolean sel_dragging;
+    int sel_mode;               /* 0 char, 1 word, 2 logical line */
+    SelPos sel_anchor_start;    /* range the drag started from: a
+                                 * point in char mode, the word/line
+                                 * range in the other modes */
+    SelPos sel_anchor_end;
+    SelPos sel_start;           /* normalised, end exclusive */
+    SelPos sel_end;
+    guint sel_autoscroll_id;
+    int sel_autoscroll_dir;     /* +1 back (above top), -1 forward */
+    double sel_last_x, sel_last_y;
 
     /* sixel */
     GString *dcs_buf;
@@ -119,6 +154,9 @@ G_DEFINE_TYPE(KtTerm, kt_term, GTK_TYPE_DRAWING_AREA)
 
 enum { SIG_TITLE_CHANGED, SIG_CHILD_EXITED, SIG_BEEP, N_SIGNALS };
 static guint signals[N_SIGNALS];
+
+static void clear_selection(KtTerm *t);
+static void sel_clamp_after_evict(KtTerm *t);
 
 /* ---------- small helpers ---------- */
 
@@ -281,28 +319,74 @@ static void on_vterm_output(const char *buf, size_t len, void *user)
 
 /* ---------- scrollback ---------- */
 
+static SbLine *sb_at(KtTerm *t, int i)
+{
+    return &t->sb[(t->sb_head + i) % t->sb_cap];
+}
+
+static void sb_evict_oldest(KtTerm *t)
+{
+    free(sb_at(t, 0)->cells);
+    t->sb_head = (t->sb_head + 1) % t->sb_cap;
+    t->sb_count--;
+    sel_clamp_after_evict(t);
+}
+
 static int cb_sb_pushline(int cols, const VTermScreenCell *cells, void *user)
 {
     KtTerm *t = user;
     t->sb_total++;
     if (t->scrollback_max > 0) {
+        if (t->sb_count == t->scrollback_max)
+            sb_evict_oldest(t);
         if (t->sb_count == t->sb_cap) {
             int cap = t->sb_cap ? t->sb_cap * 2 : 256;
             if (cap > t->scrollback_max)
                 cap = t->scrollback_max;
-            t->sb = g_renew(SbLine, t->sb, cap);
+            SbLine *nsb = g_new(SbLine, cap);
+            for (int i = 0; i < t->sb_count; i++)
+                nsb[i] = *sb_at(t, i);
+            g_free(t->sb);
+            t->sb = nsb;
             t->sb_cap = cap;
+            t->sb_head = 0;
         }
-        if (t->sb_count == t->scrollback_max) {
-            free(t->sb[0].cells);
-            memmove(&t->sb[0], &t->sb[1],
-                    (size_t)(t->sb_count - 1) * sizeof(SbLine));
-            t->sb_count--;
+        /* Store only up to the last cell that carries something:
+         * a glyph, an explicit background, or reverse video.
+         * Trailing blank default cells are padding. */
+        int len = cols;
+        while (len > 0) {
+            const VTermScreenCell *c = &cells[len - 1];
+            if (c->chars[0] || c->attrs.reverse ||
+                !VTERM_COLOR_IS_DEFAULT_BG(&c->bg))
+                break;
+            len--;
         }
-        SbLine *line = &t->sb[t->sb_count++];
+        SbLine *line = &t->sb[(t->sb_head + t->sb_count) % t->sb_cap];
+        t->sb_count++;
         line->cols = cols;
+        line->len = len;
         line->reverse_video = t->reverse_video;
-        line->cells = g_memdup2(cells, (size_t)cols * sizeof(VTermScreenCell));
+        /* Does this line flow into the next?  libvterm does not say
+         * in this callback, but it has already shifted its line
+         * infos when we are called, so row 0's continuation flag
+         * now describes the line after the pushed batch -- exactly
+         * the pushed line's wrap flag for the common one-line
+         * scroll.  In a multi-line batch (scroll region, reflow)
+         * every pushed line would get that same flag, so when a
+         * second push arrives with no damage in between, the
+         * previous line falls back to the full-width heuristic
+         * (a wrapped line fills the grid). */
+        const VTermLineInfo *info = vterm_state_get_lineinfo(t->state, 0);
+        line->wraps = info && info->continuation;
+        if (t->pushes_since_damage > 0 && t->sb_count >= 2) {
+            SbLine *prev = sb_at(t, t->sb_count - 2);
+            prev->wraps = prev->len >= prev->cols;
+        }
+        t->pushes_since_damage++;
+        line->cells = len > 0
+            ? g_memdup2(cells, (size_t)len * sizeof(VTermScreenCell))
+            : NULL;
     }
     /* Keep the view stable while reading back, unless the setting
      * says output pulls it to the bottom (handled in feed_bytes). */
@@ -320,8 +404,8 @@ static int cb_sb_popline(int cols, VTermScreenCell *cells, void *user)
     KtTerm *t = user;
     if (t->sb_count == 0)
         return 0;
-    SbLine *line = &t->sb[--t->sb_count];
-    int n = cols < line->cols ? cols : line->cols;
+    SbLine *line = sb_at(t, --t->sb_count);
+    int n = cols < line->len ? cols : line->len;
     memcpy(cells, line->cells, (size_t)n * sizeof(VTermScreenCell));
     for (int i = n; i < cols; i++) {
         memset(&cells[i], 0, sizeof(cells[i]));
@@ -332,6 +416,7 @@ static int cb_sb_popline(int cols, VTermScreenCell *cells, void *user)
                         t->bg.blue >> 8);
     }
     free(line->cells);
+    line->cells = NULL;
     t->sb_total--;
     if (t->scroll_off > t->sb_count)
         t->scroll_off = t->sb_count;
@@ -342,9 +427,11 @@ static int cb_sb_popline(int cols, VTermScreenCell *cells, void *user)
 static void clear_scrollback(KtTerm *t)
 {
     for (int i = 0; i < t->sb_count; i++)
-        free(t->sb[i].cells);
+        free(sb_at(t, i)->cells);
     t->sb_count = 0;
+    t->sb_head = 0;
     t->scroll_off = 0;
+    clear_selection(t);
     /* Images anchored in the scrollback go with it; ones still on
      * the screen (anchor at or below the screen top) stay. */
     drop_images_above(t, t->sb_total);
@@ -362,6 +449,7 @@ static int cb_sb_clear(void *user)
 static int cb_damage(VTermRect rect, void *user)
 {
     KtTerm *t = user;
+    t->pushes_since_damage = 0;
     if (t->scroll_off > 0) {
         gtk_widget_queue_draw(GTK_WIDGET(t));
         return 1;
@@ -406,6 +494,7 @@ static int cb_settermprop(VTermProp prop, VTermValue *val, void *user)
         break;
     case VTERM_PROP_ALTSCREEN:
         t->altscreen = val->boolean;
+        clear_selection(t); /* abs lines mean the other screen now */
         /* Leaving the alternate screen (nano, vi, ...) must not land
          * in the blink-off phase with the cursor apparently gone. */
         reset_blink(t);
@@ -705,7 +794,7 @@ static void on_child_watch(GPid pid, gint status, gpointer user)
 
 /* ---------- rendering ---------- */
 
-static void cell_colors(KtTerm *t, const VTermScreenCell *cell,
+static void cell_colors(KtTerm *t, const VTermScreenCell *cell, int selected,
                         double fg[3], double bg[3], int *bg_is_default)
 {
     /* libvterm folds DEC reverse video (?5) into attrs.reverse
@@ -716,12 +805,15 @@ static void cell_colors(KtTerm *t, const VTermScreenCell *cell,
      * cell's own pen did not ask for reverse (attrs.reverse ==
      * reverse_video) and the colour that lands in the background
      * is the default one -- under ?5 that is the default fg. */
-    *bg_is_default = cell->attrs.reverse == t->reverse_video &&
+    *bg_is_default = !selected &&
+                     cell->attrs.reverse == t->reverse_video &&
                      (t->reverse_video
                           ? VTERM_COLOR_IS_DEFAULT_FG(&cell->fg)
                           : VTERM_COLOR_IS_DEFAULT_BG(&cell->bg));
     VTermColor f = cell->fg, b = cell->bg;
-    int rev = cell->attrs.reverse;
+    /* Selection is reverse video, like VTE's default (the config
+     * has no selection colours of its own). */
+    int rev = cell->attrs.reverse ^ selected;
     if (rev) {
         VTermColor tmp = f;
         f = b;
@@ -747,9 +839,9 @@ static const VTermScreenCell *view_cell(KtTerm *t, int vrow, int col,
         long idx = abs_line - (t->sb_total - t->sb_count);
         if (idx < 0 || idx >= t->sb_count)
             return NULL;
-        SbLine *line = &t->sb[idx];
-        if (col >= line->cols)
-            return NULL;
+        SbLine *line = sb_at(t, (int)idx);
+        if (col >= line->len)
+            return NULL; /* trimmed padding */
         *scratch = line->cells[col];
         scratch->attrs.reverse ^=
             line->reverse_video ^ t->reverse_video;
@@ -777,22 +869,51 @@ static int same_style(const VTermScreenCell *a, const VTermScreenCell *b)
 
 static void draw_row(KtTerm *t, cairo_t *cr, int vrow)
 {
+    /* Selected column range on this row, if any. */
+    long abs_line = (t->sb_total - t->scroll_off) + vrow;
+    int sel_c0 = -1, sel_c1 = -1;
+    if (t->sel_active && abs_line >= t->sel_start.line &&
+        abs_line <= t->sel_end.line) {
+        sel_c0 = abs_line == t->sel_start.line ? t->sel_start.col : 0;
+        sel_c1 = abs_line == t->sel_end.line ? t->sel_end.col : t->cols;
+    }
     int col = 0;
     while (col < t->cols) {
+        int selected = col >= sel_c0 && col < sel_c1;
         VTermScreenCell scratch;
         const VTermScreenCell *first = view_cell(t, vrow, col, &scratch);
         if (!first) {
-            col++;
-            continue;
+            if (!selected) {
+                col++;
+                continue;
+            }
+            /* Selected padding past the trimmed line end still
+             * highlights (line/all selection to the grid edge). */
+            memset(&scratch, 0, sizeof(scratch));
+            scratch.width = 1;
+            scratch.fg.type = VTERM_COLOR_DEFAULT_FG;
+            scratch.bg.type = VTERM_COLOR_DEFAULT_BG;
+            first = &scratch;
         }
         VTermScreenCell style = *first;
         GString *text = g_string_new(NULL);
         int run_cols = 0;
         int c = col;
         while (c < t->cols) {
+            if ((c >= sel_c0 && c < sel_c1) != selected)
+                break;
             VTermScreenCell sc2;
             const VTermScreenCell *cell = view_cell(t, vrow, c, &sc2);
-            if (!cell || !same_style(&style, cell))
+            if (!cell) {
+                if (!selected)
+                    break;
+                memset(&sc2, 0, sizeof(sc2));
+                sc2.width = 1;
+                sc2.fg.type = VTERM_COLOR_DEFAULT_FG;
+                sc2.bg.type = VTERM_COLOR_DEFAULT_BG;
+                cell = &sc2;
+            }
+            if (!same_style(&style, cell))
                 break;
             if (cell->chars[0] == 0 || cell->chars[0] == 0xffffffff ||
                 style.attrs.conceal) {
@@ -815,7 +936,7 @@ static void draw_row(KtTerm *t, cairo_t *cr, int vrow)
 
         double fg[3], bg[3];
         int bg_is_default;
-        cell_colors(t, &style, fg, bg, &bg_is_default);
+        cell_colors(t, &style, selected, fg, bg, &bg_is_default);
         int x = col * t->cell_w;
         int y = vrow * t->cell_h;
         int w = run_cols * t->cell_w;
@@ -973,6 +1094,386 @@ static gboolean on_blink(gpointer user)
     return TRUE;
 }
 
+/* ---------- selection ----------
+ * Mouse selection over scrollback + screen in absolute line
+ * coordinates (SelPos), like VTE: drag selects, double-click a
+ * word (word_chars from the config), triple-click a logical line,
+ * Shift+click extends, the result feeds the PRIMARY clipboard and
+ * Ctrl+Shift+C / menu Copy feed CLIPBOARD.  When the program asked
+ * for mouse reporting, plain drags go to it and Shift+drag selects
+ * locally, as in other terminals. */
+
+static long sel_abs_top(KtTerm *t) { return t->sb_total - t->sb_count; }
+static long sel_abs_bottom(KtTerm *t) { return t->sb_total + t->rows; }
+
+static int sel_line_cols(KtTerm *t, long abs_line)
+{
+    if (abs_line < t->sb_total) {
+        long idx = abs_line - sel_abs_top(t);
+        if (idx < 0 || idx >= t->sb_count)
+            return t->cols;
+        return sb_at(t, (int)idx)->cols;
+    }
+    return t->cols;
+}
+
+static const VTermScreenCell *sel_cell(KtTerm *t, long abs_line, int col,
+                                       VTermScreenCell *scratch)
+{
+    if (abs_line < t->sb_total) {
+        long idx = abs_line - sel_abs_top(t);
+        if (idx < 0 || idx >= t->sb_count)
+            return NULL;
+        SbLine *line = sb_at(t, (int)idx);
+        if (col < 0 || col >= line->len)
+            return NULL;
+        *scratch = line->cells[col];
+        return scratch;
+    }
+    int row = (int)(abs_line - t->sb_total);
+    if (row < 0 || row >= t->rows || col < 0 || col >= t->cols)
+        return NULL;
+    if (!vterm_screen_get_cell(t->screen, (VTermPos){row, col}, scratch))
+        return NULL;
+    return scratch;
+}
+
+/* Does abs_line flow into the next line (wrap, not newline)? */
+static gboolean sel_line_wraps(KtTerm *t, long abs_line)
+{
+    if (abs_line < t->sb_total) {
+        long idx = abs_line - sel_abs_top(t);
+        if (idx < 0 || idx >= t->sb_count)
+            return FALSE;
+        return sb_at(t, (int)idx)->wraps;
+    }
+    int row = (int)(abs_line - t->sb_total);
+    if (row < 0 || row + 1 >= t->rows)
+        return FALSE;
+    const VTermLineInfo *info = vterm_state_get_lineinfo(t->state, row + 1);
+    return info && info->continuation;
+}
+
+static int sel_pos_cmp(SelPos a, SelPos b)
+{
+    if (a.line != b.line)
+        return a.line < b.line ? -1 : 1;
+    return a.col - b.col;
+}
+
+static SelPos sel_pos_clamp(KtTerm *t, SelPos p)
+{
+    p.line = CLAMP(p.line, sel_abs_top(t), sel_abs_bottom(t) - 1);
+    p.col = CLAMP(p.col, 0, sel_line_cols(t, p.line));
+    return p;
+}
+
+static void clear_selection(KtTerm *t)
+{
+    if (!t->sel_active)
+        return;
+    t->sel_active = FALSE;
+    t->sel_dragging = FALSE;
+    if (t->sel_autoscroll_id) {
+        g_source_remove(t->sel_autoscroll_id);
+        t->sel_autoscroll_id = 0;
+    }
+    gtk_widget_queue_draw(GTK_WIDGET(t));
+}
+
+/* Oldest lines were evicted: clamp, or drop a selection that
+ * scrolled entirely out of the scrollback. */
+static void sel_clamp_after_evict(KtTerm *t)
+{
+    if (!t->sel_active)
+        return;
+    long top = sel_abs_top(t);
+    if (t->sel_end.line < top) {
+        clear_selection(t);
+        return;
+    }
+    if (t->sel_start.line < top) {
+        t->sel_start.line = top;
+        t->sel_start.col = 0;
+    }
+    if (t->sel_anchor_start.line < top) {
+        t->sel_anchor_start.line = top;
+        t->sel_anchor_start.col = 0;
+    }
+    if (t->sel_anchor_end.line < top) {
+        t->sel_anchor_end.line = top;
+        t->sel_anchor_end.col = 0;
+    }
+}
+
+static gboolean sel_has(KtTerm *t)
+{
+    return t->sel_active && sel_pos_cmp(t->sel_start, t->sel_end) != 0;
+}
+
+/* Extract the selected text: wide chars once (continuation cells
+ * skipped), combining chars kept, trailing padding trimmed per
+ * line, wrapped lines joined without a newline. */
+static char *sel_extract_text(KtTerm *t)
+{
+    if (!sel_has(t))
+        return NULL;
+    GString *out = g_string_new(NULL);
+    for (long line = t->sel_start.line; line <= t->sel_end.line; line++) {
+        int cols = sel_line_cols(t, line);
+        int c0 = line == t->sel_start.line ? t->sel_start.col : 0;
+        int c1 = line == t->sel_end.line ? t->sel_end.col : cols;
+        c0 = CLAMP(c0, 0, cols);
+        c1 = CLAMP(c1, c0, cols);
+        GString *seg = g_string_new(NULL);
+        for (int c = c0; c < c1; c++) {
+            VTermScreenCell scratch;
+            const VTermScreenCell *cell = sel_cell(t, line, c, &scratch);
+            if (!cell || cell->chars[0] == 0) {
+                g_string_append_c(seg, ' ');
+                continue;
+            }
+            if (cell->chars[0] == 0xffffffff)
+                continue; /* wide-char continuation */
+            for (int i = 0; i < VTERM_MAX_CHARS_PER_CELL && cell->chars[i];
+                 i++) {
+                char utf8[8];
+                if (!g_unichar_validate((gunichar)cell->chars[i]))
+                    continue;
+                int n = g_unichar_to_utf8((gunichar)cell->chars[i], utf8);
+                g_string_append_len(seg, utf8, n);
+            }
+        }
+        while (seg->len > 0 && seg->str[seg->len - 1] == ' ')
+            g_string_truncate(seg, seg->len - 1);
+        g_string_append(out, seg->str);
+        g_string_free(seg, TRUE);
+        if (line < t->sel_end.line && !sel_line_wraps(t, line))
+            g_string_append_c(out, '\n');
+    }
+    /* No leading/trailing blank lines: select-all spans the whole
+     * scrollback and screen, blanks included. */
+    while (out->len > 0 && out->str[0] == '\n')
+        g_string_erase(out, 0, 1);
+    while (out->len > 0 && out->str[out->len - 1] == '\n')
+        g_string_truncate(out, out->len - 1);
+    return g_string_free(out, FALSE);
+}
+
+static void sel_set_clipboard(KtTerm *t, GdkAtom atom)
+{
+    char *text = sel_extract_text(t);
+    if (text && *text)
+        gtk_clipboard_set_text(gtk_clipboard_get(atom), text, -1);
+    g_free(text);
+}
+
+void kt_term_copy_clipboard(KtTerm *t)
+{
+    sel_set_clipboard(t, GDK_SELECTION_CLIPBOARD);
+}
+
+gboolean kt_term_get_has_selection(KtTerm *t)
+{
+    return sel_has(t);
+}
+
+void kt_term_select_all(KtTerm *t)
+{
+    t->sel_mode = 0;
+    t->sel_anchor_start = (SelPos){sel_abs_top(t), 0};
+    long last = sel_abs_bottom(t) - 1;
+    t->sel_anchor_end = (SelPos){last, sel_line_cols(t, last)};
+    t->sel_start = t->sel_anchor_start;
+    t->sel_end = t->sel_anchor_end;
+    t->sel_active = TRUE;
+    sel_set_clipboard(t, GDK_SELECTION_PRIMARY);
+    gtk_widget_queue_draw(GTK_WIDGET(t));
+}
+
+void kt_term_select_none(KtTerm *t)
+{
+    clear_selection(t);
+}
+
+/* Word characters: the config string mixes ranges ("A-Z") and
+ * literal punctuation, VTE-style.  Non-ASCII alphanumerics also
+ * count as word characters. */
+static gboolean sel_is_word_char(KtTerm *t, gunichar uc)
+{
+    if (uc > 0x20 && g_unichar_isalnum(uc))
+        return TRUE;
+    if (uc >= 0x80 || !t->word_chars)
+        return FALSE;
+    const char *s = t->word_chars;
+    for (int i = 0; s[i]; i++) {
+        if (s[i + 1] == '-' && s[i + 2]) {
+            if (uc >= (gunichar)s[i] && uc <= (gunichar)s[i + 2])
+                return TRUE;
+            i += 2;
+        } else if (uc == (gunichar)s[i]) {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+/* 0 blank, 1 word, 2 other punctuation */
+static int sel_char_class(KtTerm *t, long line, int col)
+{
+    VTermScreenCell scratch;
+    const VTermScreenCell *cell = sel_cell(t, line, col, &scratch);
+    if (!cell || cell->chars[0] == 0)
+        return 0;
+    if (cell->chars[0] == 0xffffffff) /* wide continuation: main cell */
+        return col > 0 ? sel_char_class(t, line, col - 1) : 0;
+    if (cell->chars[0] == ' ')
+        return 0;
+    return sel_is_word_char(t, (gunichar)cell->chars[0]) ? 1 : 2;
+}
+
+/* Step one cell in flow order across wrapped segments; returns
+ * FALSE at the ends of the logical line. */
+static gboolean sel_step(KtTerm *t, SelPos *p, int dir)
+{
+    if (dir > 0) {
+        if (p->col + 1 < sel_line_cols(t, p->line)) {
+            p->col++;
+            return TRUE;
+        }
+        if (sel_line_wraps(t, p->line) &&
+            p->line + 1 < sel_abs_bottom(t)) {
+            p->line++;
+            p->col = 0;
+            return TRUE;
+        }
+        return FALSE;
+    }
+    if (p->col > 0) {
+        p->col--;
+        return TRUE;
+    }
+    if (p->line > sel_abs_top(t) && sel_line_wraps(t, p->line - 1)) {
+        p->line--;
+        p->col = sel_line_cols(t, p->line) - 1;
+        return TRUE;
+    }
+    return FALSE;
+}
+
+static void sel_word_range(KtTerm *t, long line, int col,
+                           SelPos *start, SelPos *end)
+{
+    col = CLAMP(col, 0, sel_line_cols(t, line) - 1);
+    int cls = sel_char_class(t, line, col);
+    SelPos p = {line, col};
+    while (sel_step(t, &p, -1)) {
+        if (sel_char_class(t, p.line, p.col) != cls) {
+            sel_step(t, &p, 1);
+            break;
+        }
+    }
+    *start = p;
+    p = (SelPos){line, col};
+    for (;;) {
+        SelPos next = p;
+        if (!sel_step(t, &next, 1))
+            break;
+        if (sel_char_class(t, next.line, next.col) != cls)
+            break;
+        p = next;
+    }
+    /* End is exclusive, past a wide char's continuation cell. */
+    VTermScreenCell scratch;
+    const VTermScreenCell *cell = sel_cell(t, p.line, p.col, &scratch);
+    int w = cell && cell->width > 1 ? cell->width : 1;
+    end->line = p.line;
+    end->col = MIN(p.col + w, sel_line_cols(t, p.line));
+}
+
+static void sel_line_range(KtTerm *t, long line, SelPos *start, SelPos *end)
+{
+    long first = line, last = line;
+    while (first > sel_abs_top(t) && sel_line_wraps(t, first - 1))
+        first--;
+    while (last + 1 < sel_abs_bottom(t) && sel_line_wraps(t, last))
+        last++;
+    *start = (SelPos){first, 0};
+    *end = (SelPos){last, sel_line_cols(t, last)};
+}
+
+/* Union of the anchor range with the range/point under the mouse,
+ * per selection mode. */
+static void sel_update_to(KtTerm *t, SelPos cur, int cur_col_cell)
+{
+    SelPos cs, ce;
+    if (t->sel_mode == 1)
+        sel_word_range(t, cur.line, cur_col_cell, &cs, &ce);
+    else if (t->sel_mode == 2)
+        sel_line_range(t, cur.line, &cs, &ce);
+    else
+        cs = ce = cur;
+    t->sel_start = sel_pos_cmp(t->sel_anchor_start, cs) < 0
+                       ? t->sel_anchor_start
+                       : cs;
+    t->sel_end = sel_pos_cmp(t->sel_anchor_end, ce) > 0
+                     ? t->sel_anchor_end
+                     : ce;
+    t->sel_start = sel_pos_clamp(t, t->sel_start);
+    t->sel_end = sel_pos_clamp(t, t->sel_end);
+    t->sel_active = TRUE;
+    gtk_widget_queue_draw(GTK_WIDGET(t));
+}
+
+/* Mouse coordinates to a selection boundary / cell.  The row is
+ * clamped to the view; autoscroll moves the view under a drag
+ * that leaves the widget. */
+static SelPos sel_pos_at(KtTerm *t, double x, double y, int *col_cell)
+{
+    int vrow = CLAMP((int)(y / t->cell_h), 0, t->rows - 1);
+    if (y < 0)
+        vrow = 0;
+    long line = (t->sb_total - t->scroll_off) + vrow;
+    int cols = sel_line_cols(t, line);
+    int boundary = (int)((x + t->cell_w / 2) / t->cell_w);
+    if (x < 0)
+        boundary = 0;
+    if (col_cell)
+        *col_cell = CLAMP((int)(x / t->cell_w), 0, cols - 1);
+    return (SelPos){line, CLAMP(boundary, 0, cols)};
+}
+
+static gboolean sel_autoscroll_tick(gpointer user)
+{
+    KtTerm *t = user;
+    if (!t->sel_dragging) {
+        t->sel_autoscroll_id = 0;
+        return FALSE;
+    }
+    set_scroll_off(t, t->scroll_off + t->sel_autoscroll_dir);
+    int col_cell;
+    SelPos cur = sel_pos_at(t, t->sel_last_x, t->sel_last_y, &col_cell);
+    sel_update_to(t, cur, col_cell);
+    return TRUE;
+}
+
+static void sel_autoscroll_update(KtTerm *t, double y)
+{
+    GtkAllocation alloc;
+    gtk_widget_get_allocation(GTK_WIDGET(t), &alloc);
+    int dir = y < 0 ? 1 : y >= alloc.height ? -1 : 0;
+    if (dir == 0 || !t->sel_dragging) {
+        if (t->sel_autoscroll_id) {
+            g_source_remove(t->sel_autoscroll_id);
+            t->sel_autoscroll_id = 0;
+        }
+        return;
+    }
+    t->sel_autoscroll_dir = dir;
+    if (!t->sel_autoscroll_id)
+        t->sel_autoscroll_id = g_timeout_add(50, sel_autoscroll_tick, t);
+}
+
 /* ---------- input ---------- */
 
 static VTermModifier mods_from_state(guint state)
@@ -1012,12 +1513,12 @@ static void show_mouse(KtTerm *t)
     t->mouse_hidden = FALSE;
 }
 
-void kt_term_paste_clipboard(KtTerm *t)
+static void paste_atom(KtTerm *t, GdkAtom atom)
 {
-    char *text = gtk_clipboard_wait_for_text(
-        gtk_clipboard_get(GDK_SELECTION_CLIPBOARD));
+    char *text = gtk_clipboard_wait_for_text(gtk_clipboard_get(atom));
     if (!text)
         return;
+    clear_selection(t);
     if (t->scroll_on_keystroke)
         snap_to_bottom(t);
     vterm_keyboard_start_paste(t->vt);
@@ -1028,6 +1529,11 @@ void kt_term_paste_clipboard(KtTerm *t)
     pty_write(t, text, strlen(text));
     vterm_keyboard_end_paste(t->vt);
     g_free(text);
+}
+
+void kt_term_paste_clipboard(KtTerm *t)
+{
+    paste_atom(t, GDK_SELECTION_CLIPBOARD);
 }
 
 static gboolean on_key_press(GtkWidget *widget, GdkEventKey *ev, gpointer user)
@@ -1079,6 +1585,7 @@ static gboolean on_key_press(GtkWidget *widget, GdkEventKey *ev, gpointer user)
         !(uc > 0 && (mod & VTERM_MOD_CTRL)))
         return FALSE; /* modifier-only and friends: not ours */
 
+    clear_selection(t); /* typing deselects, like VTE */
     if (t->scroll_on_keystroke)
         snap_to_bottom(t);
     if (t->mouse_autohide)
@@ -1111,7 +1618,10 @@ static void mouse_at(KtTerm *t, double x, double y, guint state)
 static gboolean on_button(GtkWidget *widget, GdkEventButton *ev, gpointer user)
 {
     KtTerm *t = user;
-    if (ev->type == GDK_BUTTON_PRESS) {
+    gboolean shift = (ev->state & GDK_SHIFT_MASK) != 0;
+    gboolean reporting = t->mouse_mode != VTERM_PROP_MOUSE_NONE && !shift;
+    if (ev->type == GDK_BUTTON_PRESS ||
+        ev->type == GDK_2BUTTON_PRESS || ev->type == GDK_3BUTTON_PRESS) {
         gtk_widget_grab_focus(widget);
         show_mouse(t);
     }
@@ -1120,10 +1630,65 @@ static gboolean on_button(GtkWidget *widget, GdkEventButton *ev, gpointer user)
      * the program, even when it asked for mouse reporting. */
     if (ev->button == 3 || (ev->button == 1 && (ev->state & GDK_CONTROL_MASK)))
         return FALSE;
-    if (t->mouse_mode == VTERM_PROP_MOUSE_NONE ||
-        (ev->state & GDK_SHIFT_MASK))
+
+    /* A local drag ends locally even if Shift came up first. */
+    if (ev->button == 1 && (!reporting || t->sel_dragging)) {
+        int col_cell;
+        SelPos cur = sel_pos_at(t, ev->x, ev->y, &col_cell);
+        if (ev->type == GDK_2BUTTON_PRESS || ev->type == GDK_3BUTTON_PRESS) {
+            t->sel_mode = ev->type == GDK_2BUTTON_PRESS ? 1 : 2;
+            if (t->sel_mode == 1)
+                sel_word_range(t, cur.line, col_cell,
+                               &t->sel_anchor_start, &t->sel_anchor_end);
+            else
+                sel_line_range(t, cur.line,
+                               &t->sel_anchor_start, &t->sel_anchor_end);
+            t->sel_start = t->sel_anchor_start;
+            t->sel_end = t->sel_anchor_end;
+            t->sel_active = TRUE;
+            t->sel_dragging = TRUE;
+            gtk_widget_queue_draw(GTK_WIDGET(t));
+            return TRUE;
+        }
+        if (ev->type == GDK_BUTTON_PRESS) {
+            if (shift && sel_has(t)) {
+                /* Extend from the existing selection. */
+                t->sel_mode = 0;
+                t->sel_anchor_start = t->sel_start;
+                t->sel_anchor_end = t->sel_end;
+                t->sel_dragging = TRUE;
+                sel_update_to(t, cur, col_cell);
+            } else {
+                t->sel_mode = 0;
+                t->sel_anchor_start = t->sel_anchor_end = cur;
+                t->sel_start = t->sel_end = cur;
+                t->sel_active = TRUE;
+                t->sel_dragging = TRUE;
+                gtk_widget_queue_draw(GTK_WIDGET(t));
+            }
+            return TRUE;
+        }
+        if (ev->type == GDK_BUTTON_RELEASE && t->sel_dragging) {
+            t->sel_dragging = FALSE;
+            sel_autoscroll_update(t, 0);
+            if (sel_has(t))
+                sel_set_clipboard(t, GDK_SELECTION_PRIMARY);
+            else
+                clear_selection(t); /* plain click deselects */
+            return TRUE;
+        }
         return FALSE;
-    if (ev->button < 1 || ev->button > 3)
+    }
+
+    if (ev->button == 2 && !reporting) {
+        if (ev->type == GDK_BUTTON_PRESS)
+            paste_atom(t, GDK_SELECTION_PRIMARY);
+        return TRUE;
+    }
+
+    if (!reporting || ev->button < 1 || ev->button > 3)
+        return FALSE;
+    if (ev->type != GDK_BUTTON_PRESS && ev->type != GDK_BUTTON_RELEASE)
         return FALSE;
     mouse_at(t, ev->x, ev->y, ev->state);
     vterm_mouse_button(t->vt, (int)ev->button,
@@ -1137,6 +1702,15 @@ static gboolean on_motion(GtkWidget *widget, GdkEventMotion *ev, gpointer user)
     KtTerm *t = user;
     (void)widget;
     show_mouse(t);
+    if (t->sel_dragging) {
+        t->sel_last_x = ev->x;
+        t->sel_last_y = ev->y;
+        int col_cell;
+        SelPos cur = sel_pos_at(t, ev->x, ev->y, &col_cell);
+        sel_update_to(t, cur, col_cell);
+        sel_autoscroll_update(t, ev->y);
+        return TRUE;
+    }
     if (t->mouse_mode == VTERM_PROP_MOUSE_NONE ||
         (ev->state & GDK_SHIFT_MASK))
         return FALSE;
@@ -1313,12 +1887,8 @@ void kt_term_set_opacity(KtTerm *t, guint16 opacity)
 void kt_term_set_scrollback_lines(KtTerm *t, int lines)
 {
     t->scrollback_max = MAX(lines, 0);
-    while (t->sb_count > t->scrollback_max) {
-        free(t->sb[0].cells);
-        memmove(&t->sb[0], &t->sb[1],
-                (size_t)(t->sb_count - 1) * sizeof(SbLine));
-        t->sb_count--;
-    }
+    while (t->sb_count > t->scrollback_max)
+        sb_evict_oldest(t);
     if (t->scroll_off > t->sb_count)
         t->scroll_off = t->sb_count;
     drop_images_above(t, t->sb_total - t->sb_count);
@@ -1521,16 +2091,11 @@ gboolean kt_term_spawn(KtTerm *t, const char *cwd, char **argv,
 }
 
 /* ---------- stubs for the later stages ----------
- * Selection/copy, search and URL match land in the next stages.
- * These keep the surrounding UI working without pretending: there
- * is never a selection, copy does nothing, search and match find
- * nothing.  The patterns are remembered so kt_search.c's state
- * logic (pattern set -> step, not apply again) behaves as before. */
-
-void kt_term_copy_clipboard(KtTerm *t) { (void)t; }
-gboolean kt_term_get_has_selection(KtTerm *t) { (void)t; return FALSE; }
-void kt_term_select_all(KtTerm *t) { (void)t; }
-void kt_term_select_none(KtTerm *t) { (void)t; }
+ * Search and URL match land in the next stage.  These keep the
+ * surrounding UI working without pretending: search and match
+ * find nothing.  The patterns are remembered so kt_search.c's
+ * state logic (pattern set -> step, not apply again) behaves as
+ * before. */
 
 void kt_term_search_set_gregex(KtTerm *t, GRegex *re)
 {
@@ -1582,6 +2147,10 @@ static void kt_term_dispose(GObject *obj)
         g_source_remove(t->blink_id);
         t->blink_id = 0;
     }
+    if (t->sel_autoscroll_id) {
+        g_source_remove(t->sel_autoscroll_id);
+        t->sel_autoscroll_id = 0;
+    }
     if (t->pty_watch) {
         g_source_remove(t->pty_watch);
         t->pty_watch = 0;
@@ -1597,7 +2166,7 @@ static void kt_term_finalize(GObject *obj)
 {
     KtTerm *t = KT_TERM(obj);
     for (int i = 0; i < t->sb_count; i++)
-        free(t->sb[i].cells);
+        free(sb_at(t, i)->cells);
     g_free(t->sb);
     for (GList *l = t->images; l; l = l->next) {
         KtImage *im = l->data;
