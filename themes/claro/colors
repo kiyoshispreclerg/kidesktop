@@ -1,0 +1,20 @@
+# KiDesktop central theme: Claro -- colors from the kitheme "claro"
+# scheme. No font= key: the system default font applies (only the
+# kiyoshi theme sets its own face).
+
+bg_active=#43ace8
+bg_inactive=#e0dfde
+fg_active=#ffffff
+fg_inactive=#505050
+border_active=#43ace8
+border_inactive=#e0dfde
+
+title_shadow=#00000066
+title_shadow_offset=1 1
+
+button_tint_scope=decoration
+button_tinting=replace
+close_button_tint=#dd2222
+
+border_radius=8
+round_maximized=0

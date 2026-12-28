@@ -1,0 +1,14 @@
+# KiDesktop central theme: Classico -- colors from the kitheme
+# "classico" scheme (Windows 9x navy titlebar, square corners).
+# No font= key: the system default font applies (only the kiyoshi
+# theme sets its own face).
+
+bg_active=#000080
+bg_inactive=#808080
+fg_active=#ffffff
+fg_inactive=#d4d0c8
+border_active=#000080
+border_inactive=#808080
+
+border_radius=0
+round_maximized=0

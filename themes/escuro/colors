@@ -1,0 +1,17 @@
+# KiDesktop central theme: Escuro -- colors from the kitheme "escuro"
+# scheme. No font= key: the system default font applies (only the
+# kiyoshi theme sets its own face).
+
+bg_active=#2b2d30
+bg_inactive=#1e1f22
+fg_active=#e6e6e6
+fg_inactive=#8a8d91
+border_active=#2b2d30
+border_inactive=#1e1f22
+
+button_tint_scope=decoration
+button_tinting=replace
+close_button_tint=#dd2222
+
+border_radius=8
+round_maximized=0
