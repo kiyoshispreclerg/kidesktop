@@ -756,10 +756,11 @@ static void select_and_close(int idx)
         return;
     }
     if (idx == m->tail_action_idx) {
+        Panel *op = m->owner_panel;
         g_closing_by_selection = 1;
         panel_menu_close();
         g_closing_by_selection = 0;
-        run_detached("kiconf --tab Paineis");
+        panel_edit_mode_enter(op);
         return;
     }
     Panel *op = m->owner_panel;

@@ -522,6 +522,12 @@ struct Panel {
 
     PanelWidget widgets[MAX_WIDGETS];
     int n_widgets;
+    /* Display order of widgets[] as indices into it -- identity as
+     * loaded from the config file; edit mode permutes this in memory
+     * (panel_build_layout() walks it) without moving the structs
+     * themselves, so every PanelWidget* held elsewhere (container
+     * owner, hover, inlined widgets) stays valid. */
+    int widget_order[MAX_WIDGETS];
     /* What panel_layout() actually lays out and panel_paint_content()/
      * panel_widget_at() walk, rebuilt on every layout: this panel's own
      * widgets, minus any of them currently inlined onto an owner bar
@@ -1166,6 +1172,9 @@ void panel_menu_open_tree_lazy(Panel *owner_panel, PanelWidget *owner_widget, in
                                 MenuSelectFn on_select, MenuLazyFn on_lazy, MenuHoverRootFn on_hover_root,
                                 MenuCloseFn on_close);
 void panel_menu_close(void);
+/* Edit mode (xispanel.c): "Configurar paineis" enters it instead of
+ * opening kiconf; origin is the panel whose menu asked. */
+void panel_edit_mode_enter(Panel *origin);
 /* 1 if any menu (root or submenu, from any widget) is currently open --
  * tooltip.c uses this to suppress tooltips while a menu is up, so the menu
  * stays open until the user explicitly clicks elsewhere instead of a
