@@ -554,6 +554,11 @@ bool dock_refresh_strut(xcb_window_t window)
         return false;
     d->left = d->right = d->top = d->bottom = 0;
     read_strut(window, &d->left, &d->right, &d->top, &d->bottom);
+    /* A panel dragged to another monitor (xispanel edit mode) moves
+     * and rewrites its strut in the same breath: re-attribute it to
+     * the output it is on now, or the new strut keeps eating the old
+     * output's workarea until the panel window is recreated. */
+    assign_dock_output(d);
     ewmh_set_workarea();
     return true;
 }
