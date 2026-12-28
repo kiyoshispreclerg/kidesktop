@@ -194,7 +194,7 @@ static ThemeList scan_kidesktop_themes(void)
     const char *home = getenv("HOME");
     snprintf(home_base, sizeof(home_base), "%s/.local/share/kidesktop/themes", home ? home : "");
     const char *bases[] = {
-        "/usr/share/kidesktop/themes", home_base, "../themes", "./themes", "themes", NULL,
+        "/usr/share/kidesktop/themes", "/usr/local/share/kidesktop/themes", home_base, "../themes", "./themes", "themes", NULL,
     };
     scan_marker_dirs(&tl, bases, "colors", 0);
     return tl;

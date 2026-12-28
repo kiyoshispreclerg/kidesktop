@@ -100,7 +100,7 @@
 #include <unistd.h>
 #include "../shared/xis_safefile.h"
 
-#define XISPANEL_VERSION "0.8.27"
+#define XISPANEL_VERSION "0.8.28"
 #define MAX_PANELS 8
 #define LINE_MAX_LEN 2048
 /* 128KB, not 4KB: GET_NOTIFICATIONS can hand back up to NOTIFD_MAX (50)
@@ -1196,7 +1196,7 @@ static int resolve_theme_dir(const char *name, char *out, size_t outsz)
     const char *home = getenv("HOME");
     snprintf(home_base, sizeof(home_base), "%s/.local/share/kidesktop/themes", home ? home : "");
     const char *bases[] = {
-        "/usr/share/kidesktop/themes", home_base, "../themes", "./themes", "themes",
+        "/usr/share/kidesktop/themes", "/usr/local/share/kidesktop/themes", home_base, "../themes", "./themes", "themes",
     };
     for (size_t i = 0; i < sizeof(bases) / sizeof(bases[0]); i++) {
         snprintf(out, outsz, "%s/%s", bases[i], name);

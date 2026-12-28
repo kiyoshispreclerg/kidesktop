@@ -114,7 +114,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define XISDESK_VERSION "0.2.1"
+#define XISDESK_VERSION "0.2.2"
 #define MAX_ITEMS 512
 #define MAX_OUTPUT_CFGS 32
 /* Grid defaults mirror kifiles' icon view (margin 6, column spacing
@@ -711,7 +711,7 @@ static int resolve_central_theme_dir(const char *name, char *out, size_t outsz)
     snprintf(home_base, sizeof(home_base), "%s/.local/share/kidesktop/themes",
              home ? home : "");
     const char *bases[] = {
-        "/usr/share/kidesktop/themes", home_base, "../themes", "./themes", "themes",
+        "/usr/share/kidesktop/themes", "/usr/local/share/kidesktop/themes", home_base, "../themes", "./themes", "themes",
     };
     for (size_t i = 0; i < sizeof(bases) / sizeof(bases[0]); i++) {
         snprintf(out, outsz, "%s/%s", bases[i], name);

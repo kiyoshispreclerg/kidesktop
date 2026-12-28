@@ -125,7 +125,7 @@
 #include "tabs.h"
 #include "track.h"
 
-#define KICONF_VERSION "0.2.134"
+#define KICONF_VERSION "0.2.135"
 
 /* ---- lazy tab construction ---------------------------------------------
  * Each build_X_tab() was cheap at first, but several now do real I/O the
