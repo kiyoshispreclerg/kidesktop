@@ -4563,9 +4563,9 @@ static void edit_panel_drag_motion(Panel *p, int root_x, int root_y)
                 continue;
             }
             /* Save the stable EDID id when there is one, like kiconf. */
-            snprintf(cands[n_cands].id, sizeof(cands[n_cands].id), "%s",
+            snprintf(cands[n_cands].id, sizeof(cands[n_cands].id), "%.63s",
                      outs[i].id[0] ? outs[i].id : outs[i].name);
-            snprintf(cands[n_cands].name, sizeof(cands[n_cands].name), "%s", outs[i].name);
+            snprintf(cands[n_cands].name, sizeof(cands[n_cands].name), "%.63s", outs[i].name);
             n_cands++;
         }
         if (n_cands == 0) {
