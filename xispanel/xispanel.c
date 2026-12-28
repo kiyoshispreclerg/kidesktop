@@ -4234,7 +4234,7 @@ static int edit_save_config(void)
             }
             continue;
         }
-        char *sorted[MAX_WIDGETS];
+        char *sorted[MAX_WIDGETS] = {0};
         int used[MAX_WIDGETS] = {0};
         int ok = 1;
         for (int wi = 0; wi < p->n_widgets && ok; wi++) {
