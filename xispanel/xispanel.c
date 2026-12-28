@@ -102,7 +102,7 @@
 #include <unistd.h>
 #include "../shared/xis_safefile.h"
 
-#define XISPANEL_VERSION "0.8.29"
+#define XISPANEL_VERSION "0.9.0"
 #define MAX_PANELS 8
 #define LINE_MAX_LEN 2048
 /* 128KB, not 4KB: GET_NOTIFICATIONS can hand back up to NOTIFD_MAX (50)
@@ -163,6 +163,7 @@ static int g_edit_press_root_x, g_edit_press_root_y;
 static int g_edit_saved_order[MAX_WIDGETS]; /* widget_order at drag start (Esc) */
 static enum edge g_edit_saved_edge;
 static int g_edit_saved_align;
+static char g_edit_saved_output[64]; /* output at panel-drag start (Esc) */
 
 static FT_Library g_ft_lib;
 static FT_Face g_ft_face;
@@ -3987,6 +3988,40 @@ static char *edit_set_kv(const char *line, const char *key, const char *value)
     return out;
 }
 
+/* Replaces the third whitespace field (PANEL <name> <output> ...) of a
+ * config line, preserving everything else. Malloc'd, no newline. */
+static char *edit_set_output_field(const char *line, const char *value)
+{
+    const char *p = line;
+    for (int field = 0; field < 3; field++) {
+        while (*p == ' ' || *p == '\t') {
+            p++;
+        }
+        if (!*p) {
+            return NULL;
+        }
+        if (field == 2) {
+            const char *end = p;
+            while (*end && *end != ' ' && *end != '\t') {
+                end++;
+            }
+            size_t pre = (size_t)(p - line);
+            char *out = malloc(pre + strlen(value) + strlen(end) + 1);
+            if (!out) {
+                return NULL;
+            }
+            memcpy(out, line, pre);
+            strcpy(out + pre, value);
+            strcat(out, end);
+            return out;
+        }
+        while (*p && *p != ' ' && *p != '\t') {
+            p++;
+        }
+    }
+    return NULL;
+}
+
 /* First three whitespace fields of a line, copied out. Returns count. */
 static int edit_line_fields(const char *line, char f0[32], char f1[64], char f2[64], char f3[64])
 {
@@ -4042,7 +4077,7 @@ static int edit_save_config(void)
         if (!p->in_use || p->mode == MODE_CONTAINER) {
             continue;
         }
-        /* PANEL line: edge=/align= */
+        /* PANEL line: output field + edge=/align= */
         for (int li = 0; li < n_lines; li++) {
             char f0[32], f1[64], f2[64], f3[64];
             if (edit_line_fields(lines[li], f0, f1, f2, f3) >= 2 && strcmp(f0, "PANEL") == 0 &&
@@ -4052,7 +4087,10 @@ static int edit_save_config(void)
                 while (len > 0 && (stripped[len - 1] == '\n' || stripped[len - 1] == '\r')) {
                     stripped[--len] = 0;
                 }
-                char *a = edit_set_kv(stripped, "edge", edit_edge_name(p->edge));
+                /* output=* panels keep their Screen-wide field as-is. */
+                char *o = strcmp(p->output, "*") == 0 ? strdup(stripped)
+                                                       : edit_set_output_field(stripped, p->output);
+                char *a = o ? edit_set_kv(o, "edge", edit_edge_name(p->edge)) : NULL;
                 char *b = a ? edit_set_kv(a, "align", edit_align_name(p->align)) : NULL;
                 if (b) {
                     free(lines[li]);
@@ -4062,6 +4100,7 @@ static int edit_save_config(void)
                     }
                 }
                 free(stripped);
+                free(o);
                 free(a);
                 free(b);
                 break;
@@ -4232,36 +4271,88 @@ static void edit_widget_drag_motion(Panel *p, int axis_pos)
     p->dirty = 1;
 }
 
-/* Panel follows the pointer to the nearest output edge; align comes
- * from which third of that edge the pointer is in. */
+/* Panel follows the pointer to the nearest edge; align comes from
+ * which third of that edge the pointer is in. A panel with a specific
+ * output snaps to the edges of every connected monitor and crosses
+ * over (output changes in memory, saved on apply); an output=* panel
+ * only ever snaps to the whole Screen's four edges and never gains a
+ * specific output. */
 static void edit_panel_drag_motion(Panel *p, int root_x, int root_y)
 {
-    int dl = root_x - p->out_x;
-    int dr = p->out_x + p->out_w - root_x;
-    int dt = root_y - p->out_y;
-    int db = p->out_y + p->out_h - root_y;
+    /* Candidate rectangles: every monitor, or just the Screen. */
+    struct { char id[64]; char name[64]; int x, y, w, h; } cands[XIS_MAX_OUTPUTS];
+    int n_cands = 0;
+    if (strcmp(p->output, "*") == 0) {
+        cands[0].id[0] = cands[0].name[0] = '\0';
+        cands[0].x = 0;
+        cands[0].y = 0;
+        cands[0].w = DisplayWidth(g_dpy, g_screen);
+        cands[0].h = DisplayHeight(g_dpy, g_screen);
+        n_cands = 1;
+    } else {
+        XisOutput outs[XIS_MAX_OUTPUTS];
+        int n = xis_list_outputs(g_dpy, outs, XIS_MAX_OUTPUTS, 0);
+        for (int i = 0; i < n; i++) {
+            double hz;
+            if (!resolve_output_geometry(outs[i].name, &cands[n_cands].x, &cands[n_cands].y,
+                                         &cands[n_cands].w, &cands[n_cands].h, &hz)) {
+                continue;
+            }
+            /* Save the stable EDID id when there is one, like kiconf. */
+            snprintf(cands[n_cands].id, sizeof(cands[n_cands].id), "%s",
+                     outs[i].id[0] ? outs[i].id : outs[i].name);
+            snprintf(cands[n_cands].name, sizeof(cands[n_cands].name), "%s", outs[i].name);
+            n_cands++;
+        }
+        if (n_cands == 0) {
+            return; /* every output vanished mid-drag: stay put */
+        }
+    }
+
+    int best = 0, best_dist = 0;
     enum edge e = EDGE_TOP;
-    int best = dt;
-    if (db < best) {
-        best = db;
-        e = EDGE_BOTTOM;
-    }
-    if (dl < best) {
-        best = dl;
-        e = EDGE_LEFT;
-    }
-    if (dr < best) {
-        e = EDGE_RIGHT;
+    for (int i = 0; i < n_cands; i++) {
+        int d[4] = {root_y - cands[i].y, cands[i].y + cands[i].h - root_y,
+                    root_x - cands[i].x, cands[i].x + cands[i].w - root_x};
+        /* Distance to the edge segment, not just its line: a monitor
+         * the pointer is nowhere near must not win on one axis. */
+        int dx = root_x < cands[i].x ? cands[i].x - root_x
+                 : root_x > cands[i].x + cands[i].w ? root_x - (cands[i].x + cands[i].w) : 0;
+        int dy = root_y < cands[i].y ? cands[i].y - root_y
+                 : root_y > cands[i].y + cands[i].h ? root_y - (cands[i].y + cands[i].h) : 0;
+        for (int k = 0; k < 4; k++) {
+            /* d[k] is signed (negative past the edge): distance is its
+             * magnitude, else the farthest edge of the whole Screen
+             * always wins. */
+            int dist = (d[k] < 0 ? -d[k] : d[k]) + dx + dy;
+            if (i == 0 && k == 0) {
+                best_dist = dist;
+            } else if (dist < best_dist) {
+                best_dist = dist;
+                best = i;
+                e = k == 0 ? EDGE_TOP : k == 1 ? EDGE_BOTTOM : k == 2 ? EDGE_LEFT : EDGE_RIGHT;
+            }
+        }
     }
     double frac;
     if (e == EDGE_TOP || e == EDGE_BOTTOM) {
-        frac = p->out_w > 0 ? (double)(root_x - p->out_x) / p->out_w : 0.5;
+        frac = cands[best].w > 0 ? (double)(root_x - cands[best].x) / cands[best].w : 0.5;
     } else {
-        frac = p->out_h > 0 ? (double)(root_y - p->out_y) / p->out_h : 0.5;
+        frac = cands[best].h > 0 ? (double)(root_y - cands[best].y) / cands[best].h : 0.5;
     }
     int align = frac < 1.0 / 3 ? PANEL_ALIGN_START : frac > 2.0 / 3 ? PANEL_ALIGN_END : PANEL_ALIGN_CENTER;
-    if (e == p->edge && align == p->align) {
+
+    /* Same monitor as now (by resolved name)? Keep the saved spelling
+     * (plain name vs edid: id) untouched. */
+    char cur_name[64] = "";
+    int same_output = cands[best].name[0] == '\0' ||
+                      (panel_resolve_output_name(p->output, cur_name, sizeof(cur_name)) &&
+                       strcmp(cur_name, cands[best].name) == 0);
+    if (e == p->edge && align == p->align && same_output) {
         return;
+    }
+    if (!same_output) {
+        snprintf(p->output, sizeof(p->output), "%s", cands[best].id);
     }
     p->edge = e;
     p->align = align;
@@ -4302,6 +4393,8 @@ static int edit_handle_event(const XEvent *ev)
             if (g_edit_drag_panel) {
                 g_edit_drag_panel->edge = g_edit_saved_edge;
                 g_edit_drag_panel->align = g_edit_saved_align;
+                snprintf(g_edit_drag_panel->output, sizeof(g_edit_drag_panel->output), "%s",
+                         g_edit_saved_output);
                 panel_refloat(g_edit_drag_panel);
                 edit_place_handle(g_edit_drag_panel);
             }
@@ -4336,6 +4429,7 @@ static int edit_handle_event(const XEvent *ev)
                 g_edit_drag_panel = &g_panels[i];
                 g_edit_saved_edge = g_panels[i].edge;
                 g_edit_saved_align = g_panels[i].align;
+                snprintf(g_edit_saved_output, sizeof(g_edit_saved_output), "%s", g_panels[i].output);
                 g_edit_dragging = 0;
                 g_edit_press_root_x = ev->xbutton.x_root;
                 g_edit_press_root_y = ev->xbutton.y_root;
