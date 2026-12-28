@@ -571,10 +571,10 @@ static void load_config_file(void)
             val++;
 
         if (strcmp(key, "deco_bg") == 0) {
-            if (!parse_hex_color(val, &wm.deco_bg_r, &wm.deco_bg_g, &wm.deco_bg_b, &wm.deco_bg_a))
+            if (*val && !parse_hex_color(val, &wm.deco_bg_r, &wm.deco_bg_g, &wm.deco_bg_b, &wm.deco_bg_a))
                 fprintf(stderr, "kiwm: config: invalid deco_bg '%s' (expected #rrggbb or #rrggbbaa)\n", val);
         } else if (strcmp(key, "deco_fg") == 0) {
-            if (!parse_hex_color(val, &wm.deco_fg_r, &wm.deco_fg_g, &wm.deco_fg_b, &wm.deco_fg_a))
+            if (*val && !parse_hex_color(val, &wm.deco_fg_r, &wm.deco_fg_g, &wm.deco_fg_b, &wm.deco_fg_a))
                 fprintf(stderr, "kiwm: config: invalid deco_fg '%s' (expected #rrggbb or #rrggbbaa)\n", val);
         } else if (strcmp(key, "button_bg_active") == 0) {
             if (!parse_color_or_none(val, &wm.btn_bg_active_r, &wm.btn_bg_active_g,
@@ -616,7 +616,7 @@ static void load_config_file(void)
             int n = atoi(val);
             wm.border_thickness = n < 0 ? 0 : n;
         } else if (strcmp(key, "border_color") == 0) {
-            if (!parse_hex_color(val, &wm.border_r, &wm.border_g, &wm.border_b, &wm.border_a))
+            if (*val && !parse_hex_color(val, &wm.border_r, &wm.border_g, &wm.border_b, &wm.border_a))
                 fprintf(stderr, "kiwm: config: invalid border_color '%s' (expected #rrggbb or #rrggbbaa)\n", val);
         } else if (strcmp(key, "snap_threshold") == 0) {
             int n = atoi(val);

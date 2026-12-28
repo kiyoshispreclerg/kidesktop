@@ -3549,6 +3549,12 @@ static void reload_all_panels(void)
         }
     }
     memset(g_panels, 0, sizeof(g_panels));
+    /* The central theme may have been picked (or changed) in kiconf
+     * since startup: forget the cached resolution so this RELOAD
+     * re-reads kiconfd.conf's theme= instead of keeping the empty
+     * answer from before it was chosen. */
+    g_central_theme_resolved = 0;
+    g_central_theme_dir[0] = '\0';
     load_config();
     link_containers();
     for (int i = 0; i < MAX_PANELS; i++) {

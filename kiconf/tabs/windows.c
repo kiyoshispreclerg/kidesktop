@@ -90,14 +90,13 @@ typedef struct {
 static void kiwm_defaults(KiwmConfig *c)
 {
     memset(c, 0, sizeof(*c));
-    snprintf(c->deco_bg, sizeof(c->deco_bg), "#000000");
-    snprintf(c->deco_fg, sizeof(c->deco_fg), "#ffffff");
+    c->deco_bg[0] = c->deco_fg[0] = '\0'; /* unset: central theme / built-in */
     c->num_desktops = 4;
     c->desktop_columns = 0;
     c->desktop_rows = 1;
     snprintf(c->mod_key, sizeof(c->mod_key), "meta");
     c->border_thickness = 0;
-    snprintf(c->border_color, sizeof(c->border_color), "#000000");
+    c->border_color[0] = '\0';
     c->snap_threshold = 20;
     c->side_zones = 1;
     c->vertical_snap_by = 2;
@@ -205,6 +204,7 @@ static void load_kiwm_config(KiwmConfig *c)
 /* Widgets */
 static GtkWidget *g_status_label;
 static GtkWidget *g_deco_bg_btn, *g_deco_fg_btn, *g_hide_deco_chk;
+static GtkWidget *g_deco_bg_chk, *g_deco_fg_chk, *g_border_color_chk;
 static GtkWidget *g_theme_entry, *g_titlebar_entry;
 static GtkWidget *g_border_thick_spin, *g_border_color_btn, *g_grip_spin, *g_live_resize_chk;
 static GtkWidget *g_snap_spin, *g_live_snap_chk, *g_outline_w_spin, *g_outline_a_spin;
@@ -242,14 +242,17 @@ static void save_janelas_cb(GtkWidget *widget, gpointer data)
 
     KiwmConfig c;
     memset(&c, 0, sizeof(c));
-    color_button_hex(g_deco_bg_btn, c.deco_bg, sizeof(c.deco_bg));
-    color_button_hex(g_deco_fg_btn, c.deco_fg, sizeof(c.deco_fg));
+    if (gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(g_deco_bg_chk)))
+        color_button_hex(g_deco_bg_btn, c.deco_bg, sizeof(c.deco_bg));
+    if (gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(g_deco_fg_chk)))
+        color_button_hex(g_deco_fg_btn, c.deco_fg, sizeof(c.deco_fg));
     c.hide_deco_on_maximize = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(g_hide_deco_chk));
     snprintf(c.theme, sizeof(c.theme), "%s", gtk_entry_get_text(GTK_ENTRY(g_theme_entry)));
     snprintf(c.titlebar_layout, sizeof(c.titlebar_layout), "%s", gtk_entry_get_text(GTK_ENTRY(g_titlebar_entry)));
 
     c.border_thickness = gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(g_border_thick_spin));
-    color_button_hex(g_border_color_btn, c.border_color, sizeof(c.border_color));
+    if (gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(g_border_color_chk)))
+        color_button_hex(g_border_color_btn, c.border_color, sizeof(c.border_color));
     c.resize_grip = gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(g_grip_spin));
     c.live_resize = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(g_live_resize_chk));
 
@@ -415,8 +418,24 @@ GtkWidget *build_windows_tab(void)
 
     /* Decoracao */
     GtkWidget *deco_table = gtk_table_new(4, 2, FALSE);
-    g_deco_bg_btn = labeled_row(deco_table, 0, _("Cor de fundo:"), make_color_button(c.deco_bg));
-    g_deco_fg_btn = labeled_row(deco_table, 1, _("Cor do texto:"), make_color_button(c.deco_fg));
+    g_deco_bg_chk = gtk_check_button_new_with_label(_("Definir:"));
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(g_deco_bg_chk), c.deco_bg[0] != '\0');
+    g_deco_bg_btn = make_color_button(c.deco_bg[0] ? c.deco_bg : "#000000");
+    {
+        GtkWidget *hbox = gtk_hbox_new(FALSE, 6);
+        gtk_box_pack_start(GTK_BOX(hbox), g_deco_bg_chk, FALSE, FALSE, 0);
+        gtk_box_pack_start(GTK_BOX(hbox), g_deco_bg_btn, FALSE, FALSE, 0);
+        labeled_row(deco_table, 0, _("Cor de fundo:"), hbox);
+    }
+    g_deco_fg_chk = gtk_check_button_new_with_label(_("Definir:"));
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(g_deco_fg_chk), c.deco_fg[0] != '\0');
+    g_deco_fg_btn = make_color_button(c.deco_fg[0] ? c.deco_fg : "#ffffff");
+    {
+        GtkWidget *hbox = gtk_hbox_new(FALSE, 6);
+        gtk_box_pack_start(GTK_BOX(hbox), g_deco_fg_chk, FALSE, FALSE, 0);
+        gtk_box_pack_start(GTK_BOX(hbox), g_deco_fg_btn, FALSE, FALSE, 0);
+        labeled_row(deco_table, 1, _("Cor do texto:"), hbox);
+    }
     g_hide_deco_chk = gtk_check_button_new();
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(g_hide_deco_chk), c.hide_deco_on_maximize);
     labeled_row(deco_table, 2, _("Ocultar decoracao ao maximizar:"), g_hide_deco_chk);
@@ -449,7 +468,15 @@ GtkWidget *build_windows_tab(void)
     g_border_thick_spin = gtk_spin_button_new_with_range(0, 64, 1);
     gtk_spin_button_set_value(GTK_SPIN_BUTTON(g_border_thick_spin), c.border_thickness);
     labeled_row(border_table, 0, _("Espessura da borda:"), g_border_thick_spin);
-    g_border_color_btn = labeled_row(border_table, 1, _("Cor da borda:"), make_color_button(c.border_color));
+    g_border_color_chk = gtk_check_button_new_with_label(_("Definir:"));
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(g_border_color_chk), c.border_color[0] != '\0');
+    g_border_color_btn = make_color_button(c.border_color[0] ? c.border_color : "#000000");
+    {
+        GtkWidget *hbox = gtk_hbox_new(FALSE, 6);
+        gtk_box_pack_start(GTK_BOX(hbox), g_border_color_chk, FALSE, FALSE, 0);
+        gtk_box_pack_start(GTK_BOX(hbox), g_border_color_btn, FALSE, FALSE, 0);
+        labeled_row(border_table, 1, _("Cor da borda:"), hbox);
+    }
     g_grip_spin = gtk_spin_button_new_with_range(0, 128, 1);
     gtk_spin_button_set_value(GTK_SPIN_BUTTON(g_grip_spin), c.resize_grip);
     labeled_row(border_table, 2, _("Faixa de redimensionamento (px):"), g_grip_spin);
