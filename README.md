@@ -5,7 +5,9 @@
 A lightweight X11 desktop environment for Linux, traditional style coupled
 with modern features, built from small independent programs.
 
-![KiDesktop 0.1.12](snapshots/estilos/kde-02-calendario.png)
+![KiDesktop 0.1.15](snapshots/kidesktop/Screenshot_20261228_154458.png)
+
+More snapshots [here](snapshots/)!
 
 ## What this is
 
