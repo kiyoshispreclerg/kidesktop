@@ -4106,14 +4106,23 @@ static int edit_save_config(void)
     while (fgets(buf, sizeof(buf), in)) {
         if (n_lines >= cap) {
             cap = cap ? cap * 2 : 128;
-            lines = realloc(lines, (size_t)cap * sizeof(char *));
-            if (!lines) {
+            char **grown = realloc(lines, (size_t)cap * sizeof(char *));
+            if (!grown) {
+                for (int li = 0; li < n_lines; li++) {
+                    free(lines[li]);
+                }
+                free(lines);
                 fclose(in);
                 return 0;
             }
+            lines = grown;
         }
         lines[n_lines] = strdup(buf);
         if (!lines[n_lines]) {
+            for (int li = 0; li < n_lines; li++) {
+                free(lines[li]);
+            }
+            free(lines);
             fclose(in);
             return 0;
         }
@@ -4181,6 +4190,9 @@ static int edit_save_config(void)
             if (edit_line_fields(lines[li], f0, f1, f2, f3) >= 2 && strcmp(f0, "PANEL") == 0 &&
                 strcmp(f1, p->name) == 0) {
                 char *stripped = strdup(lines[li]);
+                if (!stripped) {
+                    break;
+                }
                 size_t len = strlen(stripped);
                 while (len > 0 && (stripped[len - 1] == '\n' || stripped[len - 1] == '\r')) {
                     stripped[--len] = 0;
