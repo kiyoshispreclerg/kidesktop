@@ -102,7 +102,7 @@
 #include <unistd.h>
 #include "../shared/xis_safefile.h"
 
-#define XISPANEL_VERSION "0.9.0"
+#define XISPANEL_VERSION "0.9.1"
 #define MAX_PANELS 8
 #define LINE_MAX_LEN 2048
 /* 128KB, not 4KB: GET_NOTIFICATIONS can hand back up to NOTIFD_MAX (50)
@@ -156,6 +156,11 @@ static int g_edit_active = 0;
 static Panel *g_edit_origin = NULL;
 static Window g_edit_bar_win = None; /* central apply/cancel/config window */
 static Window g_edit_handle_win[MAX_PANELS]; /* per-panel move handle, by g_panels index */
+static Window g_edit_close_win[MAX_PANELS];  /* per-panel remove (X) button, ditto */
+static int g_edit_removed[MAX_PANELS];       /* marked removed; only saved on apply */
+static Window g_edit_confirm_win = None;     /* remove-confirmation window */
+static Panel *g_edit_confirm_panel = NULL;
+static int g_edit_confirm_w, g_edit_confirm_h;
 static PanelWidget *g_edit_drag_widget = NULL;
 static Panel *g_edit_drag_panel = NULL; /* panel being moved by its handle */
 static int g_edit_dragging = 0;         /* past the motion threshold */
@@ -3705,6 +3710,8 @@ static void reload_all_panels(void)
 #define EDIT_DRAG_THRESHOLD 6
 
 static void edit_mode_teardown(void);
+static void edit_grab(Window win);
+static void edit_ungrab(void);
 static Panel *find_panel_by_window(Window win, int *is_sensor);
 
 static int edit_panel_index(const Panel *p)
@@ -3780,7 +3787,29 @@ static void edit_paint_handle(Panel *p, Window win)
     XFlush(g_dpy);
 }
 
-/* Handle sits just inside the screen from the panel's midpoint. */
+/* Red cross in a size x size box: the remove button beside the handle. */
+static void edit_paint_close(Panel *p, Window win)
+{
+    edit_paint_bg(p, win, EDIT_HANDLE_SIZE, EDIT_HANDLE_SIZE);
+    cairo_surface_t *surf = cairo_xlib_surface_create(g_dpy, win, p->visual, EDIT_HANDLE_SIZE, EDIT_HANDLE_SIZE);
+    cairo_t *cr = cairo_create(surf);
+    double c = EDIT_HANDLE_SIZE / 2.0, r = 7.0;
+    cairo_set_source_rgba(cr, 0.85, 0.3, 0.3, 1.0);
+    cairo_set_line_width(cr, 2.5);
+    cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+    cairo_move_to(cr, c - r, c - r);
+    cairo_line_to(cr, c + r, c + r);
+    cairo_move_to(cr, c + r, c - r);
+    cairo_line_to(cr, c - r, c + r);
+    cairo_stroke(cr);
+    cairo_destroy(cr);
+    cairo_surface_destroy(surf);
+    XFlush(g_dpy);
+}
+
+/* Handle sits just inside the screen from the panel's midpoint, the
+ * remove (X) button right beside it along the panel's axis. */
+
 static void edit_place_handle(Panel *p)
 {
     int idx = edit_panel_index(p);
@@ -3808,6 +3837,12 @@ static void edit_place_handle(Panel *p)
     }
     XMoveWindow(g_dpy, g_edit_handle_win[idx], x, y);
     XRaiseWindow(g_dpy, g_edit_handle_win[idx]);
+    if (g_edit_close_win[idx] != None) {
+        int horiz = (p->edge == EDGE_TOP || p->edge == EDGE_BOTTOM);
+        XMoveWindow(g_dpy, g_edit_close_win[idx], horiz ? x + EDIT_HANDLE_SIZE + 4 : x,
+                    horiz ? y : y + EDIT_HANDLE_SIZE + 4);
+        XRaiseWindow(g_dpy, g_edit_close_win[idx]);
+    }
 }
 
 static int edit_bar_w(void)
@@ -3879,6 +3914,11 @@ static void edit_mode_teardown(void)
     g_edit_drag_widget = NULL;
     g_edit_drag_panel = NULL;
     g_edit_dragging = 0;
+    g_edit_confirm_panel = NULL;
+    if (g_edit_confirm_win != None) {
+        XDestroyWindow(g_dpy, g_edit_confirm_win);
+        g_edit_confirm_win = None;
+    }
     XUngrabPointer(g_dpy, CurrentTime);
     XUngrabKeyboard(g_dpy, CurrentTime);
     if (g_edit_bar_win != None) {
@@ -3890,6 +3930,11 @@ static void edit_mode_teardown(void)
             XDestroyWindow(g_dpy, g_edit_handle_win[i]);
             g_edit_handle_win[i] = None;
         }
+        if (g_edit_close_win[i] != None) {
+            XDestroyWindow(g_dpy, g_edit_close_win[i]);
+            g_edit_close_win[i] = None;
+        }
+        g_edit_removed[i] = 0;
     }
     g_edit_origin = NULL;
     XFlush(g_dpy);
@@ -3911,6 +3956,8 @@ void panel_edit_mode_enter(Panel *origin)
     for (int i = 0; i < MAX_PANELS; i++) {
         Panel *p = &g_panels[i];
         g_edit_handle_win[i] = None;
+        g_edit_close_win[i] = None;
+        g_edit_removed[i] = 0;
         if (!p->in_use || p->mode == MODE_CONTAINER) {
             continue;
         }
@@ -3925,8 +3972,10 @@ void panel_edit_mode_enter(Panel *origin)
             XMoveWindow(g_dpy, p->win, p->x, p->y);
         }
         g_edit_handle_win[i] = edit_create_window(p, 0, 0, EDIT_HANDLE_SIZE, EDIT_HANDLE_SIZE);
+        g_edit_close_win[i] = edit_create_window(p, 0, 0, EDIT_HANDLE_SIZE, EDIT_HANDLE_SIZE);
         edit_place_handle(p);
         edit_paint_handle(p, g_edit_handle_win[i]);
+        edit_paint_close(p, g_edit_close_win[i]);
         p->dirty = 1;
     }
     int bw = edit_bar_w(), bh = edit_bar_h();
@@ -4072,9 +4121,58 @@ static int edit_save_config(void)
     }
     fclose(in);
 
+    /* Panels marked removed in edit mode: their whole block (PANEL +
+     * WIDGET + THEME lines naming them, plus the blocks of containers
+     * they own) is dropped. A name that doesn't match exactly one
+     * PANEL line is left untouched and warned about, same spirit as
+     * the widget-order mismatch below. */
+    char *drop = calloc((size_t)(n_lines > 0 ? n_lines : 1), 1);
+    if (!drop) {
+        for (int li = 0; li < n_lines; li++) {
+            free(lines[li]);
+        }
+        free(lines);
+        return 0;
+    }
     for (int i = 0; i < MAX_PANELS; i++) {
         Panel *p = &g_panels[i];
-        if (!p->in_use || p->mode == MODE_CONTAINER) {
+        if (!p->in_use || !g_edit_removed[i]) {
+            continue;
+        }
+        /* p itself, then every container it owns. */
+        for (int pass = -1; pass < MAX_PANELS; pass++) {
+            Panel *q = pass < 0 ? p : &g_panels[pass];
+            if (pass >= 0 && (!q->in_use || q->mode != MODE_CONTAINER || !q->owner ||
+                              q->owner->panel != p)) {
+                continue;
+            }
+            int n_panel_lines = 0;
+            for (int li = 0; li < n_lines; li++) {
+                char f0[32], f1[64], f2[64], f3[64];
+                if (edit_line_fields(lines[li], f0, f1, f2, f3) >= 2 && strcmp(f0, "PANEL") == 0 &&
+                    strcmp(f1, q->name) == 0) {
+                    n_panel_lines++;
+                }
+            }
+            if (n_panel_lines != 1) {
+                fprintf(stderr,
+                        "xispanel: edit mode: panel '%s' matches %d PANEL lines; leaving it in %s\n",
+                        q->name, n_panel_lines, g_configpath);
+                continue;
+            }
+            for (int li = 0; li < n_lines; li++) {
+                char f0[32], f1[64], f2[64], f3[64];
+                if (edit_line_fields(lines[li], f0, f1, f2, f3) >= 2 && strcmp(f1, q->name) == 0 &&
+                    (strcmp(f0, "PANEL") == 0 || strcmp(f0, "WIDGET") == 0 || strcmp(f0, "THEME") == 0)) {
+                    drop[li] = 1;
+                }
+            }
+        }
+    }
+
+    for (int i = 0; i < MAX_PANELS; i++) {
+        Panel *p = &g_panels[i];
+        if (!p->in_use || p->mode == MODE_CONTAINER || g_edit_removed[i]) {
             continue;
         }
         /* PANEL line: output field + edge=/align= */
@@ -4157,8 +4255,18 @@ static int edit_save_config(void)
     FILE *out = xis_write_open(tmppath, g_configpath);
     int ok = out != NULL;
     if (ok) {
+        int wrote = 0;
         for (int li = 0; li < n_lines; li++) {
-            fputs(lines[li], out);
+            if (!drop[li]) {
+                fputs(lines[li], out);
+                wrote = 1;
+            }
+        }
+        if (!wrote) {
+            /* Every panel removed: a lone comment keeps the file a
+             * valid, loadable config (zero panels) instead of an
+             * empty file the safe-write check would refuse. */
+            fputs("# xispanel: no panels\n", out);
         }
         ok = xis_write_commit(out, tmppath, g_configpath, xis_check_lines) == 0;
         if (!ok) {
@@ -4169,7 +4277,151 @@ static int edit_save_config(void)
         free(lines[li]);
     }
     free(lines);
+    free(drop);
     return ok;
+}
+
+
+/* ---- remove-panel confirmation ---- */
+
+#define EDIT_CONFIRM_PAD 16
+#define EDIT_CONFIRM_BTN_W 110
+#define EDIT_CONFIRM_BTN_H 34
+#define EDIT_CONFIRM_FONT 14.0
+
+static void edit_confirm_texts(Panel *p, char *title, size_t tsz, const char **warn)
+{
+    snprintf(title, tsz, _("Remover o painel '%s'?"), p->name);
+    *warn = _("Os widgets dele tamb\xc3\xa9m ser\xc3\xa3o apagados.");
+}
+
+static void edit_paint_confirm(void)
+{
+    Panel *p = g_edit_confirm_panel;
+    if (!p || g_edit_confirm_win == None) {
+        return;
+    }
+    int w = g_edit_confirm_w, h = g_edit_confirm_h;
+    edit_paint_bg(p, g_edit_confirm_win, w, h);
+    cairo_surface_t *surf = cairo_xlib_surface_create(g_dpy, g_edit_confirm_win, p->visual, w, h);
+    cairo_t *cr = cairo_create(surf);
+    char title[128];
+    const char *warn;
+    edit_confirm_texts(p, title, sizeof(title), &warn);
+    double tw, th;
+    cairo_set_source_rgba(cr, p->fg_r, p->fg_g, p->fg_b, 1.0);
+    pango_text_extents_panel(cr, title, EDIT_CONFIRM_FONT, 0, &tw, &th, p);
+    pango_show_text_boxed(cr, (w - tw) / 2.0, EDIT_CONFIRM_PAD, 22, 0, EDIT_CONFIRM_FONT, title, NULL, p);
+    pango_text_extents_panel(cr, warn, EDIT_CONFIRM_FONT, 0, &tw, &th, p);
+    pango_show_text_boxed(cr, (w - tw) / 2.0, EDIT_CONFIRM_PAD + 24, 22, 0, EDIT_CONFIRM_FONT, warn, NULL, p);
+    const char *labels[2] = {_("Remover"), _("Cancelar")};
+    for (int i = 0; i < 2; i++) {
+        double bx = w / 2.0 + (i == 0 ? -EDIT_CONFIRM_BTN_W - 6 : 6);
+        double by = h - EDIT_CONFIRM_PAD - EDIT_CONFIRM_BTN_H;
+        cairo_set_source_rgba(cr, p->fg_r, p->fg_g, p->fg_b, 0.35);
+        cairo_set_line_width(cr, 1.5);
+        cairo_rectangle(cr, bx + 0.75, by + 0.75, EDIT_CONFIRM_BTN_W - 1.5, EDIT_CONFIRM_BTN_H - 1.5);
+        cairo_stroke(cr);
+        if (i == 0) {
+            cairo_set_source_rgba(cr, 0.85, 0.3, 0.3, 1.0);
+        } else {
+            cairo_set_source_rgba(cr, p->fg_r, p->fg_g, p->fg_b, 1.0);
+        }
+        pango_text_extents_panel(cr, labels[i], EDIT_CONFIRM_FONT, 0, &tw, &th, p);
+        pango_show_text_boxed(cr, bx + (EDIT_CONFIRM_BTN_W - tw) / 2.0, by, EDIT_CONFIRM_BTN_H, 0,
+                              EDIT_CONFIRM_FONT, labels[i], NULL, p);
+    }
+    cairo_destroy(cr);
+    cairo_surface_destroy(surf);
+    XFlush(g_dpy);
+}
+
+static void edit_confirm_close(void)
+{
+    if (g_edit_confirm_win != None) {
+        XDestroyWindow(g_dpy, g_edit_confirm_win);
+        g_edit_confirm_win = None;
+    }
+    g_edit_confirm_panel = NULL;
+    edit_ungrab();
+    XFlush(g_dpy);
+}
+
+/* Marks p removed in memory only: window, sensor, handle and X hide
+ * now (strut zeroed so the workarea frees up), but the config block is
+ * only deleted by edit_save_config() on apply -- cancel reloads the
+ * untouched config and the panel is back. Containers owned by p hide
+ * with it and their blocks go too. */
+static void edit_mark_removed(Panel *p)
+{
+    int idx = edit_panel_index(p);
+    if (idx < 0 || g_edit_removed[idx]) {
+        return;
+    }
+    g_edit_removed[idx] = 1;
+    if (p->win != None) {
+        long zero[12] = {0};
+        XChangeProperty(g_dpy, p->win, g_atom_wm_strut_partial, XA_CARDINAL, 32, PropModeReplace,
+                        (unsigned char *)zero, 12);
+        XChangeProperty(g_dpy, p->win, g_atom_wm_strut, XA_CARDINAL, 32, PropModeReplace,
+                        (unsigned char *)zero, 4);
+        XUnmapWindow(g_dpy, p->win);
+    }
+    if (p->sensor_win != None) {
+        XUnmapWindow(g_dpy, p->sensor_win);
+    }
+    if (p->edge_win != None) {
+        XUnmapWindow(g_dpy, p->edge_win);
+    }
+    p->mapped = 0;
+    if (g_edit_handle_win[idx] != None) {
+        XUnmapWindow(g_dpy, g_edit_handle_win[idx]);
+    }
+    if (g_edit_close_win[idx] != None) {
+        XUnmapWindow(g_dpy, g_edit_close_win[idx]);
+    }
+    for (int i = 0; i < MAX_PANELS; i++) {
+        Panel *q = &g_panels[i];
+        if (q->in_use && q->mode == MODE_CONTAINER && q->owner && q->owner->panel == p && q->win != None) {
+            XUnmapWindow(g_dpy, q->win);
+            q->mapped = 0;
+            q->open = 0;
+        }
+    }
+    XFlush(g_dpy);
+}
+
+static void edit_confirm_open(Panel *p)
+{
+    if (g_edit_confirm_win != None) {
+        return;
+    }
+    char title[128];
+    const char *warn;
+    edit_confirm_texts(p, title, sizeof(title), &warn);
+    /* Measure on a scratch image surface before sizing the window. */
+    cairo_surface_t *scratch = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1, 1);
+    cairo_t *cr = cairo_create(scratch);
+    double tw1, tw2, th;
+    pango_text_extents_panel(cr, title, EDIT_CONFIRM_FONT, 0, &tw1, &th, p);
+    pango_text_extents_panel(cr, warn, EDIT_CONFIRM_FONT, 0, &tw2, &th, p);
+    cairo_destroy(cr);
+    cairo_surface_destroy(scratch);
+    double need = tw1 > tw2 ? tw1 : tw2;
+    int w = (int)need + EDIT_CONFIRM_PAD * 2;
+    int min_w = EDIT_CONFIRM_BTN_W * 2 + 12 + EDIT_CONFIRM_PAD * 2;
+    if (w < min_w) {
+        w = min_w;
+    }
+    int h = EDIT_CONFIRM_PAD * 2 + 24 + 22 + 14 + EDIT_CONFIRM_BTN_H;
+    g_edit_confirm_panel = p;
+    g_edit_confirm_w = w;
+    g_edit_confirm_h = h;
+    int x = p->out_x + (p->out_w - w) / 2;
+    int y = p->out_y + (p->out_h - h) / 2;
+    g_edit_confirm_win = edit_create_window(p, x, y, w, h);
+    edit_paint_confirm();
+    edit_grab(g_edit_confirm_win);
 }
 
 static void edit_apply(void)
@@ -4373,13 +4625,28 @@ static int edit_handle_event(const XEvent *ev)
             edit_paint_bar();
             return 1;
         }
+        if (ev->xexpose.window == g_edit_confirm_win) {
+            edit_paint_confirm();
+            return 1;
+        }
         for (int i = 0; i < MAX_PANELS; i++) {
             if (ev->xexpose.window == g_edit_handle_win[i] && g_panels[i].in_use) {
                 edit_paint_handle(&g_panels[i], g_edit_handle_win[i]);
                 return 1;
             }
+            if (ev->xexpose.window == g_edit_close_win[i] && g_panels[i].in_use) {
+                edit_paint_close(&g_panels[i], g_edit_close_win[i]);
+                return 1;
+            }
         }
         return 0;
+    }
+    if (ev->type == KeyPress && g_edit_confirm_win != None) {
+        XKeyEvent key = ev->xkey;
+        if (XLookupKeysym(&key, 0) == XK_Escape) {
+            edit_confirm_close(); /* Esc = don't remove */
+        }
+        return 1;
     }
     if (ev->type == KeyPress && (g_edit_drag_widget || g_edit_drag_panel)) {
         XKeyEvent key = ev->xkey;
@@ -4406,6 +4673,29 @@ static int edit_handle_event(const XEvent *ev)
         }
         return 1;
     }
+    if (ev->type == ButtonPress && g_edit_confirm_win != None) {
+        /* Pointer is grabbed to the confirm window: a click on Remover
+         * marks the panel removed, anything else (Cancelar, or
+         * outside the window) keeps it. */
+        int bx0 = g_edit_confirm_w / 2 - EDIT_CONFIRM_BTN_W - 6;
+        int bx1 = g_edit_confirm_w / 2 + 6;
+        int by = g_edit_confirm_h - EDIT_CONFIRM_PAD - EDIT_CONFIRM_BTN_H;
+        int on_remove = ev->xbutton.button == Button1 && ev->xbutton.x >= bx0 &&
+                        ev->xbutton.x < bx0 + EDIT_CONFIRM_BTN_W && ev->xbutton.y >= by &&
+                        ev->xbutton.y < by + EDIT_CONFIRM_BTN_H;
+        int on_cancel = ev->xbutton.button == Button1 && ev->xbutton.x >= bx1 &&
+                        ev->xbutton.x < bx1 + EDIT_CONFIRM_BTN_W && ev->xbutton.y >= by &&
+                        ev->xbutton.y < by + EDIT_CONFIRM_BTN_H;
+        Panel *p = g_edit_confirm_panel;
+        if (on_remove || on_cancel || ev->xbutton.x < 0 || ev->xbutton.y < 0 ||
+            ev->xbutton.x >= g_edit_confirm_w || ev->xbutton.y >= g_edit_confirm_h) {
+            edit_confirm_close();
+            if (on_remove && p) {
+                edit_mark_removed(p);
+            }
+        }
+        return 1;
+    }
     if (ev->type == ButtonPress && ev->xbutton.button == Button1) {
         Window win = ev->xbutton.window;
         if (win == g_edit_bar_win) {
@@ -4425,6 +4715,10 @@ static int edit_handle_event(const XEvent *ev)
             return 1;
         }
         for (int i = 0; i < MAX_PANELS; i++) {
+            if (win == g_edit_close_win[i] && g_panels[i].in_use && !g_edit_removed[i]) {
+                edit_confirm_open(&g_panels[i]);
+                return 1;
+            }
             if (win == g_edit_handle_win[i] && g_panels[i].in_use) {
                 g_edit_drag_panel = &g_panels[i];
                 g_edit_saved_edge = g_panels[i].edge;
