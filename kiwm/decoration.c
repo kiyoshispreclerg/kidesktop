@@ -24,6 +24,9 @@
 #include <string.h>
 #include <strings.h>
 #include <sys/stat.h>
+#include <sys/inotify.h>
+#include <unistd.h>
+#include <fcntl.h>
 
 static cairo_surface_t *load_png_argb(const char *path)
 {
@@ -625,6 +628,27 @@ void load_client_icon(Client *c)
 
 void load_decoration(void)
 {
+    /* Reloading (live central-theme change) starts from the same clean
+     * slate as startup: drop the old theme's bitmaps and colors flag,
+     * and restore kiwm.conf's own button fills, which a theme's
+     * button_bg_* may have overwritten -- saved on the first load. */
+    static double cfg_btn_bg[8];
+    static bool cfg_btn_bg_saved;
+    if (!cfg_btn_bg_saved) {
+        cfg_btn_bg_saved = true;
+        cfg_btn_bg[0] = wm.btn_bg_active_r; cfg_btn_bg[1] = wm.btn_bg_active_g;
+        cfg_btn_bg[2] = wm.btn_bg_active_b; cfg_btn_bg[3] = wm.btn_bg_active_a;
+        cfg_btn_bg[4] = wm.btn_bg_inactive_r; cfg_btn_bg[5] = wm.btn_bg_inactive_g;
+        cfg_btn_bg[6] = wm.btn_bg_inactive_b; cfg_btn_bg[7] = wm.btn_bg_inactive_a;
+    } else {
+        wm.btn_bg_active_r = cfg_btn_bg[0]; wm.btn_bg_active_g = cfg_btn_bg[1];
+        wm.btn_bg_active_b = cfg_btn_bg[2]; wm.btn_bg_active_a = cfg_btn_bg[3];
+        wm.btn_bg_inactive_r = cfg_btn_bg[4]; wm.btn_bg_inactive_g = cfg_btn_bg[5];
+        wm.btn_bg_inactive_b = cfg_btn_bg[6]; wm.btn_bg_inactive_a = cfg_btn_bg[7];
+    }
+    if (wm.deco_bg) { cairo_surface_destroy(wm.deco_bg); wm.deco_bg = NULL; }
+    if (wm.deco_btns) { cairo_surface_destroy(wm.deco_btns); wm.deco_btns = NULL; }
+    wm.have_theme_colors = false;
     /* Colors default to the plain kiwm.conf fallback fields (already set
      * by config_load()) until/unless the colors file overrides them --
      * so a theme missing some keys degrades to those, not to black. */
@@ -658,6 +682,99 @@ void load_decoration(void)
     load_bg_theme();
     load_btn_theme();
     load_colors_theme();
+}
+
+/* Live central-theme reload: inotify on the config directory (not the
+ * file -- kiconf/kiconfd save via tmp+rename, which would orphan a file
+ * watch) filtered to kiconfd.conf, plus the current theme folder so
+ * editing its colors by hand also applies. Zero cost at rest: the fd
+ * just joins main.c's poll(). */
+static int g_theme_watch_fd = -1;
+static int g_theme_watch_conf_wd = -1;
+static int g_theme_watch_dir_wd = -1;
+static double g_theme_reload_due_ms = 0;
+
+static void theme_watch_arm(void)
+{
+    if (g_theme_watch_fd < 0)
+        return;
+    if (g_theme_watch_dir_wd >= 0) {
+        inotify_rm_watch(g_theme_watch_fd, g_theme_watch_dir_wd);
+        g_theme_watch_dir_wd = -1;
+    }
+    const char *central = get_central_theme_dir();
+    if (central)
+        g_theme_watch_dir_wd = inotify_add_watch(g_theme_watch_fd, central,
+                                                 IN_CLOSE_WRITE | IN_MOVED_TO | IN_DELETE | IN_CREATE);
+}
+
+int theme_watch_init(void)
+{
+    g_theme_watch_fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+    if (g_theme_watch_fd < 0)
+        return -1;
+    char dir[PATH_MAX];
+    const char *xdg = getenv("XDG_CONFIG_HOME");
+    if (xdg && *xdg)
+        snprintf(dir, sizeof(dir), "%s", xdg);
+    else
+        snprintf(dir, sizeof(dir), "%s/.config", getenv("HOME") ? getenv("HOME") : "/tmp");
+    g_theme_watch_conf_wd = inotify_add_watch(g_theme_watch_fd, dir,
+                                              IN_CLOSE_WRITE | IN_MOVED_TO | IN_DELETE | IN_CREATE);
+    theme_watch_arm();
+    return g_theme_watch_fd;
+}
+
+/* Called when the watch fd is readable: drain, and schedule the reload
+ * a beat later so one save's event burst coalesces. Returns the ms
+ * until it is due, or -1. */
+int theme_watch_timeout_ms(void)
+{
+    if (g_theme_reload_due_ms <= 0)
+        return -1;
+    double left = g_theme_reload_due_ms - monotonic_ms();
+    return left > 0 ? (int)left + 1 : 0;
+}
+
+void theme_watch_drain(void)
+{
+    char buf[4096];
+    ssize_t n;
+    int hit = 0;
+    while ((n = read(g_theme_watch_fd, buf, sizeof(buf))) > 0) {
+        for (char *p = buf; p < buf + n;) {
+            struct inotify_event *ev = (struct inotify_event *)p;
+            if (ev->wd == g_theme_watch_dir_wd)
+                hit = 1;
+            else if (ev->wd == g_theme_watch_conf_wd && ev->len &&
+                     strcmp(ev->name, "kiconfd.conf") == 0)
+                hit = 1;
+            p += sizeof(struct inotify_event) + ev->len;
+        }
+    }
+    if (hit)
+        g_theme_reload_due_ms = monotonic_ms() + 80;
+}
+
+/* Runs the scheduled reload when due: forget the cached central dir,
+ * reload the decoration from scratch, repaint and re-shape every
+ * frame. */
+void theme_watch_run(void)
+{
+    if (g_theme_reload_due_ms <= 0 || monotonic_ms() < g_theme_reload_due_ms)
+        return;
+    g_theme_reload_due_ms = 0;
+    central_theme_resolved = false;
+    central_theme_dir[0] = '\0';
+    load_decoration();
+    pango_text_init(wm.title_font);
+    theme_watch_arm();
+    for (Client *c = wm.clients; c; c = c->next) {
+        apply_rounded_shape(c);
+        draw_decoration(c);
+    }
+    xcb_flush(wm.conn);
+    fprintf(stderr, "kiwm: central theme reloaded\n");
 }
 
 bool client_deco_visible(Client *c)

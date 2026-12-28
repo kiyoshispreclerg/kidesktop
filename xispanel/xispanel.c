@@ -66,6 +66,8 @@
 
 #include <Imlib2.h>
 #include <strings.h>
+#include <sys/inotify.h>
+#include <fcntl.h>
 #include <X11/Xatom.h>
 #include <X11/keysym.h>
 #include <X11/Xlib.h>
@@ -100,7 +102,7 @@
 #include <unistd.h>
 #include "../shared/xis_safefile.h"
 
-#define XISPANEL_VERSION "0.8.28"
+#define XISPANEL_VERSION "0.8.29"
 #define MAX_PANELS 8
 #define LINE_MAX_LEN 2048
 /* 128KB, not 4KB: GET_NOTIFICATIONS can hand back up to NOTIFD_MAX (50)
@@ -135,6 +137,10 @@ static int g_rr_event_base;
  * burst has been quiet for this long (0 = none pending). */
 #define RR_RELOAD_SETTLE_MS 150
 static uint64_t g_rr_reload_due;
+static uint64_t g_theme_reload_due;
+static int g_theme_watch_fd = -1;
+static int g_theme_watch_conf_wd = -1;
+static int g_theme_watch_dir_wd = -1;
 static volatile sig_atomic_t g_quit = 0;
 static Panel g_panels[MAX_PANELS];
 static char g_configpath[PATH_MAX];
@@ -456,6 +462,7 @@ static const PanelWidgetOps *find_widget_ops(const char *type_name)
  * fallback); unset icon_theme= leaves xis_icon_resolve_theme() on its
  * hardcoded breeze/Adwaita/hicolor roots. Colors work the same way one
  * level down: no bg=/fg= means alloc_panel()'s built-in dark defaults. */
+static const char *get_central_theme_dir(void);
 static void config_scan_globals(void)
 {
     g_font_family[0] = 0;
@@ -504,6 +511,11 @@ static void config_scan_globals(void)
      * so pointing both programs at one theme gives the whole desktop one
      * font without repeating it in either config. An explicit THEME
      * font= still wins, since it was read above. */
+    if (!g_font_family[0] && !theme_dir[0]) {
+        const char *central = get_central_theme_dir();
+        if (central)
+            snprintf(theme_dir, sizeof(theme_dir), "%s", central);
+    }
     if (!g_font_family[0] && theme_dir[0]) {
         char path[PATH_MAX];
         snprintf(path, sizeof(path), "%s/colors", theme_dir);
@@ -1219,6 +1231,61 @@ static const char *get_central_theme_dir(void)
         }
     }
     return g_central_theme_dir[0] ? g_central_theme_dir : NULL;
+}
+
+/* Live central-theme reload: inotify on the config directory (not the
+ * file -- saves go through tmp+rename) filtered to kiconfd.conf, plus
+ * the current theme folder. Zero cost at rest: the fd joins the main
+ * select(). A hit schedules the same reload_all_panels() RELOAD uses,
+ * debounced so one save's event burst coalesces. */
+static void theme_watch_arm(void)
+{
+    if (g_theme_watch_fd < 0)
+        return;
+    if (g_theme_watch_dir_wd >= 0) {
+        inotify_rm_watch(g_theme_watch_fd, g_theme_watch_dir_wd);
+        g_theme_watch_dir_wd = -1;
+    }
+    const char *central = get_central_theme_dir();
+    if (central)
+        g_theme_watch_dir_wd = inotify_add_watch(g_theme_watch_fd, central,
+                                                 IN_CLOSE_WRITE | IN_MOVED_TO | IN_DELETE | IN_CREATE);
+}
+
+static void theme_watch_init(void)
+{
+    g_theme_watch_fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+    if (g_theme_watch_fd < 0)
+        return;
+    char dir[PATH_MAX];
+    const char *xdg = getenv("XDG_CONFIG_HOME");
+    if (xdg && *xdg)
+        snprintf(dir, sizeof(dir), "%s", xdg);
+    else
+        snprintf(dir, sizeof(dir), "%s/.config", getenv("HOME") ? getenv("HOME") : "/tmp");
+    g_theme_watch_conf_wd = inotify_add_watch(g_theme_watch_fd, dir,
+                                              IN_CLOSE_WRITE | IN_MOVED_TO | IN_DELETE | IN_CREATE);
+    theme_watch_arm();
+}
+
+static void theme_watch_drain(void)
+{
+    char buf[4096];
+    ssize_t n;
+    int hit = 0;
+    while ((n = read(g_theme_watch_fd, buf, sizeof(buf))) > 0) {
+        for (char *p = buf; p < buf + n;) {
+            struct inotify_event *ev = (struct inotify_event *)p;
+            if (ev->wd == g_theme_watch_dir_wd)
+                hit = 1;
+            else if (ev->wd == g_theme_watch_conf_wd && ev->len &&
+                     strcmp(ev->name, "kiconfd.conf") == 0)
+                hit = 1;
+            p += sizeof(struct inotify_event) + ev->len;
+        }
+    }
+    if (hit)
+        g_theme_reload_due = now_ms() + 80;
 }
 
 /* Resolves "<theme>/<relname>" against p's own theme_path first, falling
@@ -4800,6 +4867,7 @@ static int run_as_daemon(const char *sockpath)
     }
 
     reload_all_panels();
+    theme_watch_init();
     a11y_init(); /* after the panels exist: the bridge may query them right away */
     /* Watch the root + every client window for the properties the polling
      * widgets (tasklist/winctl/globalmenu) care about, so they re-poll the
@@ -4858,6 +4926,12 @@ static int run_as_daemon(const char *sockpath)
             FD_SET(audiofd, &rfds);
             if (audiofd > maxfd) {
                 maxfd = audiofd;
+            }
+        }
+        if (g_theme_watch_fd >= 0) {
+            FD_SET(g_theme_watch_fd, &rfds);
+            if (g_theme_watch_fd > maxfd) {
+                maxfd = g_theme_watch_fd;
             }
         }
         int xgfd = xisguard_events_fd();
@@ -4943,6 +5017,12 @@ static int run_as_daemon(const char *sockpath)
                 timeout_ms = delta;
             }
         }
+        if (g_theme_reload_due != 0) {
+            long delta = (long)(g_theme_reload_due > now ? g_theme_reload_due - now : 0);
+            if (timeout_ms < 0 || delta < timeout_ms) {
+                timeout_ms = delta;
+            }
+        }
 
         /* mpris_poll()/sni_poll()/notifd_poll() are only actually called
          * once per select() wake, on whatever cadence *this* loop wakes
@@ -4987,6 +5067,20 @@ static int run_as_daemon(const char *sockpath)
             break;
         }
 
+        if (r > 0 && g_theme_watch_fd >= 0 && FD_ISSET(g_theme_watch_fd, &rfds)) {
+            theme_watch_drain();
+        }
+        if (g_theme_reload_due != 0 && now_ms() >= g_theme_reload_due && !XPending(g_dpy)) {
+            g_theme_reload_due = 0;
+            g_central_theme_resolved = 0;
+            g_central_theme_dir[0] = '\0';
+            config_scan_globals();
+            init_font(g_font_family);
+            pango_text_init(g_font_family);
+            reload_all_panels();
+            theme_watch_arm();
+            XFlush(g_dpy);
+        }
         if (g_rr_reload_due != 0 && now_ms() >= g_rr_reload_due && !XPending(g_dpy)) {
             g_rr_reload_due = 0;
             reload_all_panels();

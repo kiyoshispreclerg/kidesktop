@@ -12,6 +12,10 @@
 #define MAX_CORNER_RADIUS 128
 
 void load_decoration(void);
+int theme_watch_init(void);
+void theme_watch_drain(void);
+void theme_watch_run(void);
+int theme_watch_timeout_ms(void);
 bool client_deco_visible(Client *c);
 void draw_decoration(Client *c);
 

@@ -41,7 +41,7 @@
 
 #define _POSIX_C_SOURCE 200809L
 
-#define KIWM_VERSION "0.7.10"
+#define KIWM_VERSION "0.7.11"
 
 #include "../shared/xis_i18n.h"
 
@@ -527,10 +527,12 @@ int main(int argc, char **argv)
     a11y_init();
 
     int xfd = xcb_get_file_descriptor(wm.conn);
-    /* fds[2..] belong to a11y.c's GLib main context, refilled every pass. */
-    struct pollfd fds[2 + 32] = {
+    int themefd = theme_watch_init();
+    /* fds[3..] belong to a11y.c's GLib main context, refilled every pass. */
+    struct pollfd fds[3 + 32] = {
         { .fd = xfd, .events = POLLIN, .revents = 0 },
         { .fd = g_sigpipe[0], .events = POLLIN, .revents = 0 },
+        { .fd = themefd, .events = POLLIN, .revents = 0 },
     };
 
     while (wm.running) {
@@ -655,9 +657,15 @@ int main(int argc, char **argv)
         if (wa_in >= 0 && (timeout < 0 || wa_in < timeout))
             timeout = wa_in;
 
-        int n_a11y = a11y_pollfds(fds + 2, 32, &timeout);
-        int ready = poll(fds, (nfds_t)(2 + n_a11y), timeout);
-        a11y_dispatch(ready > 0 ? fds + 2 : NULL, n_a11y);
+        theme_watch_run();
+        int theme_in = theme_watch_timeout_ms();
+        if (theme_in >= 0 && (timeout < 0 || theme_in < timeout))
+            timeout = theme_in;
+        int n_a11y = a11y_pollfds(fds + 3, 32, &timeout);
+        int ready = poll(fds, (nfds_t)(3 + n_a11y), timeout);
+        a11y_dispatch(ready > 0 ? fds + 3 : NULL, n_a11y);
+        if (ready > 0 && (fds[2].revents & POLLIN))
+            theme_watch_drain();
         if (ready > 0 && !(fds[0].revents | fds[1].revents)) {
             continue; /* only the accessibility bus had something */
         }
