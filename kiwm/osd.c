@@ -472,7 +472,7 @@ static void draw_chrome_and_content(int content_w, int content_h, void (*paint_c
      * flat opaque over a themed desktop. What kept it that way is that
      * sending the alpha anyway is worse than dropping it: X ignores the
      * alpha channel of a window nobody is compositing and shows the
-     * *premultiplied* colour, so greenxp's #008800bb would arrive as a
+     * *premultiplied* colour, so kiyoshi's #008800bb would arrive as a
      * visibly darker green rather than as the green the theme names. Not
      * transparency that fails to appear -- a different colour.
      *

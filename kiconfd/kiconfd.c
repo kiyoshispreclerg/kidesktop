@@ -174,7 +174,7 @@
 #include "../shared/xis_safefile.h"
 #include "../shared/xis_double_click.h"
 
-#define KICONFD_VERSION "0.2.34"
+#define KICONFD_VERSION "0.2.35"
 #define LINE_MAX_LEN 512
 #define COLOR_LEN 16
 #define NAME_LEN 128
@@ -193,6 +193,10 @@ static volatile sig_atomic_t g_quit = 0;
 static volatile sig_atomic_t g_reload = 0;
 
 static char g_cursor_theme[NAME_LEN] = "";
+/* Central KiDesktop theme (kiconf Aparencia): read by kiwm/xispanel/
+ * xisdesk from this file; kiconfd only preserves it and seeds the
+ * fresh-install default. */
+static char g_theme[NAME_LEN] = "";
 static int g_cursor_size = 0;
 static char g_color_scheme[NAME_LEN] = "";
 static char g_color_bg[COLOR_LEN] = "";
@@ -2480,6 +2484,7 @@ static void save_config(void)
     }
     fprintf(f, "# kiconfd config\n");
     fprintf(f, "cursor_theme = %s\n", g_cursor_theme);
+    fprintf(f, "theme = %s\n", g_theme);
     fprintf(f, "cursor_size = %d\n", g_cursor_size);
     fprintf(f, "color_scheme = %s\n", g_color_scheme);
     fprintf(f, "color_bg = %s\n", g_color_bg);
@@ -2528,6 +2533,8 @@ static void load_config(void)
         char *val = trim(eq + 1);
         if (!strcmp(key, "cursor_theme")) {
             snprintf(g_cursor_theme, sizeof(g_cursor_theme), "%s", val);
+        } else if (!strcmp(key, "theme")) {
+            snprintf(g_theme, sizeof(g_theme), "%s", val);
         } else if (!strcmp(key, "cursor_size")) {
             g_cursor_size = atoi(val);
         } else if (!strcmp(key, "color_scheme")) {
@@ -2688,6 +2695,17 @@ static void apply_and_persist_defaults(void)
     DEFAULT_STR(g_gtk3_theme, "", kt ? KITHEME : "Adwaita")
     DEFAULT_STR(g_gtk4_theme, "", kt ? KITHEME : "Adwaita")
     DEFAULT_STR(g_icon_theme, "", "Adwaita")
+    /* Fresh install only (no kiconfd.conf yet): the bundled kiyoshi
+     * theme and color scheme are the desktop's face. An existing
+     * config with theme=/color_scheme= empty chose "(nenhum)" /
+     * no custom colors on purpose and keeps it. */
+    if (access(g_configpath, F_OK) != 0) {
+        if (!g_theme[0])
+            snprintf(g_theme, sizeof(g_theme), "kiyoshi");
+        if (!g_color_scheme[0])
+            snprintf(g_color_scheme, sizeof(g_color_scheme), "kiyoshi");
+        changed = 1;
+    }
     DEFAULT_STR(g_qt_style, "", kt ? KITHEME : "Fusion")
 
 #undef DEFAULT_STR
@@ -2708,6 +2726,7 @@ static void reload_config(void)
 {
     fprintf(stderr, "kiconfd: reloading config\n");
     g_cursor_theme[0] = '\0';
+    g_theme[0] = '\0';
     g_cursor_size = 0;
     g_color_scheme[0] = g_color_bg[0] = g_color_fg[0] = g_color_base[0] = '\0';
     g_color_accent[0] = g_color_selection_bg[0] = g_color_selection_fg[0] = '\0';

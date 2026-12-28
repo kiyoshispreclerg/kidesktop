@@ -291,7 +291,14 @@ static void appearance_defaults(Appearance *a)
     snprintf(a->icon_theme, sizeof(a->icon_theme), "Adwaita");
     snprintf(a->qt_style, sizeof(a->qt_style), "%s", kt ? "KiTheme" : "Fusion");
     a->export_other_desktops = 0;
-    a->kidesktop_theme[0] = '\0';
+    /* Fresh install (no kiconfd.conf yet): kiyoshi, mirroring
+     * kiconfd's own seeding. */
+    char conf_path[PATH_MAX];
+    resolve_path("kiconfd.conf", conf_path, sizeof(conf_path));
+    snprintf(a->kidesktop_theme, sizeof(a->kidesktop_theme), "%s",
+             access(conf_path, F_OK) == 0 ? "" : "kiyoshi");
+    if (access(conf_path, F_OK) != 0)
+        snprintf(a->color_scheme, sizeof(a->color_scheme), "kiyoshi");
 }
 
 static void load_appearance(Appearance *a)

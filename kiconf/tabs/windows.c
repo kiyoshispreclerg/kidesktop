@@ -123,7 +123,7 @@ static void kiwm_defaults(KiwmConfig *c)
     snprintf(c->osd_order, sizeof(c->osd_order), "list");
     c->osd_desktop_windows = 1;
     snprintf(c->new_window_output, sizeof(c->new_window_output), "pointer");
-    snprintf(c->theme, sizeof(c->theme), "greenxp");
+    c->theme[0] = '\0';
     snprintf(c->titlebar_layout, sizeof(c->titlebar_layout), "icon,title,shade,minimize,maximize,close");
 }
 

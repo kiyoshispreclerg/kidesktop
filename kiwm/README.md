@@ -403,7 +403,7 @@ a warning on stderr, not a hard error. A key you leave out of the file keeps its
 | `osd_live_preview_desktops` | `0` | The same for the desktop switcher (Meta+Tab): `1` switches to the highlighted desktop on every step. Separate from the windows one because previewing a *window* raises and focuses it, which is far more disruptive than previewing a desktop. The old `osd_live_preview=` still works and sets both. |
 | `osd_desktop_windows` | `1` | `1` (default) draws the windows of each desktop inside its square in the Meta+Tab desktop switcher, at their real geometry scaled down -- the same picture xispanel's pager draws with `show_windows=yes`, except kiwm already owns every window's geometry, so it costs nothing but the drawing. The squares are drawn taller when this is on, since a scaled-down window in a 64px-high square is a couple of pixels of nothing. `0` gives plain numbered squares. |
 | `osd_output_follows_pointer` | `0` | `1` opens an overlay on whichever output the pointer is on (polled once when the hold starts), instead of the currently focused window's output (`0`, default; falls back to the pointer's output only when nothing is focused). Not the same as `focus_follows_mouse=` -- only decides which screen Alt+Tab/Meta+Tab themselves act on. |
-| `theme` | `greenxp` | Theme folder name/path (see "Theming"). Resolved the same way kiwm looks for its own binary-relative files: tried as `../<theme>`, `./<theme>`, and plain `<theme>` (so it works both run from the source tree and installed). |
+| `theme` | *(empty)* | Theme folder name/path (see "Theming"). Resolved the same way kiwm looks for its own binary-relative files: tried as `../<theme>`, `./<theme>`, and plain `<theme>` (so it works both run from the source tree and installed). |
 | `titlebar_layout` | `icon,title,shade,minimize,maximize,close` | Titlebar element order, left to right, comma-separated. See "Titlebar layout" below. |
 | `clipboard_command` | `xisserve --clipboard --for-window=%w --filter=auto --anchor-x=%x --anchor-y=%y --anchor-w=1 --anchor-h=0 --edge=top` | What the `clipboard` titlebar element runs, same substitutions as `appmenu_command`. Empty hides the button. |
 | `appmenu_command` | *(empty)* | What the `appmenu` titlebar element runs when clicked, e.g. `xisserve --menu %w %x %y`. `%w` becomes the window id (decimal), `%x`/`%y` the root coordinates just under the button; `%%` is a literal percent, and anything else is passed through untouched. Run detached (double fork + `setsid()`, so no zombies and no dying with the terminal kiwm was started from). Empty (the default) means no appmenu button at all, however `titlebar_layout=` is written. kiwm deliberately has **no DBus of its own**: a `com.canonical.dbusmenu` client inside the WM would put bus round-trips in the one process that must never block, duplicating what the panel (or xisserve) already implements -- so kiwm draws the button and hands off the menu. |
@@ -460,7 +460,8 @@ so there's no risk of a click landing on the "wrong" element relative to what's 
 
 ### Theming
 
-kiwm looks for a theme folder (`theme=` in kiwm.conf, default `greenxp`, resolved as
+kiwm looks for a theme folder (`theme=` in kiwm.conf, empty by default --
+the central KiDesktop theme from kiconfd.conf then applies, resolved as
 `../<theme>`, `./<theme>`, or plain `<theme>` relative to the current directory) containing any of
 these, all optional and independent -- **per file**, not per theme: whatever kiwm.conf's own
 `theme=` doesn't provide for a given file falls back to KiDesktop's central theme (kiconf's
@@ -520,7 +521,7 @@ read once at startup (kiwm never watches kiconfd.conf for changes, same as kiwm.
   `button_bg_active=`/`button_bg_inactive=` (both default `none`: no fill, just the glyph over the
   titlebar; also settable in kiwm.conf, which the theme's colors file overrides) only matter
   when there's no `btns.png` covering a given button -- they're the flat block's fill color, so a
-  colors-only theme (no button sprites at all, e.g. greenkiyo) can still give focused and
+  colors-only theme (no button sprites at all, e.g. kiyoshi) can still give focused and
   unfocused windows visibly different buttons instead of the identical black block kiwm always
   drew before these keys existed. The alpha in each color is the button's resting-state opacity
   (`#00000000` through `#000000ff`); hovering/pressing it scales that
@@ -542,7 +543,7 @@ read once at startup (kiwm never watches kiconfd.conf for changes, same as kiwm.
   below need kiwm to actually be tracking which button the pointer is on -- true unconditionally now,
   but until this existed it was skipped whenever no `btns.png` was loaded (it used to matter only for
   picking a sprite's hover row), so a colors-only theme's buttons had no hover feedback and its
-  `button_tint_scope=decoration` never triggered at all. greenkiyo's `close_button_tint=` is the
+  `button_tint_scope=decoration` never triggered at all. kiyoshi's `close_button_tint=` is the
   theme this fixes.
 
   Two more keys in the same `colors` file control corner rounding (via the XCB SHAPE extension --

@@ -55,7 +55,7 @@
 #define MAX_DESKTOPS      32
 #define DEFAULT_NUM_DESKTOPS 4
 
-/* btns.png sprite sheet column order (see greenxp/btns.slice) -- fixed by
+/* btns.png sprite sheet column order (see kiyoshi/btns.slice) -- fixed by
  * convention, not configurable (unlike the on-screen *order* of buttons,
  * see DecoElemKind/kiwm.conf's titlebar_layout=). Rows (not enumerated
  * here) are normal=0/hover=1/clicked=2 top-to-bottom for the focused
@@ -1037,22 +1037,22 @@ typedef struct {
      * session goes deaf. XCB_NONE when no such popup holds focus. */
     xcb_window_t focused_popup;
 
-    /* Theme folder path (kiwm.conf's theme=, default "greenxp") -- resolved
+    /* Theme folder path (kiwm.conf's theme=, empty by default) -- resolved
      * relative to the same 3 candidate locations the old hardcoded
-     * greenxp/ search used (../<theme>, ./<theme>, plain <theme>), see
+     * kiyoshi/ search used (../<theme>, ./<theme>, plain <theme>), see
      * decoration.c's find_theme_file(). */
     char theme_path[256];
 
     /* Theme (see decoration.c's load_decoration()). Every
      * piece loads independently and falls back on its own if missing --
      * there's no all-or-nothing theme requirement. */
-    cairo_surface_t *deco_bg;   /* greenxp/bg.png, ARGB32, or NULL */
-    int bg_slice_l, bg_slice_t, bg_slice_r, bg_slice_b;  /* greenxp/bg.slice, 9-slice insets */
+    cairo_surface_t *deco_bg;   /* kiyoshi/bg.png, ARGB32, or NULL */
+    int bg_slice_l, bg_slice_t, bg_slice_r, bg_slice_b;  /* kiyoshi/bg.slice, 9-slice insets */
 
-    cairo_surface_t *deco_btns; /* greenxp/btns.png button sprite sheet, ARGB32, or NULL */
-    int btn_cell_w, btn_cell_h; /* greenxp/btns.slice: cell_width=/cell_height= */
+    cairo_surface_t *deco_btns; /* kiyoshi/btns.png button sprite sheet, ARGB32, or NULL */
+    int btn_cell_w, btn_cell_h; /* kiyoshi/btns.slice: cell_width=/cell_height= */
 
-    /* greenxp/colors: per-focus titlebar/border colors. have_theme_colors
+    /* kiyoshi/colors: per-focus titlebar/border colors. have_theme_colors
      * is set as soon as the file is found at all (even if some keys are
      * missing -- those individual colors just fall back to the plain
      * deco_bg_/deco_fg_/border_ fields below instead of a whole-file

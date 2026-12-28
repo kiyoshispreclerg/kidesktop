@@ -7,7 +7,7 @@
 # ./configure picks which groups a plain `make` builds (--core-only /
 # --with-base) and records it in config.mk; without it, both are built.
 CORE_COMPONENTS = kisession kiwm kicomp xispanel xisserve xisback xisdesk \
-                  kitheme kiconf kiconfd xiskeys xismenu xisguard kimemory kistory xissound kilock kimountd
+                  kitheme themes kiconf kiconfd xiskeys xismenu xisguard kimemory kistory xissound kilock kimountd
 BASE_COMPONENTS = kiterm kifiles kifind kiview kishot kitask kipad kipaint kizip
 
 WITH_BASE ?= 1

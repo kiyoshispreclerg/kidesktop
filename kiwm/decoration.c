@@ -1,5 +1,5 @@
 /* Decoration: Cairo + Imlib2. Loads an optional theme from wm.theme_path
- * (kiwm.conf's theme=, default "greenxp" -- the same folder xispanel's own
+ * (kiwm.conf's theme=, empty by default -- the same folder xispanel's own
  * theme backgrounds use, sharing its bg.png + 9-slice "bg.slice" sidecar
  * convention) -- bg.png/bg.slice, btns.png/btns.slice (window-control button
  * sprite sheet) and colors (per-focus titlebar/border colors). Every piece
@@ -167,7 +167,7 @@ static const char *get_central_theme_dir(void)
     return central_theme_dir[0] ? central_theme_dir : NULL;
 }
 
-/* Resolves <wm.theme_path>/<name> (kiwm.conf's theme=, default "greenxp")
+/* Resolves <wm.theme_path>/<name> (kiwm.conf's theme=, empty by default)
  * against the same three relative-location conventions the old hardcoded
  * bg.png search used ($KIWM_DECO_BG only replaces bg.png itself, not the
  * whole theme folder). Falls back to KiDesktop's central theme
@@ -181,7 +181,7 @@ static const char *get_central_theme_dir(void)
 static bool find_theme_file(const char *name, char *out, size_t outsz)
 {
     const char *prefixes[] = { "..", ".", "" };
-    for (size_t i = 0; i < sizeof(prefixes) / sizeof(prefixes[0]); i++) {
+    for (size_t i = 0; wm.theme_path[0] && i < sizeof(prefixes) / sizeof(prefixes[0]); i++) {
         if (prefixes[i][0])
             snprintf(out, outsz, "%s/%s/%s", prefixes[i], wm.theme_path, name);
         else
@@ -278,7 +278,7 @@ static void load_bg_theme(void)
 
 /* btns.png + btns.slice: a fixed 7-column (BTNCOL_*) x 3-row
  * (normal/hover/clicked) grid, not a 9-slice -- see wm.h's BTNCOL_*
- * comment and greenxp/btns.slice. */
+ * comment and kiyoshi/btns.slice. */
 static void load_btn_theme(void)
 {
     char path[512];
@@ -682,7 +682,7 @@ bool client_deco_visible(Client *c)
  * destination rectangle [dx,dy,dw,dh] of `cr`, scaling to fit -- the one
  * building block every corner/edge/center region of a 9-slice draw
  * reduces to (ported from xispanel's panel_draw_9slice/draw_slice_region,
- * same algorithm, same slice-file format, so greenxp/ themes work
+ * same algorithm, same slice-file format, so kiyoshi/ themes work
  * identically in both). */
 static void draw_slice_region(cairo_t *cr, cairo_surface_t *src, int sx, int sy, int sw, int sh,
                               double dx, double dy, double dw, double dh)
@@ -1329,7 +1329,7 @@ static void paint_titlebar(Client *c, cairo_t *cr, int w, bool focused, bool arg
     bool flat_theme_bg = !wm.deco_bg && wm.have_theme_colors;
 
     /* Focus tint on top of the theme image: a real per-focus color from
-     * greenxp/colors when loaded, else the old plain white/black opacity
+     * kiyoshi/colors when loaded, else the old plain white/black opacity
      * tint (so a from-scratch install with no theme at all still shows
      * *some* focus/unfocus difference). */
     if (deco_tint_replace) {
@@ -1546,7 +1546,7 @@ static uint32_t border_solid_pixel(xcb_visualtype_t *frame_visual, bool focused,
 }
 
 /* One flat-colored border strip (left, right or bottom -- kiwm.conf's
- * border_thickness=, color from greenxp/colors when loaded, else
+ * border_thickness=, color from kiyoshi/colors when loaded, else
  * border_color=), painted into a Cairo context sized to exactly that
  * strip. `cr` is expected to already cover the strip's whole area, so a
  * plain cairo_paint() -- rather than paint_deco()'s cairo_rectangle()
@@ -1703,7 +1703,7 @@ void paint_deco(Client *c, cairo_t *cr, int w, int h, bool focused, bool argb)
     paint_titlebar(c, cr, w, focused, argb, &dtr, &dtg, &dtb, &dta, &deco_tint, &deco_tint_replace);
 
     /* Flat-colored left/right/bottom border (kiwm.conf's border_thickness=,
-     * default 0 = no border, just the titlebar; color from greenxp/colors
+     * default 0 = no border, just the titlebar; color from kiyoshi/colors
      * when loaded, else border_color=). */
     int bt = wm.border_thickness;
     if (bt > 0 && h > TITLEBAR_H) {
@@ -1786,7 +1786,7 @@ void draw_decoration(Client *c)
     xcb_gcontext_t gc = (argb && wm.deco_gc_argb) ? wm.deco_gc_argb : wm.deco_gc;
 
     /* With nothing compositing, whatever a strip's own paint left
-     * translucent (the theme's colours carry alpha, e.g. greenxp's
+     * translucent (the theme's colours carry alpha, e.g. kiyoshi's
      * titlebar #008800bb) has to be made opaque the same way paint_deco()
      * always did for the whole frame -- see the comment that used to sit
      * here. Same background colour for every strip, computed once. */

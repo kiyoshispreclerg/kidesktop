@@ -16,7 +16,7 @@
  *   - map / unmap / move / resize / maximize / minimize / raise+focus.
  *   - Already-open windows are managed at startup too, not just windows
  *     mapped afterward (see client.c's manage_existing_windows).
- *   - Cairo + Imlib2 decoration, hardcoded to greenxp/bg.png (like
+ *   - Cairo + Imlib2 decoration, hardcoded to kiyoshi/bg.png (like
  *     xispanel's theme background loader), cached at startup; plain
  *     black/white fallback when no theme PNG is found.
  *   - Configurable global keybindings (kiwm.conf's key_*, see keybind.c):
@@ -41,7 +41,7 @@
 
 #define _POSIX_C_SOURCE 200809L
 
-#define KIWM_VERSION "0.7.8"
+#define KIWM_VERSION "0.7.9"
 
 #include "../shared/xis_i18n.h"
 

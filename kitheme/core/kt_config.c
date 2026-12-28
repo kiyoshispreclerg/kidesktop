@@ -30,7 +30,7 @@
 #endif
 
 #define DEFAULT_PRESET "oxygen"
-#define DEFAULT_COLORS "claro"
+#define DEFAULT_COLORS "kiyoshi"
 
 typedef enum { K_COLOR, K_DOUBLE, K_INT, K_BOOL, K_STYLE, K_FOCUS, K_PTEXT } KeyType;
 

@@ -86,7 +86,7 @@ static void apply_builtin_defaults(void)
     wm.osd_cover_switch = true;
     wm.osd_other_desktops = true;
     wm.osd_desktop_windows = true;
-    snprintf(wm.theme_path, sizeof(wm.theme_path), "greenxp");
+    wm.theme_path[0] = '\0'; /* no own theme: central theme, else built-in look */
 
     static const DecoElemKind default_layout[] = {
         DECO_ICON, DECO_TITLE, DECO_SHADE, DECO_MINIMIZE, DECO_MAXIMIZE, DECO_CLOSE
@@ -244,7 +244,7 @@ static void write_default_config(const char *path)
         "# this feeds into, and kiwm-kicomp-projeto.md for the overall design.\n"
         "\n"
         "# Fallback decoration colors, used only when the theme PNG\n"
-        "# (greenxp/bg.png by default, or $KIWM_DECO_BG) can't be loaded.\n"
+        "# (the theme's bg.png, or $KIWM_DECO_BG) can't be loaded.\n"
         "# Every color here takes #rrggbb or #rrggbbaa; the alpha is real on\n"
         "# an ARGB window, i.e. once a compositor is running.\n"
         "deco_bg=#000000\n"
@@ -504,10 +504,10 @@ static void write_default_config(const char *path)
         "osd_desktop_windows=1\n"
         "\n"
         "# Theme folder (bg.png/bg.slice, btns.png/btns.slice, colors -- see\n"
-        "# kiwm/README or the greenxp/ folder itself for the file formats).\n"
+        "# kiwm/README or themes/kiyoshi/ itself for the file formats).\n"
         "# Resolved the same way kiwm looks for its own binary-relative\n"
         "# files: tried as ../<theme>, ./<theme> and plain <theme>.\n"
-        "theme=greenxp\n"
+        "theme=\n"
         "\n"
         "# Titlebar element order, left to right, comma-separated. Available:\n"
         "# icon, title, shade, minimize, maximize (also serves as \"restore\"\n"
