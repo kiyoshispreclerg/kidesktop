@@ -29,6 +29,7 @@ static struct {
     GtkWidget *win, *area, *footer, *zoom_lbl, *pos_lbl;
     KvConfig cfg;
     GtkToolItem *prev, *next, *edit_btn, *trash_btn;
+    GtkToolItem *fit_btn, *actual_btn, *zoom_out_btn, *zoom_in_btn;
     KvFolder *folder;
     KvProc *proc;
     Window xwin;
@@ -132,6 +133,52 @@ static void send_rotate(int by)
 
 /* ---- state shown ---- */
 
+/* Accessible name/description for a screen reader, the xisserve_a11y
+ * shape: for widgets whose visible text alone doesn't say what they
+ * are (icon-only footer buttons, the image area, a bare "100%").
+ * Either may be NULL. The tooltip already becomes the description
+ * through gail, so buttons mostly need the name: the stock one is
+ * generic ("Back", "Play", "Delete") where the action is not. */
+static void kv_a11y(GtkWidget *w, const char *name, const char *desc)
+{
+    AtkObject *acc = gtk_widget_get_accessible(w);
+    if (name)
+        atk_object_set_name(acc, name);
+    if (desc)
+        atk_object_set_description(acc, desc);
+}
+
+static void sync_slide_button(void);
+
+/* The image area as a screen reader meets it: the file's name, and a
+ * description with what the footer shows (format and size from the
+ * plugin, position, zoom). A message in the area is the description,
+ * so an empty or failed view says why. */
+static void update_area_a11y(const char *name, int pos, int n)
+{
+    if (!kv.area)
+        return;
+    GString *d = g_string_new(NULL);
+    if (kv.message) {
+        g_string_append(d, kv.message);
+    } else {
+        if (kv.format && *kv.format)
+            g_string_append(d, kv.format);
+        if (n > 0 && pos >= 0) {
+            if (d->len)
+                g_string_append(d, ", ");
+            g_string_append_printf(d, _("%d of %d"), pos + 1, n);
+        }
+        if (kv.cur_id) {
+            if (d->len)
+                g_string_append(d, ", ");
+            g_string_append_printf(d, _("%d%% zoom"), (int)round(kv.zoom * 100));
+        }
+    }
+    kv_a11y(kv.area, name ? name : _("No image"), d->len ? d->str : NULL);
+    g_string_free(d, TRUE);
+}
+
 static void update_labels(void)
 {
     char *t;
@@ -153,8 +200,22 @@ static void update_labels(void)
     }
     gtk_widget_set_sensitive(GTK_WIDGET(kv.prev), n > 1);
     gtk_widget_set_sensitive(GTK_WIDGET(kv.next), n > 1);
+    /* the zoom buttons act on the shown document; with none they
+     * would only look alive. The slideshow needs a file to start. */
+    gboolean shown = kv.cur_id && !kv.message;
+    if (kv.fit_btn)
+        gtk_widget_set_sensitive(GTK_WIDGET(kv.fit_btn), shown);
+    if (kv.actual_btn)
+        gtk_widget_set_sensitive(GTK_WIDGET(kv.actual_btn), shown);
+    if (kv.zoom_out_btn)
+        gtk_widget_set_sensitive(GTK_WIDGET(kv.zoom_out_btn), shown);
+    if (kv.zoom_in_btn)
+        gtk_widget_set_sensitive(GTK_WIDGET(kv.zoom_in_btn), shown);
+    if (kv.slide_btn)
+        gtk_widget_set_sensitive(GTK_WIDGET(kv.slide_btn), n >= 1 || kv.slideshow);
 
     const char *name = kv.folder ? kv_folder_current(kv.folder) : NULL;
+    update_area_a11y(name, pos, n);
     if (kv.edit_btn)
         gtk_widget_set_sensitive(GTK_WIDGET(kv.edit_btn), name != NULL);
     if (kv.trash_btn)
@@ -516,10 +577,32 @@ static void cursor_activity(void)
 
 static void set_fullscreen(gboolean on);
 
+/* The slideshow button is a toggle: pressed while it runs, and its
+ * name says which way the next press goes. Called after every state
+ * change, however it was triggered (button, F5, Esc). Setting the
+ * active state re-emits "toggled", which the handler ignores when it
+ * already matches kv.slideshow. */
+static void sync_slide_button(void)
+{
+    if (!kv.slide_btn)
+        return;
+    gtk_toggle_tool_button_set_active(GTK_TOGGLE_TOOL_BUTTON(kv.slide_btn), kv.slideshow);
+    gtk_tool_button_set_stock_id(GTK_TOOL_BUTTON(kv.slide_btn),
+                                 kv.slideshow ? GTK_STOCK_MEDIA_STOP : GTK_STOCK_MEDIA_PLAY);
+    gtk_tool_item_set_tooltip_text(kv.slide_btn,
+                                   kv.slideshow ? _("Stop slideshow (F5)")
+                                                : _("Start slideshow (F5)"));
+    GtkWidget *b = gtk_bin_get_child(GTK_BIN(kv.slide_btn));
+    if (b)
+        kv_a11y(b, kv.slideshow ? _("Stop slideshow") : _("Start slideshow"), NULL);
+}
+
 static void slideshow_start(void)
 {
-    if (kv.slideshow || !kv.folder || kv_folder_count(kv.folder) < 1)
+    if (kv.slideshow || !kv.folder || kv_folder_count(kv.folder) < 1) {
+        sync_slide_button(); /* a press that could not start un-presses */
         return;
+    }
     kv.slideshow = TRUE;
     kv.slide_paused = FALSE;
     kv.slide_entered_fullscreen = !kv.fullscreen;
@@ -527,6 +610,7 @@ static void slideshow_start(void)
         set_fullscreen(TRUE);
     slide_arm();
     cursor_activity();
+    sync_slide_button();
 }
 
 static void slideshow_stop(void)
@@ -536,6 +620,7 @@ static void slideshow_stop(void)
     kv.slideshow = FALSE;
     slide_arm(); /* disarms */
     cursor_activity();
+    sync_slide_button();
     if (kv.slide_entered_fullscreen)
         set_fullscreen(FALSE);
 }
@@ -1072,6 +1157,9 @@ static void preferences_dialog(void)
     gtk_widget_set_tooltip_text(
         wheel, _("Automatic steps to the previous/next image when it fits and pans when it "
                  "does not. Ctrl+wheel always zooms."));
+    kv_a11y(wheel, NULL,
+            _("Automatic steps to the previous/next image when it fits and pans when it "
+              "does not. Ctrl+wheel always zooms."));
     prefs_row(table, r++, _("Mouse _wheel:"), wheel);
 
     gtk_box_pack_start(GTK_BOX(GTK_DIALOG(d)->vbox), table, FALSE, FALSE, 0);
@@ -1229,6 +1317,7 @@ static gboolean on_button_press(GtkWidget *w, GdkEventButton *e, gpointer ud)
         return TRUE;
     }
     if (e->button == 1 && e->type == GDK_BUTTON_PRESS) {
+        gtk_widget_grab_focus(kv.area);
         kv.dragging = kv.scroll_x || kv.scroll_y;
         kv.lx = e->x;
         kv.ly = e->y;
@@ -1282,11 +1371,35 @@ static gboolean on_scroll(GtkWidget *w, GdkEventScroll *e, gpointer ud)
     return TRUE;
 }
 
+/* Whether keyboard focus is in the footer. There the navigation
+ * keys belong to the buttons (Space/Enter activates the focused one,
+ * arrows move between them, the GtkToolbar way) and must not also
+ * step the image: Space on the focused Previous button used to show
+ * the next image. With focus on the image area, the same keys are
+ * the viewer's shortcuts, as before. */
+static gboolean focus_in_footer(void)
+{
+    GtkWidget *f = kv.win ? gtk_window_get_focus(GTK_WINDOW(kv.win)) : NULL;
+    for (; f; f = gtk_widget_get_parent(f))
+        if (f == kv.footer)
+            return TRUE;
+    return FALSE;
+}
+
 static gboolean on_key(GtkWidget *w, GdkEventKey *e, gpointer ud)
 {
     (void)w;
     (void)ud;
     gboolean ctrl = (e->state & GDK_CONTROL_MASK) != 0;
+    if (!ctrl && focus_in_footer()) {
+        switch (e->keyval) {
+        case GDK_Left: case GDK_Right: case GDK_Up: case GDK_Down:
+        case GDK_Home: case GDK_End: case GDK_space:
+            return FALSE; /* the footer's, not the image's */
+        default:
+            break;
+        }
+    }
     switch (e->keyval) {
     case GDK_Left: case GDK_Page_Up: case GDK_BackSpace:
         step(-1);
@@ -1386,17 +1499,44 @@ static void on_fit(GtkToolButton *b, gpointer ud) { (void)b; (void)ud; send_zoom
 static void on_actual(GtkToolButton *b, gpointer ud) { (void)b; (void)ud; send_zoom("actual", 0, -1, -1); }
 static void on_zoom_in(GtkToolButton *b, gpointer ud) { (void)b; (void)ud; zoom_centered(ZOOM_STEP); }
 static void on_zoom_out(GtkToolButton *b, gpointer ud) { (void)b; (void)ud; zoom_centered(1 / ZOOM_STEP); }
-static void on_slide(GtkToolButton *b, gpointer ud) { (void)b; (void)ud; slideshow_toggle(); }
+static void on_slide(GtkToggleToolButton *b, gpointer ud)
+{
+    (void)ud;
+    /* also fires when sync_slide_button sets the state: only a press
+     * that disagrees with kv.slideshow is a toggle request */
+    if (gtk_toggle_tool_button_get_active(b) != kv.slideshow)
+        slideshow_toggle();
+}
 static void on_full(GtkToolButton *b, gpointer ud) { (void)b; (void)ud; set_fullscreen(TRUE); }
 static void on_edit(GtkToolButton *b, gpointer ud) { (void)b; (void)ud; edit_current(); }
 static void on_trash(GtkToolButton *b, gpointer ud) { (void)b; (void)ud; trash_current(); }
 static void on_prefs(GtkToolButton *b, gpointer ud) { (void)b; (void)ud; preferences_dialog(); }
 
-static GtkToolItem *add_button(GtkWidget *bar, const char *stock, const char *tip, GCallback cb)
+/* An icon-only footer button: the tooltip (with its shortcut) becomes
+ * the accessible description through gail; the name is set on the
+ * inner button, the focusable widget a screen reader lands on, since
+ * the stock name ("Back", "Delete") doesn't say the action here. */
+static GtkToolItem *add_button(GtkWidget *bar, const char *stock, const char *name,
+                               const char *tip, GCallback cb)
 {
     GtkToolItem *it = gtk_tool_button_new_from_stock(stock);
     gtk_tool_item_set_tooltip_text(it, tip);
+    GtkWidget *b = gtk_bin_get_child(GTK_BIN(it));
+    if (b)
+        kv_a11y(b, name, NULL);
     g_signal_connect(it, "clicked", cb, NULL);
+    gtk_toolbar_insert(GTK_TOOLBAR(bar), it, -1);
+    return it;
+}
+
+static GtkToolItem *add_slide_button(GtkWidget *bar)
+{
+    GtkToolItem *it = gtk_toggle_tool_button_new_from_stock(GTK_STOCK_MEDIA_PLAY);
+    gtk_tool_item_set_tooltip_text(it, _("Start slideshow (F5)"));
+    GtkWidget *b = gtk_bin_get_child(GTK_BIN(it));
+    if (b)
+        kv_a11y(b, _("Start slideshow"), NULL);
+    g_signal_connect(it, "toggled", G_CALLBACK(on_slide), NULL);
     gtk_toolbar_insert(GTK_TOOLBAR(bar), it, -1);
     return it;
 }
@@ -1412,6 +1552,16 @@ static GtkToolItem *add_edit_button(GtkWidget *bar)
     gtk_tool_item_set_tooltip_text(it, _("Edit in kipaint (Ctrl+E)"));
     gtk_menu_tool_button_set_arrow_tooltip_text(GTK_MENU_TOOL_BUTTON(it),
                                                 _("Open with another program"));
+    /* the split button is two focusable buttons in a box: the main
+     * one edits, the arrow (a toggle with no stock name at all)
+     * opens the menu */
+    GList *kids = gtk_container_get_children(GTK_CONTAINER(gtk_bin_get_child(GTK_BIN(it))));
+    if (kids) {
+        kv_a11y(kids->data, _("Edit in kipaint"), _("Edit in kipaint (Ctrl+E)"));
+        if (kids->next)
+            kv_a11y(kids->next->data, _("Open with another program"), NULL);
+    }
+    g_list_free(kids);
     g_signal_connect(it, "clicked", G_CALLBACK(on_edit), NULL);
     g_signal_connect(it, "show-menu", G_CALLBACK(on_show_open_with), NULL);
     gtk_toolbar_insert(GTK_TOOLBAR(bar), it, -1);
@@ -1423,27 +1573,40 @@ static GtkWidget *build_footer(void)
     GtkWidget *bar = gtk_toolbar_new();
     gtk_toolbar_set_style(GTK_TOOLBAR(bar), GTK_TOOLBAR_ICONS);
     gtk_toolbar_set_show_arrow(GTK_TOOLBAR(bar), FALSE);
-    kv.prev = add_button(bar, GTK_STOCK_GO_BACK, _("Previous image (Left)"), G_CALLBACK(on_prev));
-    kv.next = add_button(bar, GTK_STOCK_GO_FORWARD, _("Next image (Right)"), G_CALLBACK(on_next));
-    kv.slide_btn = add_button(bar, GTK_STOCK_MEDIA_PLAY, _("Start slideshow (F5)"), G_CALLBACK(on_slide));
+    kv.prev = add_button(bar, GTK_STOCK_GO_BACK, _("Previous image"),
+                         _("Previous image (Left)"), G_CALLBACK(on_prev));
+    kv.next = add_button(bar, GTK_STOCK_GO_FORWARD, _("Next image"),
+                         _("Next image (Right)"), G_CALLBACK(on_next));
+    kv.slide_btn = add_slide_button(bar);
     gtk_toolbar_insert(GTK_TOOLBAR(bar), gtk_separator_tool_item_new(), -1);
-    add_button(bar, GTK_STOCK_ZOOM_FIT, _("Best fit (F)"), G_CALLBACK(on_fit));
-    add_button(bar, GTK_STOCK_ZOOM_100, _("Actual size (1)"), G_CALLBACK(on_actual));
-    add_button(bar, GTK_STOCK_ZOOM_OUT, _("Zoom out (-, Ctrl+wheel)"), G_CALLBACK(on_zoom_out));
-    add_button(bar, GTK_STOCK_ZOOM_IN, _("Zoom in (+, Ctrl+wheel)"), G_CALLBACK(on_zoom_in));
+    kv.fit_btn = add_button(bar, GTK_STOCK_ZOOM_FIT, _("Best fit"),
+                            _("Best fit (F)"), G_CALLBACK(on_fit));
+    kv.actual_btn = add_button(bar, GTK_STOCK_ZOOM_100, _("Actual size"),
+                               _("Actual size (1)"), G_CALLBACK(on_actual));
+    kv.zoom_out_btn = add_button(bar, GTK_STOCK_ZOOM_OUT, _("Zoom out"),
+                                 _("Zoom out (-, Ctrl+wheel)"), G_CALLBACK(on_zoom_out));
+    kv.zoom_in_btn = add_button(bar, GTK_STOCK_ZOOM_IN, _("Zoom in"),
+                                _("Zoom in (+, Ctrl+wheel)"), G_CALLBACK(on_zoom_in));
     gtk_toolbar_insert(GTK_TOOLBAR(bar), gtk_separator_tool_item_new(), -1);
-    add_button(bar, GTK_STOCK_FULLSCREEN, _("Full screen (F11)"), G_CALLBACK(on_full));
+    add_button(bar, GTK_STOCK_FULLSCREEN, _("Full screen"),
+               _("Full screen (F11)"), G_CALLBACK(on_full));
     gtk_toolbar_insert(GTK_TOOLBAR(bar), gtk_separator_tool_item_new(), -1);
     kv.edit_btn = add_edit_button(bar);
-    kv.trash_btn = add_button(bar, GTK_STOCK_DELETE, _("Move to trash (Delete)"), G_CALLBACK(on_trash));
+    kv.trash_btn = add_button(bar, GTK_STOCK_DELETE, _("Move to trash"),
+                              _("Move to trash (Delete)"), G_CALLBACK(on_trash));
     gtk_toolbar_insert(GTK_TOOLBAR(bar), gtk_separator_tool_item_new(), -1);
     /* always sensitive, shown file or not: the config is not about the
      * image. No Ctrl+, shortcut: that already rotates the view here
      * (kiterm/kitask use it for preferences). */
-    add_button(bar, GTK_STOCK_PREFERENCES, _("Preferences"), G_CALLBACK(on_prefs));
+    add_button(bar, GTK_STOCK_PREFERENCES, _("Preferences"), _("Preferences"),
+               G_CALLBACK(on_prefs));
 
     kv.pos_lbl = gtk_label_new("");
     kv.zoom_lbl = gtk_label_new("");
+    /* the label text ("3 of 12", "100%") is the accessible name; the
+     * description only says what the number is */
+    kv_a11y(kv.pos_lbl, NULL, _("Position in the folder"));
+    kv_a11y(kv.zoom_lbl, NULL, _("Zoom level"));
     /* show_all on the window must not resurrect a label the config
      * turned off */
     gtk_widget_set_no_show_all(kv.pos_lbl, TRUE);
@@ -1500,6 +1663,11 @@ void kv_window_run(GFile *file)
     g_signal_connect(kv.win, "window-state-event", G_CALLBACK(on_window_state), NULL);
 
     kv.area = gtk_drawing_area_new();
+    /* focusable, so Tab reaches the image itself (its accessible name
+     * is the file, see update_area_a11y) and the viewer's shortcuts
+     * have a home that is not a footer button */
+    gtk_widget_set_can_focus(kv.area, TRUE);
+    atk_object_set_role(gtk_widget_get_accessible(kv.area), ATK_ROLE_IMAGE);
     gtk_widget_set_double_buffered(kv.area, FALSE);
     gtk_widget_add_events(kv.area, GDK_BUTTON_PRESS_MASK | GDK_BUTTON_RELEASE_MASK |
                                        GDK_POINTER_MOTION_MASK | GDK_SCROLL_MASK);
@@ -1523,6 +1691,7 @@ void kv_window_run(GFile *file)
     setup_drop(kv.area);
     setup_drop(kv.footer);
     gtk_widget_show_all(kv.win);
+    gtk_widget_grab_focus(kv.area);
     xis_winstate_track(GTK_WINDOW(kv.win), "kiview", XIS_WINSTATE_ALL);
     update_labels();
 

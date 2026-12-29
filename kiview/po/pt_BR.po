@@ -6,8 +6,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: kiview\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-28 22:05-0300\n"
-"PO-Revision-Date: 2026-12-28 22:05-0300\n"
+"POT-Creation-Date: 2026-12-29 01:11+0000\n"
+"PO-Revision-Date: 2026-12-28 22:15-0300\n"
 "Last-Translator: Automatically generated\n"
 "Language-Team: none\n"
 "Language: pt_BR\n"
@@ -22,199 +22,274 @@ msgid ""
 "kiview %s - image and document viewer\n"
 "\n"
 "Usage: kiview [FILE|DIRECTORY]\n"
-msgstr "kiview %s - visualizador de imagens e documentos\n\nUso: kiview [ARQUIVO|PASTA]\n"
+msgstr ""
+"kiview %s - visualizador de imagens e documentos\n"
+"\n"
+"Uso: kiview [ARQUIVO|PASTA]\n"
 
 #. TRANSLATORS: position in the folder, e.g. "3 of 12"
-#: kv_window.c:148
+#: kv_window.c:170 kv_window.c:195
 #, c-format
 msgid "%d of %d"
 msgstr "%d de %d"
 
-#: kv_window.c:306
+#: kv_window.c:175
+#, c-format
+msgid "%d%% zoom"
+msgstr "%d%% de zoom"
+
+#: kv_window.c:178
+msgid "No image"
+msgstr "Nenhuma imagem"
+
+#: kv_window.c:367
 msgid "This kind of image is not supported."
 msgstr "Este tipo de imagem não é suportado."
 
-#: kv_window.c:308
+#: kv_window.c:369
 msgid "This file is too large to show."
 msgstr "Este arquivo é grande demais para mostrar."
 
-#: kv_window.c:310
+#: kv_window.c:371
 msgid "This file is damaged or incomplete."
 msgstr "Este arquivo está danificado ou incompleto."
 
-#: kv_window.c:311 kv_window.c:673
+#: kv_window.c:372 kv_window.c:758
 msgid "This file could not be read."
 msgstr "Não foi possível ler este arquivo."
 
-#: kv_window.c:323
+#: kv_window.c:384
 msgid "The viewer stopped unexpectedly. Pick another file to try again."
-msgstr "O visualizador parou inesperadamente. Escolha outro arquivo para tentar de novo."
+msgstr ""
+"O visualizador parou inesperadamente. Escolha outro arquivo para tentar de "
+"novo."
 
-#: kv_window.c:366
+#: kv_window.c:427
 msgid "The viewer did not answer. Pick another file to try again."
-msgstr "O visualizador não respondeu. Escolha outro arquivo para tentar de novo."
+msgstr ""
+"O visualizador não respondeu. Escolha outro arquivo para tentar de novo."
 
-#: kv_window.c:379
+#: kv_window.c:440
 msgid "Nothing to show. Use Ctrl+O to open an image."
 msgstr "Nada para mostrar. Use Ctrl+O para abrir uma imagem."
 
-#: kv_window.c:401 kv_window.c:680
+#: kv_window.c:462 kv_window.c:765
 msgid "There is no viewer for this kind of file."
 msgstr "Não há visualizador para este tipo de arquivo."
 
-#: kv_window.c:409
+#: kv_window.c:470
 msgid "The viewer could not be started."
 msgstr "Não foi possível iniciar o visualizador."
 
-#: kv_window.c:576 kv_window.c:656
+#: kv_window.c:593
+msgid "Stop slideshow (F5)"
+msgstr "Parar slideshow (F5)"
+
+#: kv_window.c:594 kv_window.c:1535
+msgid "Start slideshow (F5)"
+msgstr "Iniciar slideshow (F5)"
+
+#: kv_window.c:597 kv_window.c:1538
+msgid "Start slideshow"
+msgstr "Iniciar slideshow"
+
+#: kv_window.c:597
+msgid "Stop slideshow"
+msgstr "Parar slideshow"
+
+#: kv_window.c:661 kv_window.c:741
 msgid "Only files on this computer can be opened."
 msgstr "Só arquivos deste computador podem ser abertos."
 
-#: kv_window.c:588
+#: kv_window.c:673
 msgid "Open"
 msgstr "Abrir"
 
-#: kv_window.c:668
+#: kv_window.c:753
 msgid "There are no images in that folder."
 msgstr "Não há imagens nessa pasta."
 
-#: kv_window.c:709 kv_window.c:728
+#: kv_window.c:794 kv_window.c:813
 msgid "None of the dropped files can be shown."
 msgstr "Nenhum dos arquivos soltos pode ser mostrado."
 
-#: kv_window.c:777
+#: kv_window.c:862
 #, c-format
 msgid "Move \"%s\" to the trash?"
 msgstr "Mover \"%s\" para a lixeira?"
 
-#: kv_window.c:781
+#: kv_window.c:866
 msgid "It can be restored from the trash."
 msgstr "Ele pode ser restaurado da lixeira."
 
-#: kv_window.c:782
+#: kv_window.c:867
 msgid "Move to _Trash"
 msgstr "Mover para a _lixeira"
 
-#: kv_window.c:797
+#: kv_window.c:882
 msgid "Could not move the file to the trash."
 msgstr "Não foi possível mover o arquivo para a lixeira."
 
-#: kv_window.c:829
+#: kv_window.c:914
 msgid "Could not start kipaint."
 msgstr "Não foi possível iniciar o kipaint."
 
-#: kv_window.c:848
+#: kv_window.c:933
 msgid "Could not open the file for editing."
 msgstr "Não foi possível abrir o arquivo para edição."
 
-#: kv_window.c:853
+#: kv_window.c:938
 msgid ""
 "kipaint was not found, and no other editor is set for this kind of file."
-msgstr "O kipaint não foi encontrado e nenhum outro editor está definido para este tipo de arquivo."
+msgstr ""
+"O kipaint não foi encontrado e nenhum outro editor está definido para este "
+"tipo de arquivo."
 
-#: kv_window.c:900
+#: kv_window.c:985
 #, c-format
 msgid "Could not open the file with %s."
 msgstr "Não foi possível abrir o arquivo com %s."
 
-#: kv_window.c:961
+#: kv_window.c:1046
 msgid "No other program for this kind of file"
 msgstr "Nenhum outro programa para este tipo de arquivo"
 
-#: kv_window.c:1033 kv_window.c:1443
+#: kv_window.c:1118 kv_window.c:1601
 msgid "Preferences"
 msgstr "Preferências"
 
-#: kv_window.c:1047
+#: kv_window.c:1132
 msgid "_Slideshow interval (seconds):"
 msgstr "_Intervalo do slideshow (segundos):"
 
-#: kv_window.c:1052
+#: kv_window.c:1137
 msgid "Background colour"
 msgstr "Cor de fundo"
 
-#: kv_window.c:1053
+#: kv_window.c:1138
 msgid "_Background colour:"
 msgstr "_Cor de fundo:"
 
-#: kv_window.c:1055
+#: kv_window.c:1140
 msgid "_Checkerboard under transparency"
 msgstr "_Xadrez sob a transparência"
 
-#: kv_window.c:1059
+#: kv_window.c:1144
 msgid "Show _zoom in the footer"
 msgstr "Mostrar _zoom na barra inferior"
 
-#: kv_window.c:1063
+#: kv_window.c:1148
 msgid "Show _position in the footer"
 msgstr "Mostrar _posição na barra inferior"
 
-#: kv_window.c:1068
+#: kv_window.c:1153
 msgid "Automatic"
 msgstr "Automático"
 
-#: kv_window.c:1069
+#: kv_window.c:1154
 msgid "Previous/next image"
 msgstr "Imagem anterior/seguinte"
 
-#: kv_window.c:1070
+#: kv_window.c:1155
 msgid "Pan the image"
 msgstr "Deslocar a imagem"
 
-#: kv_window.c:1073
+#: kv_window.c:1158 kv_window.c:1161
 msgid ""
 "Automatic steps to the previous/next image when it fits and pans when it "
 "does not. Ctrl+wheel always zooms."
-msgstr "O modo automático avança para a imagem anterior/seguinte quando ela cabe e desloca a imagem quando não cabe. Ctrl+roda sempre dá zoom."
+msgstr ""
+"O modo automático avança para a imagem anterior/seguinte quando ela cabe e "
+"desloca a imagem quando não cabe. Ctrl+roda sempre dá zoom."
 
-#: kv_window.c:1075
+#: kv_window.c:1163
 msgid "Mouse _wheel:"
 msgstr "_Roda do mouse:"
 
-#: kv_window.c:1107
+#: kv_window.c:1195
 msgid "Could not save the preferences."
 msgstr "Não foi possível salvar as preferências."
 
-#: kv_window.c:1412
+#: kv_window.c:1552 kv_window.c:1560
 msgid "Edit in kipaint (Ctrl+E)"
 msgstr "Editar no kipaint (Ctrl+E)"
 
-#: kv_window.c:1414
+#: kv_window.c:1554 kv_window.c:1562
 msgid "Open with another program"
 msgstr "Abrir com outro programa"
 
-#: kv_window.c:1426
+#: kv_window.c:1560
+msgid "Edit in kipaint"
+msgstr "Editar no kipaint"
+
+#: kv_window.c:1576
+msgid "Previous image"
+msgstr "Imagem anterior"
+
+#: kv_window.c:1577
 msgid "Previous image (Left)"
 msgstr "Imagem anterior (Esquerda)"
 
-#: kv_window.c:1427
+#: kv_window.c:1578
+msgid "Next image"
+msgstr "Imagem seguinte"
+
+#: kv_window.c:1579
 msgid "Next image (Right)"
 msgstr "Imagem seguinte (Direita)"
 
-#: kv_window.c:1428
-msgid "Start slideshow (F5)"
-msgstr "Iniciar slideshow (F5)"
+#: kv_window.c:1582
+msgid "Best fit"
+msgstr "Ajustar à janela"
 
-#: kv_window.c:1430
+#: kv_window.c:1583
 msgid "Best fit (F)"
 msgstr "Ajustar à janela (F)"
 
-#: kv_window.c:1431
+#: kv_window.c:1584
+msgid "Actual size"
+msgstr "Tamanho real"
+
+#: kv_window.c:1585
 msgid "Actual size (1)"
 msgstr "Tamanho real (1)"
 
-#: kv_window.c:1432
+#: kv_window.c:1586
+msgid "Zoom out"
+msgstr "Diminuir zoom"
+
+#: kv_window.c:1587
 msgid "Zoom out (-, Ctrl+wheel)"
 msgstr "Diminuir zoom (-, Ctrl+roda)"
 
-#: kv_window.c:1433
+#: kv_window.c:1588
+msgid "Zoom in"
+msgstr "Aumentar zoom"
+
+#: kv_window.c:1589
 msgid "Zoom in (+, Ctrl+wheel)"
 msgstr "Aumentar zoom (+, Ctrl+roda)"
 
-#: kv_window.c:1435
+#: kv_window.c:1591
+msgid "Full screen"
+msgstr "Tela cheia"
+
+#: kv_window.c:1592
 msgid "Full screen (F11)"
 msgstr "Tela cheia (F11)"
 
-#: kv_window.c:1438
+#: kv_window.c:1595
+msgid "Move to trash"
+msgstr "Mover para a lixeira"
+
+#: kv_window.c:1596
 msgid "Move to trash (Delete)"
 msgstr "Mover para a lixeira (Delete)"
+
+#: kv_window.c:1608
+msgid "Position in the folder"
+msgstr "Posição na pasta"
+
+#: kv_window.c:1609
+msgid "Zoom level"
+msgstr "Nível de zoom"

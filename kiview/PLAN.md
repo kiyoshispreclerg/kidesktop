@@ -342,7 +342,7 @@ Entrar também em `scripts/lint.sh` (cppcheck, `-Werror`, arrays locais com `= {
   morrer); plugin morto no meio (`kill -SEGV`) para o caminho de recuperação.
 - ASan + heaptrack no rig de vazamento; `LANG=pt_BR` (armadilha do `LC_NUMERIC` ao ler
   fatores de zoom do ini).
-- a11y: nomes dos botões no AT-SPI, foco por teclado no rodapé.
+- a11y (feito): nomes dos botões no AT-SPI, foco por teclado no rodapé.
 
 ## 10. Marcos
 

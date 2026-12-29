@@ -67,3 +67,17 @@ KiDesktop. `po/` holds the catalogs (pt_BR so far); `make pot` refreshes
 `po/kiview.pot` from the source, `make update-po` merges it into the
 catalogs, and `make install` puts the compiled `.mo` under
 `$(PREFIX)/share/locale`.
+
+## Accessibility
+
+The footer buttons are icon-only, so each carries an accessible name
+saying its action ("Previous image", "Move to trash", the open-with
+arrow too), with the tooltip and its shortcut as the description.
+The image area itself is focusable and named after the file shown,
+described by its format and size, position and zoom; the footer
+labels describe what their numbers are, and the preferences controls
+are labelled. The slideshow button is a toggle, pressed while it
+runs. By keyboard: Tab moves between the image and the footer, the
+arrows move between footer buttons, and Space/Enter activates the
+focused one; with focus on the image the same keys are the viewer's
+shortcuts (arrows step and pan, Space steps or pauses).
