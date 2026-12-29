@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* The files next to the one shown, the ones a plugin handles, in natural
- * order (img2 before img10). A directory monitor keeps the list current. */
+/* The list next/previous steps through: a folder's files a plugin
+ * handles, in natural order (img2 before img10), kept current by a
+ * directory monitor -- or an explicit list of paths, in the order
+ * given (what was dropped on the window), with no monitor. */
 #include <string.h>
 
 #include "kv.h"
@@ -8,8 +10,9 @@
 #define RESCAN_DELAY_MS 300
 
 struct KvFolder {
-    GFile *dir;
-    GPtrArray *names; /* char*, sorted */
+    GFile *dir; /* NULL in an explicit list */
+    GPtrArray *paths; /* char*, full paths */
+    GPtrArray *names; /* char*, their names, same order */
     char *current;
     int index;
     GFileMonitor *monitor;
@@ -59,12 +62,15 @@ static void scan(KvFolder *f)
         g_object_unref(en);
     g_ptr_array_sort(entries, cmp_entry);
     g_ptr_array_set_size(f->names, 0);
+    g_ptr_array_set_size(f->paths, 0);
     f->index = -1;
     for (guint i = 0; i < entries->len; i++) {
         Entry *e = entries->pdata[i];
         if (f->current && !strcmp(e->name, f->current))
             f->index = (int)i;
         g_ptr_array_add(f->names, g_strdup(e->name));
+        g_ptr_array_add(f->paths,
+                        g_build_filename(g_file_peek_path(f->dir), e->name, NULL));
     }
     g_ptr_array_free(entries, TRUE);
 }
@@ -105,6 +111,7 @@ KvFolder *kv_folder_new(GFile *dir, const char *current, KvFolderChanged cb, gpo
 {
     KvFolder *f = g_new0(KvFolder, 1);
     f->dir = g_object_ref(dir);
+    f->paths = g_ptr_array_new_with_free_func(g_free);
     f->names = g_ptr_array_new_with_free_func(g_free);
     f->current = g_strdup(current);
     f->cb = cb;
@@ -120,6 +127,42 @@ KvFolder *kv_folder_new(GFile *dir, const char *current, KvFolderChanged cb, gpo
     return f;
 }
 
+KvFolder *kv_folder_new_list(GPtrArray *paths)
+{
+    KvFolder *f = g_new0(KvFolder, 1);
+    f->paths = paths;
+    f->names = g_ptr_array_new_with_free_func(g_free);
+    for (guint i = 0; i < paths->len; i++)
+        g_ptr_array_add(f->names, g_path_get_basename(paths->pdata[i]));
+    f->index = paths->len ? 0 : -1;
+    f->current = paths->len ? g_strdup(f->names->pdata[0]) : NULL;
+    return f;
+}
+
+GPtrArray *kv_folder_scan_dir(GFile *dir)
+{
+    KvFolder *f = kv_folder_new(dir, NULL, NULL, NULL);
+    GPtrArray *paths = f->paths;
+    f->paths = g_ptr_array_new_with_free_func(g_free);
+    kv_folder_free(f);
+    return paths;
+}
+
+gboolean kv_path_viewable(const char *path)
+{
+    GFile *file = g_file_new_for_path(path);
+    GFileInfo *info = g_file_query_info(
+        file, "standard::content-type,standard::type", G_FILE_QUERY_INFO_NONE, NULL, NULL);
+    char *name = g_path_get_basename(path);
+    gboolean yes = info && g_file_info_get_file_type(info) != G_FILE_TYPE_DIRECTORY &&
+                   kv_plugins_for(g_file_info_get_content_type(info), name) != NULL;
+    g_free(name);
+    if (info)
+        g_object_unref(info);
+    g_object_unref(file);
+    return yes;
+}
+
 void kv_folder_free(KvFolder *f)
 {
     if (!f)
@@ -129,7 +172,9 @@ void kv_folder_free(KvFolder *f)
     if (f->monitor)
         g_object_unref(f->monitor);
     g_ptr_array_free(f->names, TRUE);
-    g_object_unref(f->dir);
+    g_ptr_array_free(f->paths, TRUE);
+    if (f->dir)
+        g_object_unref(f->dir);
     g_free(f->current);
     g_free(f);
 }
@@ -149,15 +194,15 @@ const char *kv_folder_current(const KvFolder *f)
     return f->current;
 }
 
-GFile *kv_folder_dir(const KvFolder *f)
+const char *kv_folder_current_path(const KvFolder *f)
 {
-    return f->dir;
+    return f->index >= 0 ? f->paths->pdata[f->index] : NULL;
 }
 
-const char *kv_folder_name(const KvFolder *f, int index)
+const char *kv_folder_path(const KvFolder *f, int index)
 {
-    int n = (int)f->names->len;
-    return n ? f->names->pdata[((index % n) + n) % n] : NULL;
+    int n = (int)f->paths->len;
+    return n ? f->paths->pdata[((index % n) + n) % n] : NULL;
 }
 
 const char *kv_folder_goto(KvFolder *f, int index)
@@ -180,13 +225,20 @@ const char *kv_folder_remove_current(KvFolder *f)
 {
     if (!f->current)
         return NULL;
-    int pos = f->index >= 0 ? f->index : 0;
-    for (guint i = 0; i < f->names->len; i++) {
-        if (!strcmp(f->names->pdata[i], f->current)) {
-            pos = (int)i;
-            g_ptr_array_remove_index(f->names, i);
-            break;
+    int pos = f->index;
+    if (pos < 0 || pos >= (int)f->names->len ||
+        strcmp(f->names->pdata[pos], f->current)) {
+        pos = 0;
+        for (guint i = 0; i < f->names->len; i++) {
+            if (!strcmp(f->names->pdata[i], f->current)) {
+                pos = (int)i;
+                break;
+            }
         }
+    }
+    if (pos < (int)f->names->len) {
+        g_ptr_array_remove_index(f->names, pos);
+        g_ptr_array_remove_index(f->paths, pos);
     }
     g_free(f->current);
     f->current = NULL;

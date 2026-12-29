@@ -11,7 +11,9 @@ gdk-pixbuf. Steps through the folder (the neighbours are decoded ahead), zooms (
 +/-, F, 1), pans by dragging, rotates the view (Ctrl+, / Ctrl+.), goes full screen (F11)
 and runs a slideshow (F5; Space pauses, Esc stops). Delete moves the shown file to the
 trash (after asking) and shows the next one; Ctrl+E opens it in kipaint, and the
-arrow beside the edit button opens it with another program for its type.
+arrow beside the edit button opens it with another program for its type. Dropping
+one file on the window opens it in its folder, dropping a folder opens it at its
+first image, and dropping several files steps through just those images.
 
 ```
 make            # kiview, kiview-image, kiview-test

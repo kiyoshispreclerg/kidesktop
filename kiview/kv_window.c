@@ -45,9 +45,10 @@ static struct {
     double lx, ly;
     GFile *pending; /* what to open once realized */
 
-    /* the documents the plugin holds: the one shown and its neighbours */
+    /* the documents the plugin holds: the one shown and its neighbours,
+     * by full path (a dropped list can hold same-named files) */
     struct {
-        char *name;
+        char *path;
         long id;
     } held[HELD_MAX];
 
@@ -192,19 +193,19 @@ static void drop_proc(void)
 
 /* ---- what the plugin holds ---- */
 
-static long held_find(const char *name)
+static long held_find(const char *path)
 {
     for (int i = 0; i < HELD_MAX; i++)
-        if (kv.held[i].name && !strcmp(kv.held[i].name, name))
+        if (kv.held[i].path && !strcmp(kv.held[i].path, path))
             return kv.held[i].id;
     return 0;
 }
 
-static void held_add(const char *name, long id)
+static void held_add(const char *path, long id)
 {
     for (int i = 0; i < HELD_MAX; i++) {
-        if (!kv.held[i].name) {
-            kv.held[i].name = g_strdup(name);
+        if (!kv.held[i].path) {
+            kv.held[i].path = g_strdup(path);
             kv.held[i].id = id;
             return;
         }
@@ -214,43 +215,43 @@ static void held_add(const char *name, long id)
 static void held_clear(void)
 {
     for (int i = 0; i < HELD_MAX; i++) {
-        g_free(kv.held[i].name);
-        kv.held[i].name = NULL;
+        g_free(kv.held[i].path);
+        kv.held[i].path = NULL;
         kv.held[i].id = 0;
     }
 }
 
-static gboolean wanted_name(const char *name, const char *const *want)
+static gboolean wanted_path(const char *path, const char *const *want)
 {
     for (int i = 0; want[i]; i++)
-        if (!strcmp(name, want[i]))
+        if (!strcmp(path, want[i]))
             return TRUE;
     return FALSE;
 }
 
-/* The names the plugin should hold: the shown one and its two neighbours. */
-static void wanted_names(const char *want[4])
+/* The paths the plugin should hold: the shown one and its two neighbours. */
+static void wanted_paths(const char *want[4])
 {
     int n = kv_folder_count(kv.folder), pos = kv_folder_pos(kv.folder);
-    want[0] = kv_folder_current(kv.folder);
+    want[0] = kv_folder_current_path(kv.folder);
     want[1] = want[2] = want[3] = NULL;
     if (!want[0] || pos < 0)
         return;
     if (n > 1)
-        want[1] = kv_folder_name(kv.folder, pos + 1);
+        want[1] = kv_folder_path(kv.folder, pos + 1);
     if (n > 2)
-        want[2] = kv_folder_name(kv.folder, pos - 1);
+        want[2] = kv_folder_path(kv.folder, pos - 1);
 }
 
 static void close_unwanted(const char *const *want)
 {
     for (int i = 0; i < HELD_MAX; i++) {
-        if (kv.held[i].name && !wanted_name(kv.held[i].name, want)) {
+        if (kv.held[i].path && !wanted_path(kv.held[i].path, want)) {
             GString *m = kvp_out("close");
             kvp_out_i(m, "id", kv.held[i].id);
             kv_proc_send(kv.proc, m, -1);
-            g_free(kv.held[i].name);
-            kv.held[i].name = NULL;
+            g_free(kv.held[i].path);
+            kv.held[i].path = NULL;
         }
     }
 }
@@ -261,34 +262,35 @@ static void sync_prefetch(void)
     if (!kv.proc || !kv.folder)
         return;
     const char *want[4];
-    wanted_names(want);
+    wanted_paths(want);
     if (!want[0])
         return;
     close_unwanted(want);
     for (int i = 1; want[i]; i++) {
         if (held_find(want[i]))
             continue;
-        char *path = g_build_filename(g_file_peek_path(kv_folder_dir(kv.folder)), want[i], NULL);
+        const char *path = want[i];
+        char *name = g_path_get_basename(path);
         GFile *file = g_file_new_for_path(path);
         GFileInfo *info = g_file_query_info(file, "standard::content-type", G_FILE_QUERY_INFO_NONE, NULL, NULL);
         const char *mime = info ? g_file_info_get_content_type(info) : NULL;
         int fd = -1;
         /* only what this plugin shows */
-        if (kv_plugins_for(mime, want[i]) == kv_proc_manifest(kv.proc))
+        if (kv_plugins_for(mime, name) == kv_proc_manifest(kv.proc))
             fd = open(path, O_RDONLY | O_CLOEXEC);
         if (fd >= 0) {
             GString *m = kvp_out("prefetch");
             kvp_out_i(m, "id", ++kv.next_id);
-            kvp_out_s(m, "name", want[i]);
+            kvp_out_s(m, "name", name);
             kvp_out_s(m, "mime", mime ? mime : "");
             kv_proc_send(kv.proc, m, fd);
             close(fd);
-            held_add(want[i], kv.next_id);
+            held_add(path, kv.next_id);
         }
         if (info)
             g_object_unref(info);
         g_object_unref(file);
-        g_free(path);
+        g_free(name);
     }
 }
 
@@ -379,7 +381,8 @@ static void show_current(void)
         return;
     }
     kv.cur_anim = kv.anim_looped = kv.slide_waiting = FALSE;
-    long held = kv.proc ? held_find(name) : 0;
+    const char *cur_path = kv_folder_current_path(kv.folder);
+    long held = kv.proc && cur_path ? held_find(cur_path) : 0;
     if (held) {
         /* already decoded (or being) ahead of time */
         GString *m = kvp_out("show");
@@ -390,7 +393,7 @@ static void show_current(void)
         kv.open_timeout = g_timeout_add_seconds(OPEN_TIMEOUT_SECONDS, open_timed_out, NULL);
         return;
     }
-    char *path = g_build_filename(g_file_peek_path(kv_folder_dir(kv.folder)), name, NULL);
+    char *path = g_strdup(cur_path);
     GFile *file = g_file_new_for_path(path);
     GFileInfo *info = g_file_query_info(file, "standard::content-type", G_FILE_QUERY_INFO_NONE, NULL, NULL);
     const char *mime = info ? g_file_info_get_content_type(info) : NULL;
@@ -415,7 +418,7 @@ static void show_current(void)
     }
     {
         const char *want[4];
-        wanted_names(want);
+        wanted_paths(want);
         close_unwanted(want);
     }
     int fd = open(path, O_RDONLY | O_CLOEXEC);
@@ -428,7 +431,7 @@ static void show_current(void)
     kvp_out_s(m, "name", name);
     kvp_out_s(m, "mime", mime ? mime : "");
     kv.cur_id = kv.next_id;
-    held_add(name, kv.cur_id);
+    held_add(path, kv.cur_id);
     kv_proc_send(kv.proc, m, fd);
     close(fd);
     cancel_open_timeout();
@@ -595,14 +598,155 @@ static void choose_file(void)
     gtk_widget_destroy(dlg);
 }
 
+/* ---- drag and drop ----
+ * One file dropped opens in its folder, one folder opens at its
+ * first image, and two or more dropped items step through just
+ * those images (folders among them expanded in place), in drop
+ * order. Dropping again replaces the list; Ctrl+O and the command
+ * line go back to a folder. */
+
+static void show_error(const char *primary, const char *secondary);
+
+static void open_list(GPtrArray *paths) /* takes over paths */
+{
+    kv_folder_free(kv.folder);
+    kv.folder = kv_folder_new_list(paths);
+    show_current();
+}
+
+/* Adds path (taken over) unless the list already has it. */
+static void list_add(GPtrArray *list, char *path)
+{
+    for (guint i = 0; i < list->len; i++) {
+        if (!strcmp(list->pdata[i], path)) {
+            g_free(path);
+            return;
+        }
+    }
+    g_ptr_array_add(list, path);
+}
+
+static GFileType path_type(const char *path)
+{
+    GFile *file = g_file_new_for_path(path);
+    GFileInfo *info = g_file_query_info(file, "standard::type", G_FILE_QUERY_INFO_NONE, NULL, NULL);
+    GFileType type = info ? g_file_info_get_file_type(info) : G_FILE_TYPE_UNKNOWN;
+    if (info)
+        g_object_unref(info);
+    g_object_unref(file);
+    return type;
+}
+
+/* One dropped URI to a local path; NULL for anything else (a web
+ * address is not downloaded). A plain absolute path is taken as is:
+ * some sources offer those instead of file:// URIs. */
+static char *uri_to_path(const char *uri)
+{
+    if (uri[0] == '/')
+        return g_strdup(uri);
+    return g_filename_from_uri(uri, NULL, NULL);
+}
+
+static gboolean drop_uris(char **uris, const char **err)
+{
+    guint n = g_strv_length(uris);
+    if (n == 1) {
+        char *path = uri_to_path(uris[0]);
+        if (!path) {
+            *err = _("Only files on this computer can be opened.");
+            return FALSE;
+        }
+        GFileType type = path_type(path);
+        gboolean ok = FALSE;
+        if (type == G_FILE_TYPE_DIRECTORY) {
+            GFile *dir = g_file_new_for_path(path);
+            GPtrArray *images = kv_folder_scan_dir(dir);
+            if (images->len) {
+                open_file(dir); /* the folder, at its first image */
+                ok = TRUE;
+            } else {
+                *err = _("There are no images in that folder.");
+            }
+            g_ptr_array_free(images, TRUE);
+            g_object_unref(dir);
+        } else if (type == G_FILE_TYPE_UNKNOWN) {
+            *err = _("This file could not be read.");
+        } else if (kv_path_viewable(path)) {
+            GFile *file = g_file_new_for_path(path);
+            open_file(file); /* the file, in its folder */
+            g_object_unref(file);
+            ok = TRUE;
+        } else {
+            *err = _("There is no viewer for this kind of file.");
+        }
+        g_free(path);
+        return ok;
+    }
+    /* Two or more: just the dropped images, in drop order. What a
+     * plugin cannot show, and what is not on this computer, is left
+     * out; only a drop with nothing usable is an error. */
+    GPtrArray *list = g_ptr_array_new_with_free_func(g_free);
+    for (guint i = 0; i < n; i++) {
+        char *path = uri_to_path(uris[i]);
+        if (!path)
+            continue;
+        if (path_type(path) == G_FILE_TYPE_DIRECTORY) {
+            GFile *dir = g_file_new_for_path(path);
+            GPtrArray *images = kv_folder_scan_dir(dir);
+            for (guint j = 0; j < images->len; j++)
+                list_add(list, g_strdup(images->pdata[j]));
+            g_ptr_array_free(images, TRUE);
+            g_object_unref(dir);
+            g_free(path);
+        } else if (kv_path_viewable(path)) {
+            list_add(list, path);
+        } else {
+            g_free(path);
+        }
+    }
+    if (!list->len) {
+        g_ptr_array_free(list, TRUE);
+        *err = _("None of the dropped files can be shown.");
+        return FALSE;
+    }
+    open_list(list);
+    return TRUE;
+}
+
+static void on_drag_data_received(GtkWidget *w, GdkDragContext *ctx, gint x, gint y,
+                                  GtkSelectionData *sel, guint info, guint time, gpointer ud)
+{
+    (void)w;
+    (void)x;
+    (void)y;
+    (void)info;
+    (void)ud;
+    char **uris = gtk_selection_data_get_uris(sel);
+    const char *err = NULL;
+    gboolean ok = uris && drop_uris(uris, &err);
+    if (!uris)
+        err = _("None of the dropped files can be shown.");
+    /* never delete: opening is not moving, whatever action was picked */
+    gtk_drag_finish(ctx, ok, FALSE, time);
+    g_strfreev(uris);
+    if (!ok && err)
+        show_error(err, NULL); /* the view stays as it was */
+}
+
+static void setup_drop(GtkWidget *w)
+{
+    static const GtkTargetEntry targets[] = { { (gchar *)"text/uri-list", 0, 0 } };
+    gtk_drag_dest_set(w, GTK_DEST_DEFAULT_ALL, targets, G_N_ELEMENTS(targets),
+                      GDK_ACTION_COPY | GDK_ACTION_LINK);
+    g_signal_connect(w, "drag-data-received", G_CALLBACK(on_drag_data_received), NULL);
+}
+
 /* ---- file actions: trash and edit ---- */
 
 static char *current_path(void)
 {
-    const char *name = kv.folder ? kv_folder_current(kv.folder) : NULL;
-    if (!name)
-        return NULL;
-    return g_build_filename(g_file_peek_path(kv_folder_dir(kv.folder)), name, NULL);
+    const char *path = kv.folder ? kv_folder_current_path(kv.folder) : NULL;
+    return path ? g_strdup(path) : NULL;
 }
 
 static void show_error(const char *primary, const char *secondary)
@@ -1236,6 +1380,11 @@ void kv_window_run(GFile *file)
     gtk_box_pack_start(GTK_BOX(box), kv.area, TRUE, TRUE, 0);
     gtk_box_pack_end(GTK_BOX(box), kv.footer, FALSE, FALSE, 2);
     gtk_container_add(GTK_CONTAINER(kv.win), box);
+    /* the whole window takes drops: the area has its own window and
+     * the footer its buttons, so each is a destination of its own */
+    setup_drop(kv.win);
+    setup_drop(kv.area);
+    setup_drop(kv.footer);
     gtk_widget_show_all(kv.win);
     xis_winstate_track(GTK_WINDOW(kv.win), "kiview", XIS_WINSTATE_ALL);
     update_labels();

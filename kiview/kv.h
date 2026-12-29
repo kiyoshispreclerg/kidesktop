@@ -7,7 +7,7 @@
 
 #include "plugins/libkvp/kvp_msg.h"
 
-#define KIVIEW_VERSION "0.1.2"
+#define KIVIEW_VERSION "0.1.3"
 
 /* ---- kv_plugin.c: manifests and running plugins ---- */
 
@@ -34,19 +34,30 @@ const KvManifest *kv_proc_manifest(const KvProc *p);
 void kv_proc_send(KvProc *p, GString *msg, int fd);
 void kv_proc_stop(KvProc *p);
 
-/* ---- kv_folder.c: the files next to the one shown ---- */
+/* ---- kv_folder.c: the list next/previous steps through ----
+ * Either a folder's viewable files, kept current by a monitor, or an
+ * explicit list of paths (what was dropped on the window). */
 
 typedef struct KvFolder KvFolder;
 typedef void (*KvFolderChanged)(gpointer ud);
 
 KvFolder *kv_folder_new(GFile *dir, const char *current, KvFolderChanged cb, gpointer ud);
+/* An explicit list, in the order given, starting at the first.
+ * Takes over paths (char*, full paths). */
+KvFolder *kv_folder_new_list(GPtrArray *paths);
 void kv_folder_free(KvFolder *f);
 int kv_folder_count(const KvFolder *f);
 int kv_folder_pos(const KvFolder *f); /* 0-based, -1: none */
-const char *kv_folder_current(const KvFolder *f);
-GFile *kv_folder_dir(const KvFolder *f);
-/* The name at an index, wrapping around. */
-const char *kv_folder_name(const KvFolder *f, int index);
+const char *kv_folder_current(const KvFolder *f);      /* its name */
+const char *kv_folder_current_path(const KvFolder *f); /* its full path */
+/* The full path at an index, wrapping around. */
+const char *kv_folder_path(const KvFolder *f, int index);
+/* A folder's viewable files as full paths, in stepping order;
+ * the array (char*) is the caller's. */
+GPtrArray *kv_folder_scan_dir(GFile *dir);
+/* Whether a plugin shows this path (a folder scan's criterion,
+ * minus the hidden check: what was dropped was picked on purpose). */
+gboolean kv_path_viewable(const char *path);
 /* Both wrap around; return the new current name (NULL: empty folder). */
 const char *kv_folder_step(KvFolder *f, int delta);
 const char *kv_folder_goto(KvFolder *f, int index);
