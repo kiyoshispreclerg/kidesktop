@@ -717,6 +717,141 @@ static void edit_current(void)
     g_free(path);
 }
 
+/* The arrow beside Edit: open the shown file with another program.
+ * The list is GIO's for the file's type (the same source as kifiles'
+ * Open With), minus kiview itself; kipaint comes first when it is
+ * around, even if it does not claim the type, then alphabetical. */
+static gboolean app_is(GAppInfo *ai, const char *prog)
+{
+    const char *exe = g_app_info_get_executable(ai);
+    if (!exe)
+        return FALSE;
+    char *base = g_path_get_basename(exe);
+    gboolean yes = !strcmp(base, prog);
+    g_free(base);
+    return yes;
+}
+
+static gint compare_open_with(gconstpointer a, gconstpointer b)
+{
+    GAppInfo *aa = (GAppInfo *)a, *bb = (GAppInfo *)b;
+    gboolean ka = app_is(aa, "kipaint"), kb = app_is(bb, "kipaint");
+    if (ka != kb)
+        return ka ? -1 : 1;
+    return g_utf8_collate(g_app_info_get_display_name(aa), g_app_info_get_display_name(bb));
+}
+
+static void on_open_with_item(GtkMenuItem *mi, gpointer ud)
+{
+    (void)ud;
+    GAppInfo *ai = g_object_get_data(G_OBJECT(mi), "kv-appinfo");
+    const char *path = g_object_get_data(G_OBJECT(mi), "kv-path");
+    GFile *file = g_file_new_for_path(path);
+    GdkAppLaunchContext *ctx = gdk_app_launch_context_new();
+    gdk_app_launch_context_set_screen(ctx, gtk_widget_get_screen(kv.win));
+    gdk_app_launch_context_set_timestamp(ctx, gtk_get_current_event_time());
+    GList *files = g_list_prepend(NULL, file);
+    GError *err = NULL;
+    if (!g_app_info_launch(ai, files, G_APP_LAUNCH_CONTEXT(ctx), &err)) {
+        char *msg = g_strdup_printf(_("Could not open the file with %s."),
+                                    g_app_info_get_display_name(ai));
+        show_error(msg, err ? err->message : NULL);
+        g_free(msg);
+    }
+    g_clear_error(&err);
+    g_list_free(files);
+    g_object_unref(ctx);
+    g_object_unref(file);
+}
+
+static GtkWidget *build_open_with_menu(void)
+{
+    GtkWidget *menu = gtk_menu_new();
+    char *path = current_path();
+    if (!path)
+        return menu; /* the button is insensitive then; just in case */
+    GFile *file = g_file_new_for_path(path);
+    GFileInfo *info = g_file_query_info(file, "standard::content-type", G_FILE_QUERY_INFO_NONE, NULL, NULL);
+    const char *mime = info ? g_file_info_get_content_type(info) : NULL;
+    GList *apps = mime ? g_app_info_get_all_for_type(mime) : NULL;
+    GList *keep = NULL;
+    gboolean have_kipaint = FALSE;
+    for (GList *l = apps; l; l = l->next) {
+        GAppInfo *ai = l->data;
+        if (!g_app_info_should_show(ai) || app_is(ai, "kiview"))
+            continue;
+        gboolean dup = FALSE;
+        for (GList *k = keep; k && !dup; k = k->next)
+            dup = g_app_info_equal(k->data, ai);
+        if (dup)
+            continue;
+        keep = g_list_prepend(keep, g_object_ref(ai));
+        if (app_is(ai, "kipaint"))
+            have_kipaint = TRUE;
+    }
+    g_list_free_full(apps, g_object_unref);
+    if (!have_kipaint) {
+        /* the house editor belongs in the list even for types it does
+         * not claim: its desktop entry if there is one, else the PATH */
+        GList *all = g_app_info_get_all();
+        for (GList *l = all; l && !have_kipaint; l = l->next) {
+            if (g_app_info_should_show(l->data) && app_is(l->data, "kipaint")) {
+                keep = g_list_prepend(keep, g_object_ref(l->data));
+                have_kipaint = TRUE;
+            }
+        }
+        g_list_free_full(all, g_object_unref);
+    }
+    if (!have_kipaint) {
+        char *kipaint = g_find_program_in_path("kipaint");
+        if (kipaint) {
+            GAppInfo *ai = g_app_info_create_from_commandline("kipaint %f", "kipaint",
+                                                              G_APP_INFO_CREATE_NONE, NULL);
+            if (ai)
+                keep = g_list_prepend(keep, ai);
+            g_free(kipaint);
+        }
+    }
+    keep = g_list_sort(keep, compare_open_with);
+    if (!keep) {
+        GtkWidget *mi = gtk_menu_item_new_with_label(_("No other program for this kind of file"));
+        gtk_widget_set_sensitive(mi, FALSE);
+        gtk_menu_shell_append(GTK_MENU_SHELL(menu), mi);
+    }
+    for (GList *l = keep; l; l = l->next) {
+        GAppInfo *ai = l->data;
+        GtkWidget *mi;
+        GIcon *icon = g_app_info_get_icon(ai);
+        if (icon) {
+            mi = gtk_image_menu_item_new_with_label(g_app_info_get_display_name(ai));
+            gtk_image_menu_item_set_image(GTK_IMAGE_MENU_ITEM(mi),
+                                          gtk_image_new_from_gicon(icon, GTK_ICON_SIZE_MENU));
+        } else {
+            mi = gtk_menu_item_new_with_label(g_app_info_get_display_name(ai));
+        }
+        g_object_set_data_full(G_OBJECT(mi), "kv-appinfo", g_object_ref(ai), g_object_unref);
+        /* the path from when the menu was built: a slideshow may have
+         * moved on by the time an item is picked */
+        g_object_set_data_full(G_OBJECT(mi), "kv-path", g_strdup(path), g_free);
+        g_signal_connect(mi, "activate", G_CALLBACK(on_open_with_item), NULL);
+        gtk_menu_shell_append(GTK_MENU_SHELL(menu), mi);
+    }
+    g_list_free_full(keep, g_object_unref);
+    if (info)
+        g_object_unref(info);
+    g_object_unref(file);
+    g_free(path);
+    gtk_widget_show_all(menu);
+    return menu;
+}
+
+static void on_show_open_with(GtkMenuToolButton *b, gpointer ud)
+{
+    (void)ud;
+    /* rebuilt each time: the shown file, and its type, may differ */
+    gtk_menu_tool_button_set_menu(b, build_open_with_menu());
+}
+
 /* ---- window ---- */
 
 static void set_fullscreen(gboolean on)
@@ -999,6 +1134,23 @@ static GtkToolItem *add_button(GtkWidget *bar, const char *stock, const char *ti
     return it;
 }
 
+/* Edit is a split button: the button itself is Ctrl+E (kipaint), the
+ * arrow beside it lists the other programs for the file's type. */
+static GtkToolItem *add_edit_button(GtkWidget *bar)
+{
+    GtkToolItem *it = gtk_menu_tool_button_new_from_stock(GTK_STOCK_EDIT);
+    /* a menu must exist or the arrow stays insensitive; show-menu
+     * replaces it with a fresh one for the file shown then */
+    gtk_menu_tool_button_set_menu(GTK_MENU_TOOL_BUTTON(it), gtk_menu_new());
+    gtk_tool_item_set_tooltip_text(it, _("Edit in kipaint (Ctrl+E)"));
+    gtk_menu_tool_button_set_arrow_tooltip_text(GTK_MENU_TOOL_BUTTON(it),
+                                                _("Open with another program"));
+    g_signal_connect(it, "clicked", G_CALLBACK(on_edit), NULL);
+    g_signal_connect(it, "show-menu", G_CALLBACK(on_show_open_with), NULL);
+    gtk_toolbar_insert(GTK_TOOLBAR(bar), it, -1);
+    return it;
+}
+
 static GtkWidget *build_footer(void)
 {
     GtkWidget *bar = gtk_toolbar_new();
@@ -1015,7 +1167,7 @@ static GtkWidget *build_footer(void)
     gtk_toolbar_insert(GTK_TOOLBAR(bar), gtk_separator_tool_item_new(), -1);
     add_button(bar, GTK_STOCK_FULLSCREEN, _("Full screen (F11)"), G_CALLBACK(on_full));
     gtk_toolbar_insert(GTK_TOOLBAR(bar), gtk_separator_tool_item_new(), -1);
-    kv.edit_btn = add_button(bar, GTK_STOCK_EDIT, _("Edit in kipaint (Ctrl+E)"), G_CALLBACK(on_edit));
+    kv.edit_btn = add_edit_button(bar);
     kv.trash_btn = add_button(bar, GTK_STOCK_DELETE, _("Move to trash (Delete)"), G_CALLBACK(on_trash));
 
     kv.pos_lbl = gtk_label_new("");

@@ -10,7 +10,8 @@ GIF and WebP (animated too) with their own decoders; BMP, TIFF, ICO, TGA, ... th
 gdk-pixbuf. Steps through the folder (the neighbours are decoded ahead), zooms (Ctrl+wheel,
 +/-, F, 1), pans by dragging, rotates the view (Ctrl+, / Ctrl+.), goes full screen (F11)
 and runs a slideshow (F5; Space pauses, Esc stops). Delete moves the shown file to the
-trash (after asking) and shows the next one; Ctrl+E opens it in kipaint.
+trash (after asking) and shows the next one; Ctrl+E opens it in kipaint, and the
+arrow beside the edit button opens it with another program for its type.
 
 ```
 make            # kiview, kiview-image, kiview-test
