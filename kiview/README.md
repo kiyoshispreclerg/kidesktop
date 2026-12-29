@@ -59,3 +59,11 @@ wheel=auto
 ```
 
 Booleans accept `1/true/yes/on` and `0/false/no/off`.
+
+## Translation
+
+The interface follows the session locale through gettext, like the rest of
+KiDesktop. `po/` holds the catalogs (pt_BR so far); `make pot` refreshes
+`po/kiview.pot` from the source, `make update-po` merges it into the
+catalogs, and `make install` puts the compiled `.mo` under
+`$(PREFIX)/share/locale`.

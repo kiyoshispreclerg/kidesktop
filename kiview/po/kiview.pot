@@ -1,0 +1,221 @@
+# SOME DESCRIPTIVE TITLE.
+# Copyright (C) YEAR THE PACKAGE'S COPYRIGHT HOLDER
+# This file is distributed under the same license as the kiview package.
+# FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
+#
+#, fuzzy
+msgid ""
+msgstr ""
+"Project-Id-Version: kiview\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-29 01:04+0000\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"Language: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=CHARSET\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#: kiview.c:19
+#, c-format
+msgid ""
+"kiview %s - image and document viewer\n"
+"\n"
+"Usage: kiview [FILE|DIRECTORY]\n"
+msgstr ""
+
+#. TRANSLATORS: position in the folder, e.g. "3 of 12"
+#: kv_window.c:148
+#, c-format
+msgid "%d of %d"
+msgstr ""
+
+#: kv_window.c:306
+msgid "This kind of image is not supported."
+msgstr ""
+
+#: kv_window.c:308
+msgid "This file is too large to show."
+msgstr ""
+
+#: kv_window.c:310
+msgid "This file is damaged or incomplete."
+msgstr ""
+
+#: kv_window.c:311 kv_window.c:673
+msgid "This file could not be read."
+msgstr ""
+
+#: kv_window.c:323
+msgid "The viewer stopped unexpectedly. Pick another file to try again."
+msgstr ""
+
+#: kv_window.c:366
+msgid "The viewer did not answer. Pick another file to try again."
+msgstr ""
+
+#: kv_window.c:379
+msgid "Nothing to show. Use Ctrl+O to open an image."
+msgstr ""
+
+#: kv_window.c:401 kv_window.c:680
+msgid "There is no viewer for this kind of file."
+msgstr ""
+
+#: kv_window.c:409
+msgid "The viewer could not be started."
+msgstr ""
+
+#: kv_window.c:576 kv_window.c:656
+msgid "Only files on this computer can be opened."
+msgstr ""
+
+#: kv_window.c:588
+msgid "Open"
+msgstr ""
+
+#: kv_window.c:668
+msgid "There are no images in that folder."
+msgstr ""
+
+#: kv_window.c:709 kv_window.c:728
+msgid "None of the dropped files can be shown."
+msgstr ""
+
+#: kv_window.c:777
+#, c-format
+msgid "Move \"%s\" to the trash?"
+msgstr ""
+
+#: kv_window.c:781
+msgid "It can be restored from the trash."
+msgstr ""
+
+#: kv_window.c:782
+msgid "Move to _Trash"
+msgstr ""
+
+#: kv_window.c:797
+msgid "Could not move the file to the trash."
+msgstr ""
+
+#: kv_window.c:829
+msgid "Could not start kipaint."
+msgstr ""
+
+#: kv_window.c:848
+msgid "Could not open the file for editing."
+msgstr ""
+
+#: kv_window.c:853
+msgid ""
+"kipaint was not found, and no other editor is set for this kind of file."
+msgstr ""
+
+#: kv_window.c:900
+#, c-format
+msgid "Could not open the file with %s."
+msgstr ""
+
+#: kv_window.c:961
+msgid "No other program for this kind of file"
+msgstr ""
+
+#: kv_window.c:1033 kv_window.c:1443
+msgid "Preferences"
+msgstr ""
+
+#: kv_window.c:1047
+msgid "_Slideshow interval (seconds):"
+msgstr ""
+
+#: kv_window.c:1052
+msgid "Background colour"
+msgstr ""
+
+#: kv_window.c:1053
+msgid "_Background colour:"
+msgstr ""
+
+#: kv_window.c:1055
+msgid "_Checkerboard under transparency"
+msgstr ""
+
+#: kv_window.c:1059
+msgid "Show _zoom in the footer"
+msgstr ""
+
+#: kv_window.c:1063
+msgid "Show _position in the footer"
+msgstr ""
+
+#: kv_window.c:1068
+msgid "Automatic"
+msgstr ""
+
+#: kv_window.c:1069
+msgid "Previous/next image"
+msgstr ""
+
+#: kv_window.c:1070
+msgid "Pan the image"
+msgstr ""
+
+#: kv_window.c:1073
+msgid ""
+"Automatic steps to the previous/next image when it fits and pans when it "
+"does not. Ctrl+wheel always zooms."
+msgstr ""
+
+#: kv_window.c:1075
+msgid "Mouse _wheel:"
+msgstr ""
+
+#: kv_window.c:1107
+msgid "Could not save the preferences."
+msgstr ""
+
+#: kv_window.c:1412
+msgid "Edit in kipaint (Ctrl+E)"
+msgstr ""
+
+#: kv_window.c:1414
+msgid "Open with another program"
+msgstr ""
+
+#: kv_window.c:1426
+msgid "Previous image (Left)"
+msgstr ""
+
+#: kv_window.c:1427
+msgid "Next image (Right)"
+msgstr ""
+
+#: kv_window.c:1428
+msgid "Start slideshow (F5)"
+msgstr ""
+
+#: kv_window.c:1430
+msgid "Best fit (F)"
+msgstr ""
+
+#: kv_window.c:1431
+msgid "Actual size (1)"
+msgstr ""
+
+#: kv_window.c:1432
+msgid "Zoom out (-, Ctrl+wheel)"
+msgstr ""
+
+#: kv_window.c:1433
+msgid "Zoom in (+, Ctrl+wheel)"
+msgstr ""
+
+#: kv_window.c:1435
+msgid "Full screen (F11)"
+msgstr ""
+
+#: kv_window.c:1438
+msgid "Move to trash (Delete)"
+msgstr ""

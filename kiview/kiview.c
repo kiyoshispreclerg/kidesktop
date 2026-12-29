@@ -16,7 +16,7 @@ int main(int argc, char **argv)
             return 0;
         }
         if (!strcmp(argv[i], "--help") || !strcmp(argv[i], "-h")) {
-            printf("kiview %s - image and document viewer\n\nUsage: kiview [FILE|DIRECTORY]\n", KIVIEW_VERSION);
+            printf(_("kiview %s - image and document viewer\n\nUsage: kiview [FILE|DIRECTORY]\n"), KIVIEW_VERSION);
             return 0;
         }
     }
