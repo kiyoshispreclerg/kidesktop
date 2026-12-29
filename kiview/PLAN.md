@@ -170,8 +170,13 @@ O fundo vai para o plugin por `style`.
 
 ### 3.5 Configuração
 
-`~/.config/kiview/kiview.conf` (ini): intervalo da apresentação, fundo, xadrez, mostrar
-zoom/posição, roda navega ou rola. Aba no kiconf fica para depois da 0.1.0.
+`~/.config/kiview.conf` (chave=valor plano, como o resto do KiDesktop; lido na
+partida): `slideshow_interval` (segundos, padrão 5), `background` (padrão
+`#1e1e1e`; tela cheia/apresentação seguem pretas), `checkerboard` (padrão 1),
+`show_zoom`/`show_position` (padrão 1) e `wheel=auto|navigate|scroll` (padrão
+`auto`: navega quando a imagem cabe, rola quando não cabe). Chave desconhecida é
+ignorada; valor inválido avisa no stderr e mantém o padrão. Aba no kiconf fica
+para depois da 0.1.0.
 
 ## 4. Densidade (X-DENSITY)
 

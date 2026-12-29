@@ -28,3 +28,28 @@ Density (X-DENSITY): when the desktop asks for a denser picture of the window (a
 HiDPI), the plugin renders at that many pixels and the compositor samples them sharply
 (`shared/xis_density_source.c`, taken from Kiplay's video window). `KIVIEW_DENSITY=2` forces a
 density to try it without a compositor.
+
+## Configuration
+
+`~/.config/kiview.conf` (or `$XDG_CONFIG_HOME/kiview.conf`), flat `key=value`
+like the rest of KiDesktop, read once at startup. No file means the defaults
+below; a partial file changes only the keys it sets. Unknown keys are ignored
+and a bad value warns on stderr and keeps the default. Full screen and the
+slideshow keep their black background regardless of `background`.
+
+```
+# seconds per image in the slideshow (F5); fractions work
+slideshow_interval=5
+# colour around the image, #rrggbb or a colour name
+background=#1e1e1e
+# checkerboard under transparency
+checkerboard=1
+# footer labels
+show_zoom=1
+show_position=1
+# wheel without Ctrl: auto (step when the image fits, pan when it
+# does not), navigate (always previous/next) or scroll (always pan)
+wheel=auto
+```
+
+Booleans accept `1/true/yes/on` and `0/false/no/off`.

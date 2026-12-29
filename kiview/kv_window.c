@@ -22,13 +22,12 @@
 #define SCROLL_STEP 80.0
 #define OPEN_TIMEOUT_SECONDS 10
 #define HELD_MAX 4
-#define SLIDESHOW_SECONDS 5
 #define CURSOR_HIDE_SECONDS 2
-#define BG_NORMAL "#1e1e1e"
 #define BG_FULLSCREEN "#000000"
 
 static struct {
     GtkWidget *win, *area, *footer, *zoom_lbl, *pos_lbl;
+    KvConfig cfg;
     GtkToolItem *prev, *next, *edit_btn, *trash_btn;
     KvFolder *folder;
     KvProc *proc;
@@ -93,8 +92,8 @@ static void send_surface(void)
 static void send_style(void)
 {
     GString *m = kvp_out("style");
-    kvp_out_s(m, "bg", kv.fullscreen ? BG_FULLSCREEN : BG_NORMAL);
-    kvp_out_i(m, "checker", 1);
+    kvp_out_s(m, "bg", kv.fullscreen ? BG_FULLSCREEN : kv.cfg.background);
+    kvp_out_i(m, "checker", kv.cfg.checkerboard);
     to_plugin(m);
 }
 
@@ -486,7 +485,8 @@ static void slide_arm(void)
     kv.slide_timer = 0;
     kv.slide_waiting = FALSE;
     if (kv.slideshow && !kv.slide_paused)
-        kv.slide_timer = g_timeout_add_seconds(SLIDESHOW_SECONDS, slide_tick, NULL);
+        kv.slide_timer = g_timeout_add((guint)(kv.cfg.slideshow_interval * 1000 + 0.5),
+                                       slide_tick, NULL);
 }
 
 static void update_cursor(void);
@@ -1067,7 +1067,7 @@ static gboolean on_expose(GtkWidget *area, GdkEventExpose *e, gpointer ud)
     }
     cairo_t *cr = gdk_cairo_create(area->window);
     GdkColor c;
-    gdk_color_parse(kv.fullscreen ? BG_FULLSCREEN : BG_NORMAL, &c);
+    gdk_color_parse(kv.fullscreen ? BG_FULLSCREEN : kv.cfg.background, &c);
     gdk_cairo_set_source_color(cr, &c);
     cairo_paint(cr);
     if (kv.message) {
@@ -1149,7 +1149,9 @@ static gboolean on_scroll(GtkWidget *w, GdkEventScroll *e, gpointer ud)
                           (e->state & GDK_SHIFT_MASK);
     if (e->state & GDK_CONTROL_MASK) {
         send_zoom("by", dir < 0 ? ZOOM_STEP : 1 / ZOOM_STEP, e->x, e->y);
-    } else if (kv.scroll_x || kv.scroll_y) {
+    } else if (kv.cfg.wheel == KV_WHEEL_NAVIGATE) {
+        step(dir);
+    } else if (kv.cfg.wheel == KV_WHEEL_SCROLL || kv.scroll_x || kv.scroll_y) {
         if (horizontal)
             send_pan(dir * SCROLL_STEP, 0);
         else
@@ -1316,6 +1318,14 @@ static GtkWidget *build_footer(void)
 
     kv.pos_lbl = gtk_label_new("");
     kv.zoom_lbl = gtk_label_new("");
+    /* show_all on the window must not resurrect a label the config
+     * turned off */
+    gtk_widget_set_no_show_all(kv.pos_lbl, TRUE);
+    gtk_widget_set_no_show_all(kv.zoom_lbl, TRUE);
+    if (kv.cfg.show_position)
+        gtk_widget_show(kv.pos_lbl);
+    if (kv.cfg.show_zoom)
+        gtk_widget_show(kv.zoom_lbl);
     gtk_widget_set_size_request(kv.pos_lbl, 90, -1);
     gtk_widget_set_size_request(kv.zoom_lbl, 90, -1);
     GtkWidget *row = gtk_hbox_new(FALSE, 6);
@@ -1351,6 +1361,7 @@ static gboolean start_idle(gpointer ud)
 
 void kv_window_run(GFile *file)
 {
+    kv_config_load(&kv.cfg);
     kv_plugins_load();
     kv.pending = file ? g_object_ref(file) : NULL;
 

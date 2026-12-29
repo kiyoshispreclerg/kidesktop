@@ -7,7 +7,7 @@
 
 #include "plugins/libkvp/kvp_msg.h"
 
-#define KIVIEW_VERSION "0.1.3"
+#define KIVIEW_VERSION "0.1.4"
 
 /* ---- kv_plugin.c: manifests and running plugins ---- */
 
@@ -64,6 +64,24 @@ const char *kv_folder_goto(KvFolder *f, int index);
 /* Drops the current name from the list (it was trashed) and makes the
  * next one current, wrapping at the end; NULL when none is left. */
 const char *kv_folder_remove_current(KvFolder *f);
+
+/* ---- kv_config.c: ~/.config/kiview.conf, read once at startup ---- */
+
+/* What the wheel does without Ctrl: auto steps when the image fits
+ * and pans when it does not (the original behaviour). */
+typedef enum { KV_WHEEL_AUTO, KV_WHEEL_NAVIGATE, KV_WHEEL_SCROLL } KvWheel;
+
+typedef struct {
+    double slideshow_interval; /* seconds per image */
+    char background[8];        /* "#rrggbb", around the image */
+    gboolean checkerboard;     /* under transparency */
+    gboolean show_zoom;        /* footer labels */
+    gboolean show_position;
+    KvWheel wheel;
+} KvConfig;
+
+void kv_config_defaults(KvConfig *c);
+void kv_config_load(KvConfig *c);
 
 /* ---- kv_window.c ---- */
 

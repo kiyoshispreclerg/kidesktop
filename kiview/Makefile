@@ -19,7 +19,7 @@ PKG_LIBS += $(LIBINTL) -lX11 -lXcomposite -lXdamage -lXrender
 LINGUAS := $(shell test -f po/LINGUAS && grep -v '^\#' po/LINGUAS)
 MOFILES := $(foreach lang,$(LINGUAS),po/$(lang).mo)
 
-SRCS := kiview.c kv_window.c kv_plugin.c kv_folder.c plugins/libkvp/kvp_msg.c \
+SRCS := kiview.c kv_window.c kv_plugin.c kv_folder.c kv_config.c plugins/libkvp/kvp_msg.c \
         ../shared/xis_winstate.c ../shared/xis_safefile.c ../shared/xis_density_source.c
 OBJS := $(SRCS:.c=.o)
 HDRS := kv.h plugins/libkvp/kvp_msg.h ../shared/xis_i18n.h ../shared/xis_winstate.h ../shared/xis_density_source.h
@@ -93,7 +93,7 @@ pot: po/kiview.pot
 po/kiview.pot: $(SRCS)
 	xgettext --from-code=UTF-8 --language=C --keyword=_ --keyword=N_ \
 		--add-comments=TRANSLATORS: --sort-by-file --package-name=kiview \
-		-o $@ kiview.c kv_window.c kv_plugin.c kv_folder.c
+		-o $@ kiview.c kv_window.c kv_plugin.c kv_folder.c kv_config.c
 
 update-po: pot
 	for lang in $(LINGUAS); do \
