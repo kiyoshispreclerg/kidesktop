@@ -11,7 +11,9 @@
  *
  * Drawing happens on idle so a burst of pans is one repaint, and always at
  * the density kiview announced: the image is resampled from its own pixels
- * to density times as many window pixels. */
+ * to density times as many window pixels. While the view is moving (pan,
+ * zoom) the resample is bilinear -- the good filter costs a whole core on
+ * a drag -- and one good-filter repaint follows once it settles. */
 #include <X11/Xlib.h>
 #include <cairo-xlib.h>
 #include <errno.h>
@@ -32,6 +34,7 @@
 #define MAX_FILE_BYTES (512u * 1024 * 1024)
 #define CACHE_LIMIT_BYTES (256u * 1024 * 1024)
 #define MIN_FRAME_MS 20
+#define SETTLE_MS 150 /* quiet this long after a pan/zoom: repaint with the good filter */
 
 typedef struct {
     int ref;
@@ -77,6 +80,8 @@ static struct {
     cairo_surface_t *xs;
     guint idle;
     gboolean visible;
+    gboolean fast;  /* view moving: bilinear resample until it settles */
+    guint settle;   /* timer for the good-filter repaint */
 
     /* style */
     double bg[3];
@@ -258,9 +263,10 @@ static void draw_now(void)
                     (double)d->view.ih / cairo_image_surface_get_height(d->img));
         cairo_set_source_surface(cr, d->img, 0, 0);
         double dev = d->view.zoom * s; /* device pixels per document pixel */
-        cairo_pattern_set_filter(cairo_get_source(cr), dev >= 4 ? CAIRO_FILTER_NEAREST
-                                                     : dev < 1  ? CAIRO_FILTER_GOOD
-                                                                : CAIRO_FILTER_BILINEAR);
+        cairo_pattern_set_filter(cairo_get_source(cr),
+                                 dev >= 4               ? CAIRO_FILTER_NEAREST
+                                 : dev < 1 && !P.fast ? CAIRO_FILTER_GOOD
+                                                      : CAIRO_FILTER_BILINEAR);
         cairo_paint(cr);
     }
     cairo_pop_group_to_source(cr);
@@ -286,8 +292,33 @@ static gboolean idle_draw(gpointer data)
     return G_SOURCE_REMOVE;
 }
 
+/* A repaint at full quality; any pending settle repaint is moot. */
 static void redraw(void)
 {
+    P.fast = FALSE;
+    if (P.settle)
+        g_source_remove(P.settle);
+    P.settle = 0;
+    if (!P.idle)
+        P.idle = g_idle_add(idle_draw, NULL);
+}
+
+static gboolean settle_draw(gpointer data)
+{
+    (void)data;
+    P.settle = 0;
+    redraw(); /* the view stopped: one good-filter repaint */
+    return G_SOURCE_REMOVE;
+}
+
+/* A repaint while the view moves: bilinear, cheap enough to keep up
+ * with the pointer, with the good filter once it settles. */
+static void redraw_fast(void)
+{
+    P.fast = TRUE;
+    if (P.settle)
+        g_source_remove(P.settle);
+    P.settle = g_timeout_add(SETTLE_MS, settle_draw, NULL);
     if (!P.idle)
         P.idle = g_idle_add(idle_draw, NULL);
 }
@@ -597,11 +628,16 @@ static void on_style(const KvpMsg *m)
 
 /* ---- commands ---- */
 
-static void changed_view(void)
+/* fast: the view is moving (pan, zoom), so paint cheap now and well
+ * once it settles; a discrete change (rotate) paints well at once. */
+static void changed_view(gboolean fast)
 {
     send_view();
     maybe_upgrade(P.cur);
-    redraw();
+    if (fast)
+        redraw_fast();
+    else
+        redraw();
 }
 
 static void on_zoom(const KvpMsg *m)
@@ -625,7 +661,9 @@ static void on_zoom(const KvpMsg *m)
         kvp_view_zoom_by(&d->view, kvp_msg_get_double(m, "factor", ZOOM_STEP), ax, ay);
     else
         return;
-    changed_view();
+    /* stepping zoom (keys, wheel) can burst like a drag; jumping to
+     * fit/actual/set is one deliberate repaint, at full quality */
+    changed_view(!strcmp(mode, "by"));
 }
 
 static Doc *find_doc(const KvpMsg *m)
@@ -677,10 +715,10 @@ static void on_message(const char *line, int fd)
         on_zoom(m);
     } else if (!strcmp(v, "pan") && P.cur && P.cur->state == DOC_READY) {
         kvp_view_pan(&P.cur->view, kvp_msg_get_double(m, "dx", 0), kvp_msg_get_double(m, "dy", 0));
-        changed_view();
+        changed_view(TRUE);
     } else if (!strcmp(v, "rotate") && P.cur && P.cur->state == DOC_READY) {
         kvp_view_rotate(&P.cur->view, kvp_msg_get_int(m, "by", 90) < 0 ? -1 : 1);
-        changed_view();
+        changed_view(FALSE);
     } else if (!strcmp(v, "anim")) {
         const char *a = kvp_msg_get(m, "mode");
         if (!a)

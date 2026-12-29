@@ -278,12 +278,16 @@ janela está minimizada ou totalmente coberta (`VisibilityNotify` na janela do p
     ristretto 854/138,6; eog 1212/177,5. Sem atalho de decode, paga o bitmap.
   - Pasta de 500 imagens, abrir a primeira: 73 ms/29,4 MiB; feh 24/10,3 (não
     varre a pasta, outro escopo); gpicview 167/91,3; ristretto 243/96,8;
-    eog 395/99,0.
-  - CPU em 4 s de arraste com zoom: 4,06 s (um núcleo saturado redesenhando em
-    software); eog 0,22 (textura em cache); feh 1,22; gpicview 2,23; ristretto
-    não respondeu a zoom no sysroot, número não comparável. Ponto fraco conhecido:
-    arraste mais barato (desenhar do nível decodificado, reescalar ao soltar)
-    fica como item futuro, fora do fechamento 0.1.x.
+    eog 395/99,0. Testado depois: a varredura das 500 custa ~3 ms dos 73
+    (abrir a mesma imagem numa pasta de uma só: ~66–68 ms), então abrir
+    antes de varrer não aproxima do feh — a diferença é partida GTK/plugin,
+    não a lista. Sem mudança.
+  - CPU em 4 s de arraste com zoom: era 4,06 s (um núcleo saturado no filtro
+    GOOD de redução a cada movimento); eog 0,22 (textura em cache); feh 1,22;
+    gpicview 2,23; ristretto não respondeu a zoom no sysroot, número não
+    comparável. Corrigido: enquanto a vista se move (pan, zoom em passos) o
+    redesenho é bilinear e o filtro GOOD volta 150 ms depois que ela para —
+    0,36 s no mesmo arraste, qualidade final igual.
 
 ## 6. Plugins futuros
 
