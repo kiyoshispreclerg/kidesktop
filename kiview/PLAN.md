@@ -266,8 +266,24 @@ janela está minimizada ou totalmente coberta (`VisibilityNotify` na janela do p
 - `M_MMAP_THRESHOLD` fixo + `malloc_trim` ao fechar documento, pela retenção de arenas
   da glibc com threads de decodificação (memória `glibc-arena-retention`, kifiles 377 →
   80 MB).
-- Medir contra eog, ristretto, gpicview e feh (RSS do frontend + plugin, tempo até o
-  primeiro quadro, CPU no arraste) com o método da memória `reference_profiling_sem_perf`.
+- Medido contra eog, ristretto, gpicview e feh em Xvfb 1280×800 (concorrentes dos
+  pacotes Ubuntu noble num sysroot, imagens geradas, 1 aquecimento + 5 repetições,
+  mediana; PSS da árvore de processos). Resumo, kiview primeiro em cada linha:
+  - JPEG 6000×4000, tempo até o quadro/PSS: 166 ms/32,6 MiB; feh 218/100,2;
+    gpicview 305/158,5; ristretto 577/185,2; eog 983/257,7. Decode reduzido pelo
+    DCT e pirâmide preguiçosa: ninguém mais evita o bitmap inteiro.
+  - Navegar 7 passos entre JPEGs 4000×3000, passo mediano: 30 ms; gpicview 98;
+    feh 122 (lista explícita de arquivos); ristretto 218; eog 230. Prefetch.
+  - PNG 4000×3000: 700 ms/69,5 MiB; feh 547/54,0 ganha; gpicview 684/123,6;
+    ristretto 854/138,6; eog 1212/177,5. Sem atalho de decode, paga o bitmap.
+  - Pasta de 500 imagens, abrir a primeira: 73 ms/29,4 MiB; feh 24/10,3 (não
+    varre a pasta, outro escopo); gpicview 167/91,3; ristretto 243/96,8;
+    eog 395/99,0.
+  - CPU em 4 s de arraste com zoom: 4,06 s (um núcleo saturado redesenhando em
+    software); eog 0,22 (textura em cache); feh 1,22; gpicview 2,23; ristretto
+    não respondeu a zoom no sysroot, número não comparável. Ponto fraco conhecido:
+    arraste mais barato (desenhar do nível decodificado, reescalar ao soltar)
+    fica como item futuro, fora do fechamento 0.1.x.
 
 ## 6. Plugins futuros
 
