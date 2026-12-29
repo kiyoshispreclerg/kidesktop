@@ -996,6 +996,126 @@ static void on_show_open_with(GtkMenuToolButton *b, gpointer ud)
     gtk_menu_tool_button_set_menu(b, build_open_with_menu());
 }
 
+/* ---- preferences: kiview's own dialog over kiview.conf ---- */
+
+/* The saved config, live: style to the plugin, the area repainted
+ * (its message background), footer labels shown or hidden. The wheel
+ * reads kv.cfg at scroll time and the slideshow timer is re-armed by
+ * the dialog, so those need nothing here. */
+static void apply_config(void)
+{
+    gtk_widget_set_visible(kv.pos_lbl, kv.cfg.show_position);
+    gtk_widget_set_visible(kv.zoom_lbl, kv.cfg.show_zoom);
+    update_labels();
+    send_style();
+    gtk_widget_queue_draw(kv.area);
+}
+
+static void prefs_row(GtkWidget *table, int r, const char *label, GtkWidget *w)
+{
+    GtkWidget *l = gtk_label_new_with_mnemonic(label);
+    gtk_misc_set_alignment(GTK_MISC(l), 0, 0.5);
+    gtk_label_set_mnemonic_widget(GTK_LABEL(l), w);
+    gtk_table_attach(GTK_TABLE(table), l, 0, 1, r, r + 1, GTK_FILL, 0, 0, 0);
+    gtk_table_attach(GTK_TABLE(table), w, 1, 2, r, r + 1, GTK_FILL | GTK_EXPAND, 0, 0, 0);
+}
+
+static void preferences_dialog(void)
+{
+    /* re-read the file over the running values, so hand edits since
+     * startup are what the dialog shows; a key the file does not set
+     * (or sets badly, warned) keeps its running value. Cancelling
+     * changes nothing, live or on disk. */
+    KvConfig shown = kv.cfg;
+    kv_config_reload(&shown);
+
+    GtkWidget *d = gtk_dialog_new_with_buttons(
+        _("Preferences"), GTK_WINDOW(kv.win), GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT,
+        GTK_STOCK_CANCEL, GTK_RESPONSE_CANCEL, GTK_STOCK_SAVE, GTK_RESPONSE_ACCEPT, NULL);
+    gtk_dialog_set_default_response(GTK_DIALOG(d), GTK_RESPONSE_ACCEPT);
+    gtk_window_set_resizable(GTK_WINDOW(d), FALSE);
+
+    GtkWidget *table = gtk_table_new(6, 2, FALSE);
+    gtk_table_set_row_spacings(GTK_TABLE(table), 6);
+    gtk_table_set_col_spacings(GTK_TABLE(table), 12);
+    gtk_container_set_border_width(GTK_CONTAINER(table), 12);
+    int r = 0;
+
+    GtkWidget *interval = gtk_spin_button_new_with_range(0.5, 3600, 0.5);
+    gtk_spin_button_set_digits(GTK_SPIN_BUTTON(interval), 1);
+    gtk_spin_button_set_value(GTK_SPIN_BUTTON(interval), shown.slideshow_interval);
+    prefs_row(table, r++, _("_Slideshow interval (seconds):"), interval);
+
+    GdkColor bg;
+    gdk_color_parse(shown.background, &bg);
+    GtkWidget *background = gtk_color_button_new_with_color(&bg);
+    gtk_color_button_set_title(GTK_COLOR_BUTTON(background), _("Background colour"));
+    prefs_row(table, r++, _("_Background colour:"), background);
+
+    GtkWidget *checker = gtk_check_button_new_with_mnemonic(_("_Checkerboard under transparency"));
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(checker), shown.checkerboard);
+    prefs_row(table, r++, "", checker);
+
+    GtkWidget *show_zoom = gtk_check_button_new_with_mnemonic(_("Show _zoom in the footer"));
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(show_zoom), shown.show_zoom);
+    prefs_row(table, r++, "", show_zoom);
+
+    GtkWidget *show_pos = gtk_check_button_new_with_mnemonic(_("Show _position in the footer"));
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(show_pos), shown.show_position);
+    prefs_row(table, r++, "", show_pos);
+
+    GtkWidget *wheel = gtk_combo_box_new_text();
+    gtk_combo_box_append_text(GTK_COMBO_BOX(wheel), _("Automatic"));
+    gtk_combo_box_append_text(GTK_COMBO_BOX(wheel), _("Previous/next image"));
+    gtk_combo_box_append_text(GTK_COMBO_BOX(wheel), _("Pan the image"));
+    gtk_combo_box_set_active(GTK_COMBO_BOX(wheel), CLAMP(shown.wheel, 0, 2));
+    gtk_widget_set_tooltip_text(
+        wheel, _("Automatic steps to the previous/next image when it fits and pans when it "
+                 "does not. Ctrl+wheel always zooms."));
+    prefs_row(table, r++, _("Mouse _wheel:"), wheel);
+
+    gtk_box_pack_start(GTK_BOX(GTK_DIALOG(d)->vbox), table, FALSE, FALSE, 0);
+    gtk_widget_show_all(d);
+
+    /* the dialog runs a nested main loop: don't let the slideshow
+     * advance under it (same as the trash confirmation) */
+    gboolean was_paused = kv.slide_paused;
+    if (kv.slideshow) {
+        kv.slide_paused = TRUE;
+        slide_arm();
+    }
+    while (gtk_dialog_run(GTK_DIALOG(d)) == GTK_RESPONSE_ACCEPT) {
+        KvConfig next = shown;
+        gtk_spin_button_update(GTK_SPIN_BUTTON(interval));
+        next.slideshow_interval = gtk_spin_button_get_value(GTK_SPIN_BUTTON(interval));
+        gtk_color_button_get_color(GTK_COLOR_BUTTON(background), &bg);
+        g_snprintf(next.background, sizeof(next.background), "#%02x%02x%02x", bg.red >> 8,
+                   bg.green >> 8, bg.blue >> 8);
+        next.checkerboard = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(checker));
+        next.show_zoom = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(show_zoom));
+        next.show_position = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(show_pos));
+        int w = gtk_combo_box_get_active(GTK_COMBO_BOX(wheel));
+        if (w >= 0)
+            next.wheel = w;
+        char *error = NULL;
+        if (kv_config_save(&next, &error)) {
+            kv.cfg = next;
+            apply_config();
+            break;
+        }
+        /* stay open on the values the user picked; nothing was applied */
+        show_error(_("Could not save the preferences."), error);
+        g_free(error);
+    }
+    gtk_widget_destroy(d);
+    if (kv.slideshow) {
+        /* re-armed from here, so a new interval counts in full from
+         * the save; a slideshow paused before stays paused */
+        kv.slide_paused = was_paused;
+        slide_arm();
+    }
+}
+
 /* ---- window ---- */
 
 static void set_fullscreen(gboolean on)
@@ -1270,6 +1390,7 @@ static void on_slide(GtkToolButton *b, gpointer ud) { (void)b; (void)ud; slidesh
 static void on_full(GtkToolButton *b, gpointer ud) { (void)b; (void)ud; set_fullscreen(TRUE); }
 static void on_edit(GtkToolButton *b, gpointer ud) { (void)b; (void)ud; edit_current(); }
 static void on_trash(GtkToolButton *b, gpointer ud) { (void)b; (void)ud; trash_current(); }
+static void on_prefs(GtkToolButton *b, gpointer ud) { (void)b; (void)ud; preferences_dialog(); }
 
 static GtkToolItem *add_button(GtkWidget *bar, const char *stock, const char *tip, GCallback cb)
 {
@@ -1315,6 +1436,11 @@ static GtkWidget *build_footer(void)
     gtk_toolbar_insert(GTK_TOOLBAR(bar), gtk_separator_tool_item_new(), -1);
     kv.edit_btn = add_edit_button(bar);
     kv.trash_btn = add_button(bar, GTK_STOCK_DELETE, _("Move to trash (Delete)"), G_CALLBACK(on_trash));
+    gtk_toolbar_insert(GTK_TOOLBAR(bar), gtk_separator_tool_item_new(), -1);
+    /* always sensitive, shown file or not: the config is not about the
+     * image. No Ctrl+, shortcut: that already rotates the view here
+     * (kiterm/kitask use it for preferences). */
+    add_button(bar, GTK_STOCK_PREFERENCES, _("Preferences"), G_CALLBACK(on_prefs));
 
     kv.pos_lbl = gtk_label_new("");
     kv.zoom_lbl = gtk_label_new("");

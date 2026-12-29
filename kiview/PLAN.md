@@ -175,8 +175,17 @@ partida): `slideshow_interval` (segundos, padrão 5), `background` (padrão
 `#1e1e1e`; tela cheia/apresentação seguem pretas), `checkerboard` (padrão 1),
 `show_zoom`/`show_position` (padrão 1) e `wheel=auto|navigate|scroll` (padrão
 `auto`: navega quando a imagem cabe, rola quando não cabe). Chave desconhecida é
-ignorada; valor inválido avisa no stderr e mantém o padrão. Aba no kiconf fica
-para depois da 0.1.0.
+ignorada; valor inválido avisa no stderr e mantém o padrão.
+
+A tela de opções é do próprio kiview, não uma aba no kiconf (decisão do
+Kiyoshi): botão de ferramentinha no rodapé abre o diálogo com todas as
+chaves, relendo o arquivo ao abrir (edição à mão desde a partida aparece;
+chave ausente ou inválida mantém o valor vigente). Salvar grava o
+`kiview.conf` com merge — chave conhecida reescrita no lugar, faltante
+acrescentada, comentário e chave desconhecida preservados, escrita atômica
+com `.backup` — e aplica na hora, intervalo da apresentação inclusive
+(rearmado do salvamento). Cancelar não muda nada. Sem atalho: Ctrl+, já gira
+a vista.
 
 ## 4. Densidade (X-DENSITY)
 
@@ -342,5 +351,5 @@ Entrar também em `scripts/lint.sh` (cppcheck, `-Werror`, arrays locais com `= {
 | **0.0.1** | Frontend com janela e rodapé, `kv_plugin` + `PROTOCOL.md`, libkvp, `kiview-test`, `kiview-image` só com gdk-pixbuf. Encaixar, 100%, zoom (Ctrl+roda), arraste, anterior/próxima, tela cheia. Sem densidade. |
 | **0.0.2** (feito) | Decodificadores próprios: JPEG com DCT, PNG, WebP (com animação), GIF com giflib; EXIF; pirâmide preguiçosa; prefetch dos vizinhos; apresentação. |
 | **0.0.3** (feito, falta testar com o kicomp na sessão real) | `shared/xis_density_source.c` extraído do kiplay e X-DENSITY no kiview; testes com `kiview-test` e kicomp (GLX, XRender, EGL). |
-| **0.1.0** | Girar, excluir para a lixeira, editar no kipaint, arrastar e soltar, `kiview.conf`, tradução pt_BR, a11y, `.desktop` com MimeType, lint/CI/deb, medição de RAM e tempo contra eog/ristretto/gpicview. |
-| depois | SVG → OpenRaster → fontes → MuPDF (PDF/EPUB) → Markdown → OpenDocument; sandbox Landlock; ICC; AVIF/HEIF/JXL; gravar rotação; aba no kiconf. |
+| **0.1.0** | Girar, excluir para a lixeira, editar no kipaint, arrastar e soltar, `kiview.conf` com tela de opções própria, tradução pt_BR, a11y, `.desktop` com MimeType, lint/CI/deb, medição de RAM e tempo contra eog/ristretto/gpicview. |
+| depois | SVG → OpenRaster → fontes → MuPDF (PDF/EPUB) → Markdown → OpenDocument; sandbox Landlock; ICC; AVIF/HEIF/JXL; gravar rotação. |

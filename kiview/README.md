@@ -32,10 +32,16 @@ density to try it without a compositor.
 ## Configuration
 
 `~/.config/kiview.conf` (or `$XDG_CONFIG_HOME/kiview.conf`), flat `key=value`
-like the rest of KiDesktop, read once at startup. No file means the defaults
+like the rest of KiDesktop, read at startup. No file means the defaults
 below; a partial file changes only the keys it sets. Unknown keys are ignored
 and a bad value warns on stderr and keeps the default. Full screen and the
 slideshow keep their black background regardless of `background`.
+
+The wrench button in the footer opens kiview's own preferences dialog over
+the same file: it re-reads the file when it opens (hand edits since startup
+show up), and saving writes it back — known keys rewritten in place, missing
+ones appended, comments and unknown keys kept — and applies right away,
+slideshow interval included. Cancelling changes nothing.
 
 ```
 # seconds per image in the slideshow (F5); fractions work

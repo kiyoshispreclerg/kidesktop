@@ -7,7 +7,7 @@
 
 #include "plugins/libkvp/kvp_msg.h"
 
-#define KIVIEW_VERSION "0.1.4"
+#define KIVIEW_VERSION "0.1.5"
 
 /* ---- kv_plugin.c: manifests and running plugins ---- */
 
@@ -65,7 +65,7 @@ const char *kv_folder_goto(KvFolder *f, int index);
  * next one current, wrapping at the end; NULL when none is left. */
 const char *kv_folder_remove_current(KvFolder *f);
 
-/* ---- kv_config.c: ~/.config/kiview.conf, read once at startup ---- */
+/* ---- kv_config.c: ~/.config/kiview.conf ---- */
 
 /* What the wheel does without Ctrl: auto steps when the image fits
  * and pans when it does not (the original behaviour). */
@@ -81,7 +81,18 @@ typedef struct {
 } KvConfig;
 
 void kv_config_defaults(KvConfig *c);
+/* Defaults, then whatever the file sets. */
 void kv_config_load(KvConfig *c);
+/* The file over the values already in *c: a key the file does not set,
+ * or sets badly (warned on stderr), keeps its current value. The
+ * preferences dialog re-reads this way when it opens, so hand edits
+ * since startup show up in it. */
+void kv_config_reload(KvConfig *c);
+/* Merges *c into the file: known keys are rewritten in place, missing
+ * ones appended, comments and unknown keys survive. Atomic (tmp +
+ * rename, with the safefile .backup). On failure returns FALSE and
+ * *error is a "path: reason" string for the user (caller's). */
+gboolean kv_config_save(const KvConfig *c, char **error);
 
 /* ---- kv_window.c ---- */
 
