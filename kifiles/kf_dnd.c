@@ -9,6 +9,7 @@
 #include "kf.h"
 #include "../shared/xis_i18n.h"
 #include <string.h>
+#include <cairo.h>
 
 enum { T_URIS, T_TEXT };
 
@@ -22,7 +23,12 @@ static const GtkTargetEntry kDstTargets[] = {
 #define ACTIONS (GDK_ACTION_COPY | GDK_ACTION_MOVE | GDK_ACTION_LINK)
 
 /* One drag at a time: where our own drag started. */
-static GList *drag_files;                   /* GFile*, NULL when the drag is foreign */
+static GList *drag_files;
+static GList *press_selection;          /* GtkTreePath* */
+static KfPane *press_pane;
+static gboolean drag_active;
+static GtkTreePath *press_path;         /* item the press landed on */
+                   /* GFile*, NULL when the drag is foreign */
 
 /* ---- helpers ------------------------------------------------------------- */
 
@@ -276,12 +282,265 @@ static void stop_autoscroll(void)
 
 /* ---- source ---------------------------------------------------------------- */
 
+
+/* ---- drag icon: the grabbed item, plus one outline per extra item -------- */
+
+/* The path under the pointer right now (where the drag started), or the
+ * first selected path when the pointer has already left the item. */
+static GtkTreePath *drag_start_path(KfPane *p, GtkWidget *w)
+{
+    if (press_path && press_pane == p)
+        return gtk_tree_path_copy(press_path);
+    gint x, y, bx, by;
+    gdk_window_get_pointer(gtk_widget_get_window(w), &x, &y, NULL);
+    GtkTreePath *path = NULL;
+    if (p->view == KF_VIEW_ICONS) {
+        GtkIconView *iv = GTK_ICON_VIEW(p->iconview);
+        gtk_icon_view_convert_widget_to_bin_window_coords(iv, x, y, &bx, &by);
+        path = gtk_icon_view_get_path_at_pos(iv, bx, by);
+        if (!path || !path_selected(p, path)) {
+            gtk_tree_path_free(path);
+            GList *sel = gtk_icon_view_get_selected_items(iv);
+            path = sel ? gtk_tree_path_copy(sel->data) : NULL;
+            g_list_free_full(sel, (GDestroyNotify)gtk_tree_path_free);
+        }
+    } else {
+        GtkTreeView *tv = GTK_TREE_VIEW(p->treeview);
+        gtk_tree_view_convert_widget_to_bin_window_coords(tv, x, y, &bx, &by);
+        gtk_tree_view_get_path_at_pos(tv, bx, by, &path, NULL, NULL, NULL);
+        if (!path || !path_selected(p, path)) {
+            gtk_tree_path_free(path);
+            GList *sel = gtk_tree_selection_get_selected_rows(
+                gtk_tree_view_get_selection(tv), NULL);
+            path = sel ? gtk_tree_path_copy(sel->data) : NULL;
+            g_list_free_full(sel, (GDestroyNotify)gtk_tree_path_free);
+        }
+    }
+    return path;
+}
+
+static void rounded_rect(cairo_t *cr, double x, double y, double w, double h, double r)
+{
+    cairo_new_sub_path(cr);
+    cairo_arc(cr, x + w - r, y + r, r, -G_PI / 2, 0);
+    cairo_arc(cr, x + w - r, y + h - r, r, 0, G_PI / 2);
+    cairo_arc(cr, x + r, y + h - r, r, G_PI / 2, G_PI);
+    cairo_arc(cr, x + r, y + r, r, G_PI, 3 * G_PI / 2);
+    cairo_close_path(cr);
+}
+
+/* Several items selected: the drag image is the grabbed item with one
+ * extra outline stacked to its right per additional item (at most 10),
+ * each outline separated by padding in the selection colour so the
+ * lines stay visible -- like a stack of cards. One item: leave GTK's
+ * own drag icon alone. */
+
+/* GTK2 has no gdk_pixbuf_get_from_surface(): convert an ARGB32 surface
+ * (premultiplied, native endian) by hand. */
+static GdkPixbuf *surface_to_pixbuf(cairo_surface_t *surface, int width, int height)
+{
+    cairo_surface_flush(surface);
+    GdkPixbuf *icon = gdk_pixbuf_new(GDK_COLORSPACE_RGB, TRUE, 8, width, height);
+    if (!icon)
+        return NULL;
+    const guchar *src = cairo_image_surface_get_data(surface);
+    int sstride = cairo_image_surface_get_stride(surface);
+    guchar *dst = gdk_pixbuf_get_pixels(icon);
+    int dstride = gdk_pixbuf_get_rowstride(icon);
+    for (int y = 0; y < height; y++) {
+        const guint32 *srow = (const guint32 *)(src + y * sstride);
+        guchar *drow = dst + y * dstride;
+        for (int x = 0; x < width; x++) {
+            guint32 px = srow[x];
+            guint a = px >> 24;
+            drow[x * 4 + 3] = a;
+            if (a == 0 || a == 255) {
+                drow[x * 4 + 0] = (px >> 16) & 0xff;
+                drow[x * 4 + 1] = (px >> 8) & 0xff;
+                drow[x * 4 + 2] = px & 0xff;
+            } else {
+                drow[x * 4 + 0] = MIN(255, (((px >> 16) & 0xff) * 255) / a);
+                drow[x * 4 + 1] = MIN(255, (((px >> 8) & 0xff) * 255) / a);
+                drow[x * 4 + 2] = MIN(255, ((px & 0xff) * 255) / a);
+            }
+        }
+    }
+    return icon;
+}
+
+static void set_drag_icon(KfPane *p, GtkWidget *w, GdkDragContext *ctx, guint count)
+{
+    if (count < 2)
+        return;
+    GtkTreePath *path = drag_start_path(p, w);
+    if (!path)
+        return;
+    GdkPixbuf *item = NULL;
+    gint iw = 0, ih = 0;
+    if (p->view == KF_VIEW_ICONS) {
+        GdkPixmap *pixmap = gtk_icon_view_create_drag_icon(GTK_ICON_VIEW(p->iconview), path);
+        if (pixmap) {
+            gdk_drawable_get_size(pixmap, &iw, &ih);
+            item = gdk_pixbuf_get_from_drawable(
+                NULL, pixmap, gtk_widget_get_colormap(w), 0, 0, 0, 0, iw, ih);
+            g_object_unref(pixmap);
+        }
+    } else {
+        /* The row drag icon is the full row width, which would push the
+         * stacked outlines off-screen: render just icon + name, in the
+         * selection colours, as the card. */
+        GtkTreeIter it;
+        GdkPixbuf *icon = NULL;
+        char *name = NULL;
+        if (gtk_tree_model_get_iter(p->sort, &it, path))
+            gtk_tree_model_get(p->sort, &it, KF_COL_ICON, &icon, KF_COL_NAME, &name, -1);
+        PangoLayout *layout = gtk_widget_create_pango_layout(w, name ? name : "");
+        int tw, th;
+        pango_layout_get_pixel_size(layout, &tw, &th);
+        int icon_w = icon ? gdk_pixbuf_get_width(icon) : 0;
+        int icon_h = icon ? gdk_pixbuf_get_height(icon) : 0;
+        iw = icon_w + tw + 18;
+        ih = MAX(icon_h, th) + 8;
+        cairo_surface_t *card = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, iw, ih);
+        cairo_t *cc = cairo_create(card);
+        GtkStyle *st = gtk_widget_get_style(w);
+        GdkColor *bg = &st->bg[GTK_STATE_SELECTED];
+        GdkColor *fg = &st->fg[GTK_STATE_SELECTED];
+        cairo_set_source_rgb(cc, bg->red / 65535.0, bg->green / 65535.0, bg->blue / 65535.0);
+        cairo_paint(cc);
+        if (icon) {
+            gdk_cairo_set_source_pixbuf(cc, icon, 6, (ih - icon_h) / 2);
+            cairo_paint(cc);
+        }
+        cairo_set_source_rgb(cc, fg->red / 65535.0, fg->green / 65535.0, fg->blue / 65535.0);
+        cairo_move_to(cc, icon_w + 12, (ih - th) / 2);
+        pango_cairo_show_layout(cc, layout);
+        cairo_destroy(cc);
+        item = surface_to_pixbuf(card, iw, ih);
+        cairo_surface_destroy(card);
+        g_free(name);
+        if (icon)
+            g_object_unref(icon);
+        g_object_unref(layout);
+    }
+    gtk_tree_path_free(path);
+    if (!item)
+        return;
+
+    int lines = MIN((int)count - 1, 10);
+    const int step = 4;                 /* 3px selection padding + 1px line */
+    int width = iw + lines * step;
+    cairo_surface_t *surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, width, ih);
+    cairo_t *cr = cairo_create(surface);
+    GtkStyle *style = gtk_widget_get_style(w);
+    GdkColor *sel = &style->bg[GTK_STATE_SELECTED];
+    GdkColor *line = &style->fg[GTK_STATE_NORMAL];
+
+    /* Back card first, so each outline's right edge stays on top of the
+     * padding of the one behind it. */
+    for (int i = lines; i >= 1; i--) {
+        rounded_rect(cr, i * step + 0.5, 0.5, iw - 1, ih - 1, 3);
+        cairo_set_source_rgb(cr, sel->red / 65535.0, sel->green / 65535.0, sel->blue / 65535.0);
+        cairo_fill_preserve(cr);
+        cairo_set_source_rgb(cr, line->red / 65535.0, line->green / 65535.0, line->blue / 65535.0);
+        cairo_set_line_width(cr, 1);
+        cairo_stroke(cr);
+    }
+    gdk_cairo_set_source_pixbuf(cr, item, 0, 0);
+    cairo_paint(cr);
+    rounded_rect(cr, 0.5, 0.5, iw - 1, ih - 1, 3);
+    cairo_set_source_rgb(cr, line->red / 65535.0, line->green / 65535.0, line->blue / 65535.0);
+    cairo_set_line_width(cr, 1);
+    cairo_stroke(cr);
+    cairo_destroy(cr);
+    g_object_unref(item);
+
+    GdkPixbuf *icon = surface_to_pixbuf(surface, width, ih);
+    cairo_surface_destroy(surface);
+    if (icon) {
+        /* Hotspot centred on the grabbed item, not on the whole stack. */
+        gtk_drag_set_icon_pixbuf(ctx, icon, iw / 2, ih / 2);
+        g_object_unref(icon);
+    }
+}
+
+
+/* GtkIconView collapses a multiple selection to the pressed item on
+ * button-press, before any drag starts, so dragging a selected item
+ * would carry just that one. Remember the selection at press time and
+ * restore it when a drag actually begins; a plain click (release with
+ * no drag) keeps the collapsed selection, as usual. */
+
+static gboolean on_view_press(GtkWidget *w, GdkEventButton *ev, gpointer data)
+{
+    KfPane *p = data;
+    g_list_free_full(press_selection, (GDestroyNotify)gtk_tree_path_free);
+    press_selection = NULL;
+    press_pane = NULL;
+    gtk_tree_path_free(press_path);
+    press_path = NULL;
+    if (ev->button != 1 || (ev->state & (GDK_CONTROL_MASK | GDK_SHIFT_MASK)))
+        return FALSE;
+    gint bx, by;
+    GtkTreePath *path = NULL;
+    if (p->view == KF_VIEW_ICONS) {
+        GtkIconView *iv = GTK_ICON_VIEW(p->iconview);
+        gtk_icon_view_convert_widget_to_bin_window_coords(iv, ev->x, ev->y, &bx, &by);
+        path = gtk_icon_view_get_path_at_pos(iv, bx, by);
+    } else {
+        GtkTreeView *tv = GTK_TREE_VIEW(p->treeview);
+        gtk_tree_view_convert_widget_to_bin_window_coords(tv, ev->x, ev->y, &bx, &by);
+        gtk_tree_view_get_path_at_pos(tv, bx, by, &path, NULL, NULL, NULL);
+    }
+    if (path && path_selected(p, path)) {
+        press_selection = p->view == KF_VIEW_ICONS
+            ? gtk_icon_view_get_selected_items(GTK_ICON_VIEW(p->iconview))
+            : gtk_tree_selection_get_selected_rows(
+                  gtk_tree_view_get_selection(GTK_TREE_VIEW(p->treeview)), NULL);
+        if (g_list_length(press_selection) < 2) {
+            g_list_free_full(press_selection, (GDestroyNotify)gtk_tree_path_free);
+            press_selection = NULL;
+        } else {
+            press_pane = p;
+        }
+    }
+    press_path = path;                  /* the item the drag image shows */
+    (void)w;
+    return FALSE;                       /* the view still handles the press */
+}
+
+static gboolean on_view_release(GtkWidget *w, GdkEventButton *ev, gpointer data)
+{
+    (void)w; (void)ev; (void)data;
+    if (!drag_active) {                 /* plain click: selection stays collapsed */
+        g_list_free_full(press_selection, (GDestroyNotify)gtk_tree_path_free);
+        press_selection = NULL;
+        press_pane = NULL;
+    }
+    return FALSE;
+}
+
+static void restore_press_selection(KfPane *p)
+{
+    if (!press_selection || press_pane != p)
+        return;
+    for (GList *l = press_selection; l; l = l->next) {
+        if (p->view == KF_VIEW_ICONS)
+            gtk_icon_view_select_path(GTK_ICON_VIEW(p->iconview), l->data);
+        else
+            gtk_tree_selection_select_path(
+                gtk_tree_view_get_selection(GTK_TREE_VIEW(p->treeview)), l->data);
+    }
+}
+
 static void on_drag_begin(GtkWidget *w, GdkDragContext *ctx, gpointer data)
 {
-    (void)w; (void)ctx;
     KfPane *p = data;
+    drag_active = TRUE;
+    restore_press_selection(p);
     kf_files_free(drag_files);
     drag_files = kf_pane_selected(p);
+    set_drag_icon(p, w, ctx, g_list_length(drag_files));
     kf_app_pane_changed(p->app, p, KF_CHANGE_FOCUS);
 }
 
@@ -290,6 +549,10 @@ static void on_drag_end(GtkWidget *w, GdkDragContext *ctx, gpointer data)
     (void)w; (void)ctx; (void)data;
     kf_files_free(drag_files);
     drag_files = NULL;
+    drag_active = FALSE;
+    g_list_free_full(press_selection, (GDestroyNotify)gtk_tree_path_free);
+    press_selection = NULL;
+    press_pane = NULL;
     stop_autoscroll();
     kf_hover_clear(data);
 }
@@ -401,7 +664,11 @@ void kf_dnd_setup_pane(KfPane *p)
                                            G_N_ELEMENTS(kSrcTargets), ACTIONS);
     GtkWidget *views[2] = { p->iconview, p->treeview };
     for (int i = 0; i < 2; i++) {
-        g_signal_connect(views[i], "drag-begin", G_CALLBACK(on_drag_begin), p);
+        g_signal_connect(views[i], "button-press-event", G_CALLBACK(on_view_press), p);
+        g_signal_connect(views[i], "button-release-event", G_CALLBACK(on_view_release), p);
+        /* After: the view's own drag-begin installs its single-item icon,
+         * and ours (with the stacked outlines) must win over it. */
+        g_signal_connect_after(views[i], "drag-begin", G_CALLBACK(on_drag_begin), p);
         g_signal_connect(views[i], "drag-end", G_CALLBACK(on_drag_end), p);
         g_signal_connect(views[i], "drag-data-get", G_CALLBACK(on_drag_data_get), p);
         setup_dest(p, views[i]);
