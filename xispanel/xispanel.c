@@ -102,7 +102,7 @@
 #include <unistd.h>
 #include "../shared/xis_safefile.h"
 
-#define XISPANEL_VERSION "0.9.1"
+#define XISPANEL_VERSION "0.9.2"
 #define MAX_PANELS 8
 #define LINE_MAX_LEN 2048
 /* 128KB, not 4KB: GET_NOTIFICATIONS can hand back up to NOTIFD_MAX (50)
@@ -156,7 +156,7 @@ static int g_edit_active = 0;
 static Panel *g_edit_origin = NULL;
 static Window g_edit_bar_win = None; /* central apply/cancel/config window */
 static Window g_edit_handle_win[MAX_PANELS]; /* per-panel move handle, by g_panels index */
-static Window g_edit_close_win[MAX_PANELS];  /* per-panel remove (X) button, ditto */
+static Window g_edit_close_win[MAX_PANELS];  /* per-panel remove (trash) button, ditto */
 static int g_edit_removed[MAX_PANELS];       /* marked removed; only saved on apply */
 static Window g_edit_confirm_win = None;     /* remove-confirmation window */
 static Panel *g_edit_confirm_panel = NULL;
@@ -3787,20 +3787,36 @@ static void edit_paint_handle(Panel *p, Window win)
     XFlush(g_dpy);
 }
 
-/* Red cross in a size x size box: the remove button beside the handle. */
+/* Red trash can: the remove button beside the handle. */
 static void edit_paint_close(Panel *p, Window win)
 {
     edit_paint_bg(p, win, EDIT_HANDLE_SIZE, EDIT_HANDLE_SIZE);
     cairo_surface_t *surf = cairo_xlib_surface_create(g_dpy, win, p->visual, EDIT_HANDLE_SIZE, EDIT_HANDLE_SIZE);
     cairo_t *cr = cairo_create(surf);
-    double c = EDIT_HANDLE_SIZE / 2.0, r = 7.0;
+    double c = EDIT_HANDLE_SIZE / 2.0;
     cairo_set_source_rgba(cr, 0.85, 0.3, 0.3, 1.0);
-    cairo_set_line_width(cr, 2.5);
+    cairo_set_line_width(cr, 2.0);
     cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
-    cairo_move_to(cr, c - r, c - r);
-    cairo_line_to(cr, c + r, c + r);
-    cairo_move_to(cr, c + r, c - r);
-    cairo_line_to(cr, c - r, c + r);
+    cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
+    /* Lid handle and lid. */
+    cairo_move_to(cr, c - 3.0, 6.0);
+    cairo_line_to(cr, c - 3.0, 4.0);
+    cairo_line_to(cr, c + 3.0, 4.0);
+    cairo_line_to(cr, c + 3.0, 6.0);
+    cairo_move_to(cr, c - 8.0, 8.0);
+    cairo_line_to(cr, c + 8.0, 8.0);
+    cairo_stroke(cr);
+    /* Tapered body. */
+    cairo_move_to(cr, c - 6.5, 10.5);
+    cairo_line_to(cr, c - 5.0, 23.0);
+    cairo_line_to(cr, c + 5.0, 23.0);
+    cairo_line_to(cr, c + 6.5, 10.5);
+    cairo_stroke(cr);
+    /* Ribs. */
+    for (int i = -1; i <= 1; i++) {
+        cairo_move_to(cr, c + i * 3.2, 13.0);
+        cairo_line_to(cr, c + i * 2.7, 20.5);
+    }
     cairo_stroke(cr);
     cairo_destroy(cr);
     cairo_surface_destroy(surf);
