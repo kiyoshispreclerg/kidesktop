@@ -29,7 +29,7 @@
 
 static struct {
     GtkWidget *win, *area, *footer, *zoom_lbl, *pos_lbl;
-    GtkToolItem *prev, *next;
+    GtkToolItem *prev, *next, *edit_btn, *trash_btn;
     KvFolder *folder;
     KvProc *proc;
     Window xwin;
@@ -155,6 +155,10 @@ static void update_labels(void)
     gtk_widget_set_sensitive(GTK_WIDGET(kv.next), n > 1);
 
     const char *name = kv.folder ? kv_folder_current(kv.folder) : NULL;
+    if (kv.edit_btn)
+        gtk_widget_set_sensitive(GTK_WIDGET(kv.edit_btn), name != NULL);
+    if (kv.trash_btn)
+        gtk_widget_set_sensitive(GTK_WIDGET(kv.trash_btn), name != NULL);
     t = name ? g_strdup_printf("%s — kiview", name) : g_strdup("kiview");
     gtk_window_set_title(GTK_WINDOW(kv.win), t);
     g_free(t);
@@ -591,6 +595,128 @@ static void choose_file(void)
     gtk_widget_destroy(dlg);
 }
 
+/* ---- file actions: trash and edit ---- */
+
+static char *current_path(void)
+{
+    const char *name = kv.folder ? kv_folder_current(kv.folder) : NULL;
+    if (!name)
+        return NULL;
+    return g_build_filename(g_file_peek_path(kv_folder_dir(kv.folder)), name, NULL);
+}
+
+static void show_error(const char *primary, const char *secondary)
+{
+    GtkWidget *d = gtk_message_dialog_new(GTK_WINDOW(kv.win), GTK_DIALOG_MODAL, GTK_MESSAGE_ERROR,
+                                          GTK_BUTTONS_CLOSE, "%s", primary);
+    if (secondary && *secondary)
+        gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(d), "%s", secondary);
+    gtk_dialog_run(GTK_DIALOG(d));
+    gtk_widget_destroy(d);
+}
+
+/* Delete: the shown file goes to the trash (GIO, like kifiles), after
+ * asking, and the next one in the folder takes its place. */
+static void trash_current(void)
+{
+    const char *name = kv.folder ? kv_folder_current(kv.folder) : NULL;
+    if (!name)
+        return;
+    char *path = current_path();
+    /* the dialog runs a nested main loop: don't let the slideshow
+     * advance to another file while it asks about this one */
+    gboolean was_paused = kv.slide_paused;
+    if (kv.slideshow) {
+        kv.slide_paused = TRUE;
+        slide_arm();
+    }
+    char *msg = g_strdup_printf(_("Move \"%s\" to the trash?"), name);
+    GtkWidget *d = gtk_message_dialog_new(GTK_WINDOW(kv.win), GTK_DIALOG_MODAL, GTK_MESSAGE_QUESTION,
+                                          GTK_BUTTONS_NONE, "%s", msg);
+    gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(d),
+                                             _("It can be restored from the trash."));
+    gtk_dialog_add_buttons(GTK_DIALOG(d), GTK_STOCK_CANCEL, GTK_RESPONSE_CANCEL, _("Move to _Trash"),
+                           GTK_RESPONSE_ACCEPT, NULL);
+    gtk_dialog_set_default_response(GTK_DIALOG(d), GTK_RESPONSE_CANCEL);
+    gboolean emptied = FALSE;
+    gboolean accepted = gtk_dialog_run(GTK_DIALOG(d)) == GTK_RESPONSE_ACCEPT;
+    gtk_widget_destroy(d); /* before any error dialog, so they don't stack */
+    if (accepted) {
+        GFile *file = g_file_new_for_path(path);
+        GError *err = NULL;
+        if (g_file_trash(file, NULL, &err)) {
+            if (kv_folder_remove_current(kv.folder))
+                show_current();
+            else
+                emptied = TRUE;
+        } else {
+            show_error(_("Could not move the file to the trash."), err ? err->message : NULL);
+        }
+        g_clear_error(&err);
+        g_object_unref(file);
+    }
+    g_free(msg);
+    g_free(path);
+    if (emptied) {
+        slideshow_stop();
+        drop_proc();
+        kv.cur_id = 0;
+        show_current(); /* nothing left: the area says so */
+    } else if (kv.slideshow) {
+        kv.slide_paused = was_paused;
+        slide_arm();
+    }
+}
+
+/* Ctrl+E: edit the shown file in kipaint, without blocking kiview.
+ * Without kipaint, the default app for the type takes over (unless
+ * that is kiview itself). */
+static void edit_current(void)
+{
+    char *path = current_path();
+    if (!path)
+        return;
+    char *kipaint = g_find_program_in_path("kipaint");
+    if (kipaint) {
+        char *argv[] = { kipaint, path, NULL };
+        GError *err = NULL;
+        if (!g_spawn_async(NULL, argv, NULL, G_SPAWN_STDOUT_TO_DEV_NULL | G_SPAWN_STDERR_TO_DEV_NULL,
+                           NULL, NULL, NULL, &err))
+            show_error(_("Could not start kipaint."), err ? err->message : NULL);
+        g_clear_error(&err);
+        g_free(kipaint);
+        g_free(path);
+        return;
+    }
+    GFile *file = g_file_new_for_path(path);
+    GFileInfo *info = g_file_query_info(file, "standard::content-type", G_FILE_QUERY_INFO_NONE, NULL, NULL);
+    const char *mime = info ? g_file_info_get_content_type(info) : NULL;
+    GAppInfo *ai = mime ? g_app_info_get_default_for_type(mime, FALSE) : NULL;
+    const char *exe = ai ? g_app_info_get_executable(ai) : NULL;
+    char *base = exe ? g_path_get_basename(exe) : NULL;
+    if (ai && base && strcmp(base, "kiview")) {
+        GdkAppLaunchContext *ctx = gdk_app_launch_context_new();
+        gdk_app_launch_context_set_screen(ctx, gtk_widget_get_screen(kv.win));
+        gdk_app_launch_context_set_timestamp(ctx, gtk_get_current_event_time());
+        GList *files = g_list_prepend(NULL, file);
+        GError *err = NULL;
+        if (!g_app_info_launch(ai, files, G_APP_LAUNCH_CONTEXT(ctx), &err))
+            show_error(_("Could not open the file for editing."), err ? err->message : NULL);
+        g_clear_error(&err);
+        g_list_free(files);
+        g_object_unref(ctx);
+    } else {
+        show_error(_("kipaint was not found, and no other editor is set for this kind of file."), NULL);
+    }
+    g_free(base);
+    if (ai)
+        g_object_unref(ai);
+    if (info)
+        g_object_unref(info);
+    g_object_unref(file);
+    g_free(path);
+}
+
 /* ---- window ---- */
 
 static void set_fullscreen(gboolean on)
@@ -826,6 +952,15 @@ static gboolean on_key(GtkWidget *w, GdkEventKey *e, gpointer ud)
             return TRUE;
         }
         break;
+    case GDK_Delete: case GDK_KP_Delete:
+        trash_current();
+        return TRUE;
+    case GDK_e: case GDK_E:
+        if (ctrl) {
+            edit_current();
+            return TRUE;
+        }
+        break;
     case GDK_o:
         if (ctrl) {
             choose_file();
@@ -852,6 +987,8 @@ static void on_zoom_in(GtkToolButton *b, gpointer ud) { (void)b; (void)ud; zoom_
 static void on_zoom_out(GtkToolButton *b, gpointer ud) { (void)b; (void)ud; zoom_centered(1 / ZOOM_STEP); }
 static void on_slide(GtkToolButton *b, gpointer ud) { (void)b; (void)ud; slideshow_toggle(); }
 static void on_full(GtkToolButton *b, gpointer ud) { (void)b; (void)ud; set_fullscreen(TRUE); }
+static void on_edit(GtkToolButton *b, gpointer ud) { (void)b; (void)ud; edit_current(); }
+static void on_trash(GtkToolButton *b, gpointer ud) { (void)b; (void)ud; trash_current(); }
 
 static GtkToolItem *add_button(GtkWidget *bar, const char *stock, const char *tip, GCallback cb)
 {
@@ -877,6 +1014,9 @@ static GtkWidget *build_footer(void)
     add_button(bar, GTK_STOCK_ZOOM_IN, _("Zoom in (+, Ctrl+wheel)"), G_CALLBACK(on_zoom_in));
     gtk_toolbar_insert(GTK_TOOLBAR(bar), gtk_separator_tool_item_new(), -1);
     add_button(bar, GTK_STOCK_FULLSCREEN, _("Full screen (F11)"), G_CALLBACK(on_full));
+    gtk_toolbar_insert(GTK_TOOLBAR(bar), gtk_separator_tool_item_new(), -1);
+    kv.edit_btn = add_button(bar, GTK_STOCK_EDIT, _("Edit in kipaint (Ctrl+E)"), G_CALLBACK(on_edit));
+    kv.trash_btn = add_button(bar, GTK_STOCK_DELETE, _("Move to trash (Delete)"), G_CALLBACK(on_trash));
 
     kv.pos_lbl = gtk_label_new("");
     kv.zoom_lbl = gtk_label_new("");

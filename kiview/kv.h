@@ -7,7 +7,7 @@
 
 #include "plugins/libkvp/kvp_msg.h"
 
-#define KIVIEW_VERSION "0.1.0"
+#define KIVIEW_VERSION "0.1.1"
 
 /* ---- kv_plugin.c: manifests and running plugins ---- */
 
@@ -50,6 +50,9 @@ const char *kv_folder_name(const KvFolder *f, int index);
 /* Both wrap around; return the new current name (NULL: empty folder). */
 const char *kv_folder_step(KvFolder *f, int delta);
 const char *kv_folder_goto(KvFolder *f, int index);
+/* Drops the current name from the list (it was trashed) and makes the
+ * next one current, wrapping at the end; NULL when none is left. */
+const char *kv_folder_remove_current(KvFolder *f);
 
 /* ---- kv_window.c ---- */
 

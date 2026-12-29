@@ -175,3 +175,26 @@ const char *kv_folder_step(KvFolder *f, int delta)
 {
     return kv_folder_goto(f, (f->index < 0 ? 0 : f->index) + delta);
 }
+
+const char *kv_folder_remove_current(KvFolder *f)
+{
+    if (!f->current)
+        return NULL;
+    int pos = f->index >= 0 ? f->index : 0;
+    for (guint i = 0; i < f->names->len; i++) {
+        if (!strcmp(f->names->pdata[i], f->current)) {
+            pos = (int)i;
+            g_ptr_array_remove_index(f->names, i);
+            break;
+        }
+    }
+    g_free(f->current);
+    f->current = NULL;
+    f->index = -1;
+    if (!f->names->len)
+        return NULL;
+    /* the next file slides into the removed one's place, wrapping */
+    f->index = pos % (int)f->names->len;
+    f->current = g_strdup(f->names->pdata[f->index]);
+    return f->current;
+}
