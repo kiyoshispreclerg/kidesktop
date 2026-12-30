@@ -2520,7 +2520,15 @@ static void panel_build_layout(Panel *p)
 
 static void panel_layout(Panel *p)
 {
+    /* Rotation hint for every widget about to be measured/painted on
+     * this panel (see PanelWidget::rotate_hint). */
+    for (int i = 0; i < p->n_widgets; i++) {
+        p->widgets[i].rotate_hint = p->rotate;
+    }
     panel_build_layout(p);
+    for (int i = 0; i < p->n_layout; i++) {
+        p->layout[i]->rotate_hint = p->rotate;
+    }
     if (p->mode == MODE_CONTAINER) {
         container_layout(p);
         panel_mirror_rtl(p);

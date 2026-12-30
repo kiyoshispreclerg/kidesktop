@@ -297,6 +297,16 @@ struct PanelWidget {
      * see containers_update_inline() in xispanel.c. */
     int inline_mode;
     int inlined;
+
+    /* Rotation hint: the rotate= (0/90/180/270) of the panel this
+     * widget is currently drawn on, refreshed by panel_layout()
+     * before measure()/paint() -- so a widget can decide for itself
+     * how to draw under rotation (draw rotated, draw normally and
+     * let the panel's rigid rotation carry it, or draw something
+     * else entirely) instead of guessing from geometry. Inlined
+     * container widgets get the owner bar's rotation while surfaced
+     * there, the popup's (0) while in the popup. */
+    int rotate_hint;
 };
 
 enum { INLINE_NO = 0, INLINE_URGENT = 1, INLINE_ALWAYS = 2 };
