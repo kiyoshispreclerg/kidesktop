@@ -61,7 +61,7 @@
 #include "../shared/xis_direction.h"
 #include "../shared/xis_safefile.h"
 
-#define XISSERVE_VERSION "0.2.36"
+#define XISSERVE_VERSION "0.2.37"
 
 #define WIN_WIDTH 520
 #define WIN_HEIGHT 460
@@ -239,6 +239,7 @@ static int g_grid_columns = 4;
 static GtkWidget *g_content_box;  /* cat_scroll + results scroll; launcher view only */
 static GtkWidget *g_footer_sep;
 static GtkWidget *g_footer;       /* power-action buttons; launcher view only */
+static GList *g_footer_icons;     /* Cairo icons inside them */
 /* Header strip, packed above everything and never hidden by
  * apply_view_mode() -- it's the one row shared by every view, so the pin
  * toggle in it needs no per-page duplicate. */
@@ -2123,9 +2124,12 @@ static void apply_theme(void)
         gtk_widget_queue_resize(g_header_title);
         gtk_widget_queue_draw(g_header_title);
     }
-    /* The pin icon is drawn in the theme fg. */
+    /* The pin and footer icons are drawn in the theme fg. */
     if (g_pin_icon) {
         gtk_widget_queue_draw(g_pin_icon);
+    }
+    for (GList *l = g_footer_icons; l; l = l->next) {
+        gtk_widget_queue_draw(GTK_WIDGET(l->data));
     }
 
     /* Only pages built so far -- see apply_theme_to_root()'s comment;
@@ -2312,10 +2316,16 @@ static gboolean on_pin_icon_expose(GtkWidget *w, GdkEventExpose *ev, gpointer da
         cairo_rotate(cr, -0.58);
         cairo_translate(cr, -9, -9);
     }
-    double r, g, b, a;
-    hex_to_rgba(g_args.fg, &r, &g, &b, &a);
-    if (!GTK_WIDGET_SENSITIVE(w)) a *= 0.45;
-    cairo_set_source_rgba(cr, r, g, b, a);
+    /* The buttons are plain GTK2 buttons, so the icon takes the
+     * GTK theme's own foreground for the button's state, not the
+     * desktop theme's fg -- it has to match the button face it
+     * sits on, whatever GTK theme is active. */
+    GtkWidget *btn = gtk_widget_get_parent(w);
+    GtkStateType state = btn ? GTK_WIDGET_STATE(btn) : GTK_STATE_NORMAL;
+    GdkColor *fgc = &w->style->fg[state];
+    double a = GTK_WIDGET_SENSITIVE(w) ? 1.0 : 0.45;
+    cairo_set_source_rgba(cr, fgc->red / 65535.0, fgc->green / 65535.0,
+                          fgc->blue / 65535.0, a);
     cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
     cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
 
@@ -3229,8 +3239,19 @@ static gboolean check_parent_alive(gpointer data)
 
 /* ---- power actions -------------------------------------------------------- */
 
+/* Footer button glyphs, drawn in Cairo like the pin (no icon theme). */
+enum {
+    POWER_ICON_SHUTDOWN,
+    POWER_ICON_REBOOT,
+    POWER_ICON_SUSPEND,
+    POWER_ICON_LOGOUT,
+    POWER_ICON_SWITCH_USER,
+    POWER_ICON_LOCK,
+};
+
 typedef struct {
     const char *label;
+    int icon; /* POWER_ICON_* */
     const char *probe_bin; /* one of these "|"-separated names must resolve via $PATH for this
                             * button to be shown; NULL = always shown */
     const char *cmd;       /* shell command run (after confirmation) on click; NULL = stub, no action yet */
@@ -3266,16 +3287,16 @@ typedef struct {
     "kill -USR1 \"$(cat \"" KISESSION_RT "/kisession.pid\" 2>/dev/null)\" 2>/dev/null "               \
     "|| { rm -f \"" KISESSION_RT "/kisession.after\"; systemctl " action " || loginctl " action "; }"
 static const PowerAction kPowerActions[] = {
-    {N_("Desligar"), "systemctl|loginctl", KISESSION_THEN("poweroff"), N_("Desligar o computador agora?")},
-    {N_("Reiniciar"), "systemctl|loginctl", KISESSION_THEN("reboot"), N_("Reiniciar o computador agora?")},
-    {N_("Suspender"), "systemctl|loginctl", "systemctl suspend || loginctl suspend || pm-suspend",
+    {N_("Desligar"), POWER_ICON_SHUTDOWN, "systemctl|loginctl", KISESSION_THEN("poweroff"), N_("Desligar o computador agora?")},
+    {N_("Reiniciar"), POWER_ICON_REBOOT, "systemctl|loginctl", KISESSION_THEN("reboot"), N_("Reiniciar o computador agora?")},
+    {N_("Suspender"), POWER_ICON_SUSPEND, "systemctl|loginctl", "systemctl suspend || loginctl suspend || pm-suspend",
      N_("Suspender o computador agora?")},
-    {N_("Sair"), NULL,
+    {N_("Sair"), POWER_ICON_LOGOUT, NULL,
      "rm -f \"" KISESSION_RT "/kisession.after\"; "
      "kill -USR1 \"$(cat \"" KISESSION_RT "/kisession.pid\" 2>/dev/null)\" 2>/dev/null",
      N_("Encerrar a sessao atual?")},
-    {N_("Trocar usuario"), "dm-tool", "dm-tool switch-to-greeter", N_("Trocar de usuario agora?")},
-    {N_("Bloquear tela"), "kilock", "kilock", N_("Bloquear a tela agora?")},
+    {N_("Trocar usuario"), POWER_ICON_SWITCH_USER, "dm-tool", "dm-tool switch-to-greeter", N_("Trocar de usuario agora?")},
+    {N_("Bloquear tela"), POWER_ICON_LOCK, "kilock", "kilock", N_("Bloquear a tela agora?")},
 };
 #define N_POWER_ACTIONS ((int)(sizeof(kPowerActions) / sizeof(kPowerActions[0])))
 
@@ -3339,6 +3360,116 @@ static void on_power_button_clicked(GtkWidget *btn, gpointer user_data)
     int idx = GPOINTER_TO_INT(user_data);
     hide_launcher();
     xisserve_power_action_run(idx, NULL);
+}
+
+/* The footer buttons are icon-only, right-aligned: a Cairo glyph in the
+ * theme fg per action (same treatment as the pin), with the action's
+ * name in the tooltip/accessible name instead of a text label. Drawn on
+ * an 18-unit grid scaled to the allocation. */
+static gboolean on_power_icon_expose(GtkWidget *w, GdkEventExpose *ev, gpointer user_data)
+{
+    int icon = GPOINTER_TO_INT(user_data);
+    cairo_t *cr = gdk_cairo_create(w->window);
+    gdk_cairo_region(cr, ev->region);
+    cairo_clip(cr);
+    /* No window of its own (see build_ui()): draw in the button's
+     * window at this widget's allocation, leaving the button's own
+     * background showing through. */
+    cairo_translate(cr, w->allocation.x, w->allocation.y);
+    cairo_rectangle(cr, 0, 0, w->allocation.width, w->allocation.height);
+    cairo_clip(cr);
+    double size = MIN(w->allocation.width, w->allocation.height);
+    cairo_translate(cr, (w->allocation.width - size) / 2.0, (w->allocation.height - size) / 2.0);
+    cairo_scale(cr, size / 18.0, size / 18.0);
+    /* Plain GTK2 buttons: the icon takes the GTK theme's own
+     * foreground for the button's state, like the pin. */
+    GtkWidget *btn = gtk_widget_get_parent(w);
+    GtkStateType state = btn ? GTK_WIDGET_STATE(btn) : GTK_STATE_NORMAL;
+    GdkColor *fgc = &w->style->fg[state];
+    double a = GTK_WIDGET_SENSITIVE(w) ? 1.0 : 0.45;
+    cairo_set_source_rgba(cr, fgc->red / 65535.0, fgc->green / 65535.0,
+                          fgc->blue / 65535.0, a);
+    cairo_set_line_width(cr, 1.6);
+    cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
+    cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+
+    switch (icon) {
+    case POWER_ICON_SHUTDOWN:
+        /* Open ring with the stem through its top gap. */
+        cairo_arc(cr, 9, 10, 5.6, -G_PI / 2 + 0.65, 3 * G_PI / 2 - 0.65);
+        cairo_stroke(cr);
+        cairo_move_to(cr, 9, 2.4);
+        cairo_line_to(cr, 9, 9.2);
+        cairo_stroke(cr);
+        break;
+    case POWER_ICON_REBOOT:
+        /* Clockwise circular arrow, head at the top pointing right. */
+        cairo_arc(cr, 9, 9.5, 5.5, -0.9, 3 * G_PI / 2 - 0.25);
+        cairo_stroke(cr);
+        cairo_move_to(cr, 6.6, 1.7);
+        cairo_line_to(cr, 9.6, 3.9);
+        cairo_line_to(cr, 6.8, 6.0);
+        cairo_stroke(cr);
+        break;
+    case POWER_ICON_SUSPEND: {
+        /* Crescent moon, opening right: outer arc down the left, inner
+         * arc back up. */
+        cairo_arc_negative(cr, 8.2, 9, 7.1, -1.0, 1.0);
+        cairo_arc(cr, 11.5, 9, 6.02, 1.66, 2 * G_PI - 1.66);
+        cairo_close_path(cr);
+        cairo_fill(cr);
+        break;
+    }
+    case POWER_ICON_LOGOUT:
+        /* Door frame open on the right, arrow leaving through it. */
+        cairo_move_to(cr, 10, 2.6);
+        cairo_line_to(cr, 3.2, 2.6);
+        cairo_line_to(cr, 3.2, 15.4);
+        cairo_line_to(cr, 10, 15.4);
+        cairo_stroke(cr);
+        cairo_move_to(cr, 6.8, 9);
+        cairo_line_to(cr, 15.2, 9);
+        cairo_move_to(cr, 12.2, 5.9);
+        cairo_line_to(cr, 15.4, 9);
+        cairo_line_to(cr, 12.2, 12.1);
+        cairo_stroke(cr);
+        break;
+    case POWER_ICON_SWITCH_USER:
+        /* Two silhouettes: the other user faded behind, this one in
+         * front at full strength. */
+        cairo_set_source_rgba(cr, fgc->red / 65535.0, fgc->green / 65535.0,
+                              fgc->blue / 65535.0, a * 0.5);
+        cairo_arc(cr, 12.4, 5.4, 2.3, 0, 2 * G_PI);
+        cairo_fill(cr);
+        cairo_move_to(cr, 8.8, 16);
+        cairo_curve_to(cr, 9.2, 12.2, 10.6, 10.4, 12.4, 10.4);
+        cairo_curve_to(cr, 14.2, 10.4, 15.6, 12.2, 16, 16);
+        cairo_close_path(cr);
+        cairo_fill(cr);
+        cairo_set_source_rgba(cr, fgc->red / 65535.0, fgc->green / 65535.0, fgc->blue / 65535.0, a);
+        cairo_arc(cr, 6.6, 6.2, 2.7, 0, 2 * G_PI);
+        cairo_fill(cr);
+        cairo_move_to(cr, 1.8, 16);
+        cairo_curve_to(cr, 2.2, 12.4, 4.0, 11.0, 6.6, 11.0);
+        cairo_curve_to(cr, 9.2, 11.0, 11.0, 12.4, 11.4, 16);
+        cairo_close_path(cr);
+        cairo_fill(cr);
+        break;
+    case POWER_ICON_LOCK:
+        /* Shackle over a rounded body, keyhole filled. */
+        cairo_arc(cr, 9, 8.6, 3.6, G_PI, 2 * G_PI);
+        cairo_stroke(cr);
+        pin_icon_rounded_rect(cr, 4, 8.6, 10, 7.4, 1.2);
+        cairo_stroke(cr);
+        cairo_arc(cr, 9, 11.7, 1.25, 0, 2 * G_PI);
+        cairo_fill(cr);
+        cairo_move_to(cr, 9, 12.4);
+        cairo_line_to(cr, 9, 14.2);
+        cairo_stroke(cr);
+        break;
+    }
+    cairo_destroy(cr);
+    return FALSE;
 }
 
 /* ---- control socket I/O -------------------------------------------------- */
@@ -4147,12 +4278,24 @@ static void build_ui(void)
     g_footer_sep = gtk_hseparator_new();
     gtk_box_pack_start(GTK_BOX(vbox), g_footer_sep, FALSE, FALSE, 0);
 
-    g_footer = gtk_hbox_new(TRUE, 2);
-    for (int i = 0; i < N_POWER_ACTIONS; i++) {
+    /* Icon-only buttons grouped at the right end: packing from the end
+     * in reverse action order keeps their left-to-right order while the
+     * empty space collects on the left. */
+    g_footer = gtk_hbox_new(FALSE, 2);
+    for (int i = N_POWER_ACTIONS - 1; i >= 0; i--) {
         if (!xisserve_power_action_visible(i)) continue;
-        GtkWidget *btn = gtk_button_new_with_label(_(kPowerActions[i].label));
+        GtkWidget *btn = gtk_button_new();
+        GtkWidget *icon = gtk_drawing_area_new();
+        gtk_widget_set_has_window(icon, FALSE);
+        gtk_widget_set_size_request(icon, 20, 20);
+        g_signal_connect(icon, "expose-event", G_CALLBACK(on_power_icon_expose),
+                         GINT_TO_POINTER(kPowerActions[i].icon));
+        gtk_container_add(GTK_CONTAINER(btn), icon);
+        g_footer_icons = g_list_prepend(g_footer_icons, icon);
+        gtk_widget_set_tooltip_text(btn, _(kPowerActions[i].label));
+        xisserve_a11y(btn, _(kPowerActions[i].label), NULL);
         g_signal_connect(btn, "clicked", G_CALLBACK(on_power_button_clicked), GINT_TO_POINTER(i));
-        gtk_box_pack_start(GTK_BOX(g_footer), btn, TRUE, TRUE, 0);
+        gtk_box_pack_end(GTK_BOX(g_footer), btn, FALSE, FALSE, 0);
     }
     gtk_box_pack_start(GTK_BOX(vbox), g_footer, FALSE, FALSE, 0);
 

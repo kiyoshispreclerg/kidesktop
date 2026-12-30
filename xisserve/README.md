@@ -16,8 +16,9 @@ invocation, quits itself if the xispanel that launched it dies, a
 categories pane (left) + results pane (right) split that collapses to a
 flat full-width search across every app while typing, favorites
 (right-click a result), icons (app icons plus a plugin's own), a footer
-of confirm-before-running power actions (shutdown/reboot/suspend/logout/
-switch-user/lock) each shown only if its backend is actually installed,
+of icon-only, right-aligned confirm-before-running power actions
+(shutdown/reboot/suspend/logout/switch-user/lock, named in each
+button's tooltip) each shown only if its backend is actually installed,
 and a results view that toggles between list and icon-grid ("Grade"/
 "Lista" button in the header; the last choice is remembered in
 `xisserve-state.conf`, `LAUNCHER grid` in `xisserve.conf` is only the
