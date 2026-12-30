@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: xisguard\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-01 14:01-0300\n"
+"POT-Creation-Date: 2026-12-30 19:42+0000\n"
 "PO-Revision-Date: 2026-10-01 14:01-0300\n"
 "Last-Translator: Automatically generated\n"
 "Language-Team: none\n"
@@ -17,189 +17,211 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-#: xisguard.c:71
+#: xisguard.c:77
 msgid "Allow"
 msgstr "Allow"
 
-#: xisguard.c:72
+#: xisguard.c:78
 msgid "Deny"
 msgstr "Deny"
 
-#: xisguard.c:73
+#: xisguard.c:79
 msgid "TRUST"
 msgstr "TRUST"
 
-#: xisguard.c:74
+#: xisguard.c:80
 msgid "Deny (session)"
 msgstr "Deny (session)"
 
-#: xisguard.c:75
+#: xisguard.c:81
 msgid "Allow (session)"
 msgstr "Allow (session)"
 
-#: xisguard.c:76
+#: xisguard.c:82
 msgid "Trust (session)"
 msgstr "Trust (session)"
 
-#: xisguard.c:77
+#: xisguard.c:83
 msgid "Allow EXACT"
 msgstr "Allow EXACT"
 
-#: xisguard.c:78
+#: xisguard.c:84
 msgid "Trust EXACT"
 msgstr "Trust EXACT"
 
-#: xisguard.c:79
+#: xisguard.c:85
 msgid "Allow EXACT (session)"
 msgstr "Allow EXACT (session)"
 
-#: xisguard.c:80
+#: xisguard.c:86
 msgid "Trust EXACT (session)"
 msgstr "Trust EXACT (session)"
 
-#: xisguard.c:121
+#: xisguard.c:127
 msgid "Use shared memory"
 msgstr "Use shared memory"
 
-#: xisguard.c:122
+#: xisguard.c:128
 msgid "Access clipboard"
 msgstr "Access clipboard"
 
-#: xisguard.c:123
+#: xisguard.c:129
 msgid "Access other windows"
 msgstr "Access other windows"
 
-#: xisguard.c:124
+#: xisguard.c:130
 msgid "Capture and draw to the screen"
 msgstr "Capture and draw to the screen"
 
-#: xisguard.c:125
+#: xisguard.c:131
 msgid "Record events - like keystrokes"
 msgstr "Record events - like keystrokes"
 
-#: xisguard.c:126
+#: xisguard.c:132
 msgid "Access cursor (mouse) image and position"
 msgstr "Access cursor (mouse) image and position"
 
-#: xisguard.c:127
+#: xisguard.c:133
 msgid "Grab mouse or keyboard"
 msgstr "Grab mouse or keyboard"
 
-#: xisguard.c:128
+#: xisguard.c:134
 msgid "Insert keystrokes"
 msgstr "Insert keystrokes"
 
-#: xisguard.c:129
+#: xisguard.c:135
 msgid "Register global hotkeys"
 msgstr "Register global hotkeys"
 
-#: xisguard.c:130
+#: xisguard.c:136
 msgid "Capture input - even when unfocused"
 msgstr "Capture input - even when unfocused"
 
-#: xisguard.c:131
+#: xisguard.c:137
 msgid "List and get properties of other windows"
 msgstr "List and get properties of other windows"
 
-#: xisguard.c:132
+#: xisguard.c:138
 msgid "Allow to steal a grab (for screensavers)"
 msgstr "Allow to steal a grab (for screensavers)"
 
-#: xisguard.c:133
+#: xisguard.c:139
 msgid "Move the mouse cursor"
 msgstr "Move the mouse cursor"
 
-#: xisguard.c:134
+#: xisguard.c:140
 msgid "Steal input focus"
 msgstr "Steal input focus"
 
-#: xisguard.c:135
+#: xisguard.c:141
 msgid "Change display configuration"
 msgstr "Change display configuration"
 
-#: xisguard.c:136
+#: xisguard.c:142
 msgid "Create overlay (transparent) window"
 msgstr "Create overlay (transparent) window"
 
-#: xisguard.c:153
+#: xisguard.c:159
 msgid "All the X server permissions"
 msgstr "All the X server permissions"
 
-#: xisguard.c:159
+#: xisguard.c:165
 msgid "UNKNOWN"
 msgstr "UNKNOWN"
 
-#: xisguard.c:945 xisguard.c:966 xisguard.c:1051 xisguard.c:1066
+#: xisguard.c:1418 xisguard.c:1439 xisguard.c:1524 xisguard.c:1539
 msgid "Permission"
 msgstr "Permission"
 
-#: xisguard.c:945 xisguard.c:966 xisguard.c:1051 xisguard.c:1066
+#: xisguard.c:1418 xisguard.c:1439 xisguard.c:1524 xisguard.c:1539
 msgid "Program"
 msgstr "Program"
 
-#: xisguard.c:2183
+#: xisguard.c:1759
+msgid "Xnotify protection is DISABLED."
+msgstr "Xnotify protection is DISABLED."
+
+#: xisguard.c:1760
+msgid "It is re-enabled automatically if XisGuard stops or is closed."
+msgstr "It is re-enabled automatically if XisGuard stops or is closed."
+
+#: xisguard.c:1776 xisguard.c:1778
+msgid "Re-enable Xnotify"
+msgstr "Re-enable Xnotify"
+
+#: xisguard.c:1777 xisguard.c:1779
+msgid "Keep disabled"
+msgstr "Keep disabled"
+
+#: xisguard.c:3352
 #, c-format
 msgid "Usage: %s [options]\n"
 msgstr "Usage: %s [options]\n"
 
-#: xisguard.c:2184
+#: xisguard.c:3353
 msgid "Options:"
 msgstr "Options:"
 
-#: xisguard.c:2185
+#: xisguard.c:3354
 msgid "Do not send SIGSTOP/SIGCONT"
 msgstr "Do not send SIGSTOP/SIGCONT"
 
-#: xisguard.c:2186
+#: xisguard.c:3355
 msgid ""
 "No dialog prompts (xisserve/zenity); deny all unauthorized processes for the "
 "current session"
-msgstr "No dialog prompts (xisserve/zenity); deny all unauthorized processes for the current session"
+msgstr ""
+"No dialog prompts (xisserve/zenity); deny all unauthorized processes for the "
+"current session"
 
-#: xisguard.c:2187
+#: xisguard.c:3356
 msgid "Kill (SIGKILL) all unauthorized processes immediately"
 msgstr "Kill (SIGKILL) all unauthorized processes immediately"
 
-#: xisguard.c:2188
+#: xisguard.c:3357
 msgid "Disable perms.conf; permanent Allow/Trust choices are written"
 msgstr "Disable perms.conf; permanent Allow/Trust choices are written"
 
-#: xisguard.c:2189
+#: xisguard.c:3358
 msgid "to the X server's own xnotify.conf.d instead (via polkit)"
 msgstr "to the X server's own xnotify.conf.d instead (via polkit)"
 
-#: xisguard.c:2190
+#: xisguard.c:3359
 msgid "Base config directory (default: ~/.config/xisguard)"
 msgstr "Base config directory (default: ~/.config/xisguard)"
 
-#: xisguard.c:2191
+#: xisguard.c:3360
 msgid "Verbosity level (0-4)"
 msgstr "Verbosity level (0-4)"
 
-#: xisguard.c:2192
+#: xisguard.c:3361
 msgid "Always allow ACTION for any program (overrides perms.conf)"
 msgstr "Always allow ACTION for any program (overrides perms.conf)"
 
-#: xisguard.c:2193
+#: xisguard.c:3362
 msgid "Always deny  ACTION for any program (overrides perms.conf)"
 msgstr "Always deny  ACTION for any program (overrides perms.conf)"
 
-#: xisguard.c:2194
+#: xisguard.c:3363
 msgid "Can be repeated. ACTION: ATTACH SELECTION COMPOSITE SCREEN"
 msgstr "Can be repeated. ACTION: ATTACH SELECTION COMPOSITE SCREEN"
 
-#: xisguard.c:2195
+#: xisguard.c:3364
 msgid "RECORD CURSOR INPUT_GRAB INPUT_INJECT HOTKEY INPUT"
 msgstr "RECORD CURSOR INPUT_GRAB INPUT_INJECT HOTKEY INPUT"
 
-#: xisguard.c:2196
+#: xisguard.c:3365
 msgid "MANAGE GRAB_OVERRIDE WARP FOCUS RANDR OVERLAY ALL"
 msgstr "MANAGE GRAB_OVERRIDE WARP FOCUS RANDR OVERLAY ALL"
 
-#: xisguard.c:2197
+#: xisguard.c:3366
+msgid "Stop the running instance (SIGTERM) and take its place"
+msgstr "Stop the running instance (SIGTERM) and take its place"
+
+#: xisguard.c:3367
 msgid "Print version and exit"
 msgstr "Print version and exit"
 
-#: xisguard.c:2198
+#: xisguard.c:3368
 msgid "Show this help"
 msgstr "Show this help"
