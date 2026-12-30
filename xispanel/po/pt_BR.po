@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: xispanel\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-17 11:28-0300\n"
+"POT-Creation-Date: 2026-12-30 19:36+0000\n"
 "PO-Revision-Date: 2026-10-01 17:50-0300\n"
 "Last-Translator: Automatically generated\n"
 "Language-Team: none\n"
@@ -26,22 +26,22 @@ msgstr "Clicar"
 msgid "Painel %s"
 msgstr "Painel %s"
 
-#: audio_events.c:102
+#: audio_events.c:159
 #, c-format
 msgid "Volume: %d%%"
 msgstr "Volume: %d%%"
 
-#: audio_events.c:102
+#: audio_events.c:159
 #, c-format
 msgid "Volume: mudo"
 msgstr "Volume: mudo"
 
-#: audio_events.c:113
+#: audio_events.c:169
 #, c-format
 msgid "Saida de audio: %s"
 msgstr "Saída de áudio: %s"
 
-#: audio_events.c:125
+#: audio_events.c:185
 #, c-format
 msgid "Entrada de audio: %s"
 msgstr "Entrada de áudio: %s"
@@ -54,79 +54,79 @@ msgstr "Concluído"
 msgid "Falhou"
 msgstr "Falhou"
 
-#: jobviewd.c:523
+#: jobviewd.c:526
 msgid "O aplicativo fechou inesperadamente"
 msgstr "O aplicativo fechou inesperadamente"
 
-#: keynav.c:159
+#: keynav.c:167
 msgid "Area de trabalho"
 msgstr "Área de trabalho"
 
-#: keynav.c:159
+#: keynav.c:167
 msgid "Lancador"
 msgstr "Lançador"
 
-#: keynav.c:160
+#: keynav.c:168
 msgid "Relogio"
 msgstr "Relógio"
 
-#: keynav.c:160
+#: keynav.c:168
 msgid "Tarefa"
 msgstr "Tarefa"
 
-#: keynav.c:161
+#: keynav.c:169
 msgid "Bandeja"
 msgstr "Bandeja"
 
-#: keynav.c:161
+#: keynav.c:169
 msgid "Volume"
 msgstr "Volume"
 
-#: keynav.c:162
+#: keynav.c:170
 msgid "Janela ativa"
 msgstr "Janela ativa"
 
-#: keynav.c:162
+#: keynav.c:170
 msgid "Mais"
 msgstr "Mais"
 
-#: keynav.c:163
+#: keynav.c:171
 msgid "Menu de programas"
 msgstr "Menu de programas"
 
-#: keynav.c:163
+#: keynav.c:171
 msgid "Menu global"
 msgstr "Menu global"
 
-#: keynav.c:164
+#: keynav.c:172
 msgid "Notificacoes"
 msgstr "Notificações"
 
-#: keynav.c:164
+#: keynav.c:172
 msgid "Pasta"
 msgstr "Pasta"
 
-#: keynav.c:165
+#: keynav.c:173
 msgid "Armazenamento"
 msgstr "Armazenamento"
 
-#: keynav.c:165
+#: keynav.c:173
 msgid "Rede"
 msgstr "Rede"
 
-#: keynav.c:166
+#: keynav.c:174
 msgid "Area de transferencia"
 msgstr "Área de transferência"
 
-#: keynav.c:166
+#: keynav.c:174
 msgid "Energia"
 msgstr "Energia"
 
-#: keynav.c:167
+#: keynav.c:175
 msgid "Monitor"
 msgstr "Monitor"
 
-#: menu.c:1073
+#: menu.c:1110
 #, c-format
 msgid "Configurar painéis"
 msgstr "Configurar painéis"
@@ -141,58 +141,63 @@ msgstr "Novo dispositivo: %s (%s)"
 msgid "%s desmontado — pode remover com segurança"
 msgstr "%s desmontado — pode remover com segurança"
 
-#: toast.c:913
+#: toast.c:1002
 msgid "Pausado"
 msgstr "Pausado"
 
-#: toast.c:932
+#: toast.c:1021
 msgid "Pausar"
 msgstr "Pausar"
 
-#: toast.c:932
+#: toast.c:1021
 msgid "Retomar"
 msgstr "Retomar"
 
-#: toast.c:937
+#: toast.c:1026 xispanel.c:4539
 msgid "Cancelar"
 msgstr "Cancelar"
 
-#: widgets/clock.c:329
+#: widgets/clock.c:362
 msgid "Configurações de data e hora…"
 msgstr "Configurações de data e hora…"
 
-#: widgets/clock.c:330
+#: widgets/clock.c:363
 msgid "Configurações de eventos…"
 msgstr "Configurações de eventos…"
 
-#: widgets/energy.c:190
+#: widgets/energy.c:262
+#, c-format
+msgid "Bateria fraca: %s, %d%%"
+msgstr "Bateria fraca: %s, %d%%"
+
+#: widgets/energy.c:264
 #, c-format
 msgid "Bateria fraca: %d%%"
 msgstr "Bateria fraca: %d%%"
 
-#: widgets/energy.c:342
+#: widgets/energy.c:435
 msgid "carregando"
 msgstr "carregando"
 
-#: widgets/energy.c:343
+#: widgets/energy.c:436
 msgid "descarregando"
 msgstr "descarregando"
 
-#: widgets/energy.c:344
+#: widgets/energy.c:437
 msgid "completa"
 msgstr "completa"
 
-#: widgets/energy.c:359
+#: widgets/energy.c:452
 #, c-format
 msgid "Bateria: %d%% (%s)"
 msgstr "Bateria: %d%% (%s)"
 
-#: widgets/energy.c:361
+#: widgets/energy.c:454
 #, c-format
 msgid "Bateria: %d%%"
 msgstr "Bateria: %d%%"
 
-#: widgets/energy.c:364
+#: widgets/energy.c:457
 #, c-format
 msgid "Brilho e luz noturna"
 msgstr "Brilho e luz noturna"
@@ -207,17 +212,17 @@ msgstr "Abrir esta pasta"
 msgid "Abrir terminal aqui"
 msgstr "Abrir terminal aqui"
 
-#: widgets/globalmenu.c:411 widgets/globalmenu.c:419 widgets/globalmenu.c:421
+#: widgets/globalmenu.c:425 widgets/globalmenu.c:433 widgets/globalmenu.c:435
 #, c-format
 msgid "Sem menu"
 msgstr "Sem menu"
 
-#: widgets/globalmenu.c:419
+#: widgets/globalmenu.c:433
 #, c-format
 msgid "%s de %s"
 msgstr "%s de %s"
 
-#: widgets/globalmenu.c:419 widgets/globalmenu.c:421
+#: widgets/globalmenu.c:433 widgets/globalmenu.c:435
 msgid "Menu"
 msgstr "Menu"
 
@@ -250,115 +255,320 @@ msgstr "Temperatura da CPU"
 msgid "Temperatura da GPU"
 msgstr "Temperatura da GPU"
 
-#: widgets/notif.c:318
+#: widgets/notif.c:327
 #, c-format
 msgid "Sem notificações não lidas"
 msgstr "Sem notificações não lidas"
 
-#: widgets/notif.c:320
+#: widgets/notif.c:329
 #, c-format
 msgid "1 notificação não lida"
 msgstr "1 notificação não lida"
 
-#: widgets/notif.c:322
+#: widgets/notif.c:331
 #, c-format
 msgid "%d notificações não lidas"
 msgstr "%d notificações não lidas"
 
-#: widgets/notif.c:330
+#: widgets/notif.c:339
 #, c-format
 msgid "1 operação em andamento"
 msgstr "1 operação em andamento"
 
-#: widgets/notif.c:332
+#: widgets/notif.c:341
 #, c-format
 msgid "%d operações em andamento"
 msgstr "%d operações em andamento"
 
-#: widgets/notif.c:369
+#: widgets/notif.c:378
 #, c-format
 msgid "Sem notificações"
 msgstr "Sem notificações"
 
-#: widgets/pager.c:711 widgets/tasklist.c:2551 widgets/winctl.c:814
+#: widgets/pager.c:828 widgets/tasklist.c:3386 widgets/winctl.c:919
 msgid "Configurações de janelas…"
 msgstr "Configurações de janelas…"
 
-#: widgets/tasklist.c:2055 widgets/winctl.c:697 widgets/winctl.c:800
+#: widgets/tasklist.c:2447
+#, c-format
+msgid "Abrir em container"
+msgstr "Abrir em container"
+
+#: widgets/tasklist.c:2465
+#, c-format
+msgid "Anônimo (anon)"
+msgstr "Anônimo (anon)"
+
+#: widgets/tasklist.c:2467
+#, c-format
+msgid "Novo container: %s"
+msgstr "Novo container: %s"
+
+#: widgets/tasklist.c:2544 widgets/winctl.c:795 widgets/winctl.c:905
 msgid "Minimizar"
 msgstr "Minimizar"
 
-#: widgets/tasklist.c:2055 widgets/winctl.c:697 widgets/winctl.c:800
+#: widgets/tasklist.c:2544 widgets/winctl.c:795 widgets/winctl.c:905
 msgid "Restaurar"
 msgstr "Restaurar"
 
-#: widgets/tasklist.c:2058 widgets/winctl.c:700 widgets/winctl.c:803
+#: widgets/tasklist.c:2548 widgets/winctl.c:798 widgets/winctl.c:908
 msgid "Maximizar"
 msgstr "Maximizar"
 
-#: widgets/tasklist.c:2058 widgets/winctl.c:700 widgets/winctl.c:803
+#: widgets/tasklist.c:2548 widgets/winctl.c:798 widgets/winctl.c:908
 msgid "Restaurar tamanho"
 msgstr "Restaurar tamanho"
 
-#: widgets/tasklist.c:2061
+#: widgets/tasklist.c:2552
 #, c-format
 msgid "Mover"
 msgstr "Mover"
 
-#: widgets/tasklist.c:2064 widgets/winctl.c:708 widgets/winctl.c:806
+#: widgets/tasklist.c:2556 widgets/winctl.c:806 widgets/winctl.c:911
 #, c-format
 msgid "Fechar"
 msgstr "Fechar"
 
-#: widgets/tasklist.c:2069 widgets/tasklist.c:2451
+#: widgets/tasklist.c:2563 widgets/tasklist.c:2999
 #, c-format
 msgid "Desafixar"
 msgstr "Desafixar"
 
-#: widgets/tasklist.c:2069
+#: widgets/tasklist.c:2563
 msgid "Fixar"
 msgstr "Fixar"
 
-#: widgets/tasklist.c:2072
+#: widgets/tasklist.c:2567
 #, c-format
 msgid "Abrir nova instância"
 msgstr "Abrir nova instância"
 
-#: widgets/tasklist.c
+#: widgets/tasklist.c:2571
+#, c-format
 msgid "Ocultar da captura de tela"
 msgstr "Ocultar da captura de tela"
 
-#: widgets/tasklist.c:2448
+#: widgets/tasklist.c:2577
+msgid "Reativar o som"
+msgstr "Reativar o som"
+
+#: widgets/tasklist.c:2577
+msgid "Silenciar"
+msgstr "Silenciar"
+
+#: widgets/tasklist.c:2995
 #, c-format
 msgid "Abrir"
 msgstr "Abrir"
 
-#: widgets/tasklist.c:2540
+#: widgets/tasklist.c:3099
 msgid "Rolar para a esquerda"
 msgstr "Rolar para a esquerda"
 
-#: widgets/tasklist.c:2544
+#: widgets/tasklist.c:3099
+msgid "Rolar para cima"
+msgstr "Rolar para cima"
+
+#: widgets/tasklist.c:3103
 msgid "Rolar para a direita"
 msgstr "Rolar para a direita"
 
-#: widgets/winctl.c:704
+#: widgets/tasklist.c:3103
+msgid "Rolar para baixo"
+msgstr "Rolar para baixo"
+
+#: widgets/winctl.c:802
 msgid "Remover de todas as áreas de trabalho"
 msgstr "Remover de todas as áreas de trabalho"
 
-#: widgets/winctl.c:705
+#: widgets/winctl.c:803
 msgid "Fixar em todas as áreas de trabalho"
 msgstr "Fixar em todas as áreas de trabalho"
+
+#: widgets/xisguard.c:159
+msgid "XisGuard não está em execução"
+msgstr "XisGuard não está em execução"
+
+#: widgets/xisguard.c:162 xisguard_events.c:151
+msgid "Proteção DESLIGADA"
+msgstr "Proteção DESLIGADA"
+
+#: widgets/xisguard.c:164
+msgid "Modo permissivo (tudo liberado, só registrando)"
+msgstr "Modo permissivo (tudo liberado, só registrando)"
+
+#: widgets/xisguard.c:164
+msgid "Proteção ativa"
+msgstr "Proteção ativa"
+
+#: widgets/xisguard.c:180
+#, c-format
+msgid "%s pediu: %s (%s)"
+msgstr "%s pediu: %s (%s)"
+
+#: widgets/xisguard.c:212
+#, c-format
+msgid "%d programa ignorado usando"
+msgstr "%d programa ignorado usando"
+
+#: widgets/xisguard.c:212
+#, c-format
+msgid "%d programas ignorados usando"
+msgstr "%d programas ignorados usando"
+
+#: widgets/xisguard.c:278
+msgid "Desativar temporariamente"
+msgstr "Desativar temporariamente"
+
+#: widgets/xisguard.c:278
+msgid "Reativar proteção"
+msgstr "Reativar proteção"
+
+#: widgets/xisguard.c:281
+msgid "Desligar modo permissivo"
+msgstr "Desligar modo permissivo"
+
+#: widgets/xisguard.c:281
+msgid "Modo permissivo (liberar tudo)"
+msgstr "Modo permissivo (liberar tudo)"
+
+#: widgets/xisguard.c:283
+msgid "Configurar XisGuard…"
+msgstr "Configurar XisGuard…"
 
 #: widgets/xisserve.c:59
 #, c-format
 msgid "Applications"
 msgstr "Aplicativos"
 
-#: widgets/xisserve.c:260
+#: widgets/xisserve.c:283
 msgid "Configurações do menu de programas…"
 msgstr "Configurações do menu de programas…"
 
-#: xispanel.c:5075
+#: xisguard_events.c:127
+msgid "Modo permissivo"
+msgstr "Modo permissivo"
+
+#: xisguard_events.c:128
+msgid "Tudo liberado, mas o XisGuard continua registrando quem usa o quê"
+msgstr "Tudo liberado, mas o XisGuard continua registrando quem usa o quê"
+
+#: xisguard_events.c:131
+msgid "Modo permissivo desligado"
+msgstr "Modo permissivo desligado"
+
+#: xisguard_events.c:131 xisguard_events.c:148
+msgid "XisGuard"
+msgstr "XisGuard"
+
+#: xisguard_events.c:148
+msgid "Proteção Xnotify reativada"
+msgstr "Proteção Xnotify reativada"
+
+#: xisguard_events.c:152
+msgid "Reativa sozinha se o XisGuard parar"
+msgstr "Reativa sozinha se o XisGuard parar"
+
+#: xisguard_events.c:163
+msgid "usa memória compartilhada"
+msgstr "usa memória compartilhada"
+
+#: xisguard_events.c:164
+msgid "acessa a área de transferência"
+msgstr "acessa a área de transferência"
+
+#: xisguard_events.c:165
+msgid "acessa outras janelas"
+msgstr "acessa outras janelas"
+
+#: xisguard_events.c:166
+msgid "captura a tela"
+msgstr "captura a tela"
+
+#: xisguard_events.c:167
+msgid "grava eventos (teclas)"
+msgstr "grava eventos (teclas)"
+
+#: xisguard_events.c:168
+msgid "lê o cursor do mouse"
+msgstr "lê o cursor do mouse"
+
+#: xisguard_events.c:169
+msgid "captura mouse/teclado"
+msgstr "captura mouse/teclado"
+
+#: xisguard_events.c:170
+msgid "insere teclas"
+msgstr "insere teclas"
+
+#: xisguard_events.c:171
+msgid "registra atalhos globais"
+msgstr "registra atalhos globais"
+
+#: xisguard_events.c:172
+msgid "captura entrada sem foco"
+msgstr "captura entrada sem foco"
+
+#: xisguard_events.c:173
+msgid "lista outras janelas"
+msgstr "lista outras janelas"
+
+#: xisguard_events.c:174
+msgid "toma o controle de entrada"
+msgstr "toma o controle de entrada"
+
+#: xisguard_events.c:175
+msgid "move o cursor do mouse"
+msgstr "move o cursor do mouse"
+
+#: xisguard_events.c:176
+msgid "rouba o foco"
+msgstr "rouba o foco"
+
+#: xisguard_events.c:177
+msgid "altera a configuração das telas"
+msgstr "altera a configuração das telas"
+
+#: xisguard_events.c:178
+msgid "cria janela sobreposta"
+msgstr "cria janela sobreposta"
+
+#: xisguard_events.c:234
+#, c-format
+msgid "%s não será mais mostrado"
+msgstr "%s não será mais mostrado"
+
+#: xisguard_events.c:235
+msgid "Desfazer"
+msgstr "Desfazer"
+
+#: xisguard_events.c:235
+msgid "Programa ignorado"
+msgstr "Programa ignorado"
+
+#: xisguard_events.c:304 xisguard_events.c:314
+msgid "Ignorar este programa"
+msgstr "Ignorar este programa"
+
+#: xisguard_events.c:304 xisguard_events.c:314
+msgid "Uso constante detectado"
+msgstr "Uso constante detectado"
+
+#: xispanel.c:4516
+#, c-format
+msgid "Remover o painel '%s'?"
+msgstr "Remover o painel '%s'?"
+
+#: xispanel.c:4517
+msgid "Os widgets dele também serão apagados."
+msgstr "Os widgets dele também serão apagados."
+
+#: xispanel.c:4539
+msgid "Remover"
+msgstr "Remover"
+
+#: xispanel.c:6948
 #, c-format
 msgid ""
 "usage: %s [options]\n"
@@ -383,15 +593,12 @@ msgstr ""
 "um já estiver ativo). Painéis/widgets/tema são configurados em\n"
 "$XDG_CONFIG_HOME/xispanel.conf -- veja PROTOCOL.md.\n"
 
-#: xispanel.c:5146
+#: xispanel.c:7019
 #, c-format
 msgid "xispanel: unknown option '%s'\n"
 msgstr "xispanel: opção desconhecida '%s'\n"
 
-#: xispanel.c:5166
+#: xispanel.c:7039
 #, c-format
 msgid "xispanel: already running\n"
 msgstr "xispanel: já está em execução\n"
-
-msgid "Bateria fraca: %s, %d%%"
-msgstr "Bateria fraca: %s, %d%%"
