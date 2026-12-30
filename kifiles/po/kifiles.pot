@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: kifiles\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-10 00:36-0300\n"
+"POT-Creation-Date: 2026-12-30 19:37+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -22,12 +22,28 @@ msgstr ""
 msgid "Invalid command"
 msgstr ""
 
-#: ../shared/xis_appchooser.c:139
+#: ../shared/xis_appchooser.c:140
 msgid "Open With"
 msgstr ""
 
-#: ../shared/xis_appchooser.c:169
+#: ../shared/xis_appchooser.c:170
 msgid "Filter the list, or type a command to run instead:"
+msgstr ""
+
+#: ../shared/xis_appchooser.c:179
+msgid "_Remember this association"
+msgstr ""
+
+#: ../shared/xis_appchooser.c:181
+msgid "Make the chosen application the default for this file type"
+msgstr ""
+
+#: ../shared/xis_jobview.c:145
+msgid "Source"
+msgstr ""
+
+#: ../shared/xis_jobview.c:149
+msgid "Destination"
 msgstr ""
 
 #: kf_actions.c:324 kf_actions.c:331
@@ -58,38 +74,30 @@ msgstr ""
 msgid "Click to type a location"
 msgstr ""
 
-#: kf_dnd.c:87
+#: kf_dnd.c:93
 #, c-format
 msgid "Link to %s"
 msgstr ""
 
-#: kf_dnd.c:88
+#: kf_dnd.c:94
 #, c-format
 msgid "Link to %s (%d)"
 msgstr ""
 
-#: kf_dnd.c:130
+#: kf_dnd.c:136
 msgid "_Move Here"
 msgstr ""
 
-#: kf_dnd.c:131
+#: kf_dnd.c:137
 msgid "_Copy Here"
 msgstr ""
 
-#: kf_dnd.c:132
+#: kf_dnd.c:138
 msgid "Create _Link Here"
 msgstr ""
 
-#: kf_dnd.c:141
+#: kf_dnd.c:147
 msgid "C_ancel"
-msgstr ""
-
-#: kf_jobview.c:147
-msgid "Source"
-msgstr ""
-
-#: kf_jobview.c:151
-msgid "Destination"
 msgstr ""
 
 #: kf_ops.c:117
@@ -131,7 +139,7 @@ msgstr ""
 msgid "Some items could not be processed"
 msgstr ""
 
-#: kf_ops.c:619 kf_props.c:285
+#: kf_ops.c:619 kf_props.c:286
 msgid "The administrator command failed."
 msgstr ""
 
@@ -149,7 +157,8 @@ msgstr ""
 msgid "Could not delete"
 msgstr ""
 
-#: kf_ops.c:660 kf_ops.c:1202
+#: kf_ops.c:660 kf_ops.c:1202 kf_ops.c:1253 kf_ops.c:1261 kf_ops.c:1296
+#: kf_ops.c:1317 kf_ops.c:1326
 msgid "Could not create the file"
 msgstr ""
 
@@ -269,7 +278,7 @@ msgstr ""
 msgid "New Folder"
 msgstr ""
 
-#: kf_ops.c:1173
+#: kf_ops.c:1173 kf_ops.c:1231 kf_ops.c:1287
 msgid "File name:"
 msgstr ""
 
@@ -277,39 +286,79 @@ msgstr ""
 msgid "Folder name:"
 msgstr ""
 
-#: kf_ops.c:1272
+#: kf_ops.c:1219
+msgid "Pasted Text.txt"
+msgstr ""
+
+#: kf_ops.c:1231
+msgid "Paste Text"
+msgstr ""
+
+#: kf_ops.c:1275
+msgid "Pasted Image.png"
+msgstr ""
+
+#: kf_ops.c:1287
+msgid "Paste Image"
+msgstr ""
+
+#: kf_ops.c:1393
 msgid "original location unknown"
 msgstr ""
 
-#: kf_ops.c:1341
+#: kf_ops.c:1462
 msgid "not found in the trash"
 msgstr ""
 
-#: kf_pane.c:401
-msgid "This folder is empty."
-msgstr ""
-
-#: kf_pane.c:457
-msgid "Could not mount this location."
-msgstr ""
-
-#: kf_pane.c:1513
-msgid "Name"
-msgstr ""
-
-#: kf_pane.c:1528
+#: kf_pane.c:226
 msgid "Size"
 msgstr ""
 
-#: kf_pane.c:1529
+#: kf_pane.c:227
 msgid "Modified"
 msgstr ""
 
-#: kf_pane.c:1530
+#: kf_pane.c:228
 msgid "Type"
 msgstr ""
 
-#: kf_pane.c:1561
+#: kf_pane.c:229
+msgid "Extension"
+msgstr ""
+
+#: kf_pane.c:230
+msgid "Created"
+msgstr ""
+
+#: kf_pane.c:231
+msgid "Accessed"
+msgstr ""
+
+#: kf_pane.c:232
+msgid "Owner"
+msgstr ""
+
+#: kf_pane.c:233 kf_props.c:845
+msgid "Permissions"
+msgstr ""
+
+#: kf_pane.c:234
+msgid "Link Target"
+msgstr ""
+
+#: kf_pane.c:595
+msgid "This folder is empty."
+msgstr ""
+
+#: kf_pane.c:651
+msgid "Could not mount this location."
+msgstr ""
+
+#: kf_pane.c:1870
+msgid "Name"
+msgstr ""
+
+#: kf_pane.c:1923
 msgid "Filter:"
 msgstr ""
 
@@ -367,7 +416,7 @@ msgstr ""
 msgid "_Mount"
 msgstr ""
 
-#: kf_places.c:520 kifiles.c:1341
+#: kf_places.c:520 kifiles.c:1747
 msgid "_Open"
 msgstr ""
 
@@ -383,88 +432,88 @@ msgstr ""
 msgid "Remove _Bookmark"
 msgstr ""
 
-#: kf_props.c:21
+#: kf_props.c:22
 msgid "(varied)"
 msgstr ""
 
-#: kf_props.c:171
+#: kf_props.c:172
 msgid "Group:"
 msgstr ""
 
-#: kf_props.c:171
+#: kf_props.c:172
 msgid "Owner:"
-msgstr ""
-
-#: kf_props.c:182
-#, c-format
-msgid "Owner (%s)"
 msgstr ""
 
 #: kf_props.c:183
 #, c-format
-msgid "Group (%s)"
+msgid "Owner (%s)"
 msgstr ""
 
 #: kf_props.c:184
-msgid "Everyone else"
+#, c-format
+msgid "Group (%s)"
 msgstr ""
 
 #: kf_props.c:185
-msgid "Allow running as a program / entering the folder"
+msgid "Everyone else"
 msgstr ""
 
 #: kf_props.c:186
-msgid "Allow entering the folder and listing its contents"
+msgid "Allow running as a program / entering the folder"
 msgstr ""
 
 #: kf_props.c:187
+msgid "Allow entering the folder and listing its contents"
+msgstr ""
+
+#: kf_props.c:188
 msgid "Allow running as a program"
 msgstr ""
 
-#: kf_props.c:188
+#: kf_props.c:189
 msgid "No access"
 msgstr ""
 
-#: kf_props.c:188
+#: kf_props.c:189
 msgid "Read and write"
 msgstr ""
 
-#: kf_props.c:188
+#: kf_props.c:189
 msgid "Read only"
 msgstr ""
 
-#: kf_props.c:188
+#: kf_props.c:189
 msgid "Write only"
 msgstr ""
 
-#: kf_props.c:223
+#: kf_props.c:224
 msgid "Apply to all items inside the folders"
 msgstr ""
 
-#: kf_props.c:227
+#: kf_props.c:228
 msgid ""
 "\"(varied)\" means the selected items differ. Leave it alone to keep each "
 "item's current value, or pick one to set it on all of them."
 msgstr ""
 
-#: kf_props.c:234
+#: kf_props.c:235
 msgid ""
 "You are not the owner of some of these items. The administrator password "
 "will be asked to apply changes."
 msgstr ""
 
-#: kf_props.c:284
+#: kf_props.c:285
 msgid "Could not change the permissions"
 msgstr ""
 
-#: kf_props.c:348
+#: kf_props.c:349
 msgid ""
 "The items inside have different permissions from one another. Applying the "
 "same permissions to all of them may not be a good idea.\n"
 "\n"
 msgstr ""
 
-#: kf_props.c:351
+#: kf_props.c:352
 #, c-format
 msgid ""
 "%u item belongs to another user. Changing it needs administrator access, and "
@@ -477,7 +526,7 @@ msgid_plural ""
 msgstr[0] ""
 msgstr[1] ""
 
-#: kf_props.c:360
+#: kf_props.c:361
 #, c-format
 msgid ""
 "%u folder could not be read and its contents will be skipped.\n"
@@ -488,453 +537,537 @@ msgid_plural ""
 msgstr[0] ""
 msgstr[1] ""
 
-#: kf_props.c:367
+#: kf_props.c:368
 msgid ""
 "If you continue, the administrator password will be asked, and used only for "
 "the items that are not yours."
 msgstr ""
 
-#: kf_props.c:370
+#: kf_props.c:371
 msgid "Do you want to continue?"
 msgstr ""
 
-#: kf_props.c:372
+#: kf_props.c:373
 msgid "Apply to everything inside?"
 msgstr ""
 
-#: kf_props.c:375
+#: kf_props.c:376
 msgid "Continue"
 msgstr ""
 
-#: kf_props.c:420
+#: kf_props.c:421
 #, c-format
 msgid "There is no user called \"%s\"."
 msgstr ""
 
-#: kf_props.c:430
+#: kf_props.c:431
 #, c-format
 msgid "There is no group called \"%s\"."
 msgstr ""
 
-#: kf_props.c:533
+#: kf_props.c:534
 msgid "Administrator access is needed"
 msgstr ""
 
-#: kf_props.c:535
+#: kf_props.c:536
 msgid ""
 "Some of these changes need permissions you do not have. Apply them as "
 "administrator? You will be asked for the password."
 msgstr ""
 
-#: kf_props.c:537
+#: kf_props.c:538
 msgid "Apply as administrator"
 msgstr ""
 
-#: kf_props.c:659 kifiles.c:29
+#: kf_props.c:660 kifiles.c:43
 #, c-format
 msgid "%u folder"
 msgid_plural "%u folders"
 msgstr[0] ""
 msgstr[1] ""
 
-#: kf_props.c:660 kifiles.c:30
+#: kf_props.c:661 kifiles.c:44
 #, c-format
 msgid "%u file"
 msgid_plural "%u files"
 msgstr[0] ""
 msgstr[1] ""
 
-#: kf_props.c:661
+#: kf_props.c:662
 #, c-format
 msgid "Total size: %s (%s, %s)"
 msgstr ""
 
-#: kf_props.c:662
+#: kf_props.c:663
 #, c-format
 msgid "Calculating... (%s so far, %s, %s)"
 msgstr ""
 
-#: kf_props.c:699
+#: kf_props.c:700
 msgid "Calculating..."
 msgstr ""
 
-#: kf_props.c:706
+#: kf_props.c:707
 msgid "Size unavailable"
 msgstr ""
 
-#: kf_props.c:731
+#: kf_props.c:749
+msgid "(no default application)"
+msgstr ""
+
+#: kf_props.c:762 kifiles.c:1432
+msgid "Could not change the default application"
+msgstr ""
+
+#: kf_props.c:790
+msgid "Opens with:"
+msgstr ""
+
+#: kf_props.c:796
+msgid "_Change..."
+msgstr ""
+
+#: kf_props.c:802
+#, c-format
+msgid "Applies to every %s file."
+msgstr ""
+
+#: kf_props.c:820
 msgid "Properties"
 msgstr ""
 
-#: kf_props.c:750
+#: kf_props.c:843
 msgid "General"
 msgstr ""
 
-#: kf_props.c:752
-msgid "Permissions"
-msgstr ""
-
-#: kf_tabs.c:100
+#: kf_tabs.c:235
 msgid "Close tab (Ctrl+W)"
 msgstr ""
 
-#: kf_tabs.c:235 kifiles.c:1334
+#: kf_tabs.c:386 kifiles.c:1740
 msgid "New _Tab"
 msgstr ""
 
-#: kf_tabs.c:237 kifiles.c:1336
+#: kf_tabs.c:388 kifiles.c:1742
 msgid "_Detach Tab"
 msgstr ""
 
-#: kf_tabs.c:239
+#: kf_tabs.c:390
 msgid "Close _Other Tabs"
 msgstr ""
 
-#: kf_tabs.c:240 kifiles.c:1335
+#: kf_tabs.c:391 kifiles.c:1741
 msgid "_Close Tab"
 msgstr ""
 
-#: kifiles.c:51
+#: kifiles.c:34
+#, c-format
+msgid "%u symlink"
+msgid_plural "%u symlinks"
+msgstr[0] ""
+msgstr[1] ""
+
+#: kifiles.c:65
 #, c-format
 msgid "%u item selected"
 msgid_plural "%u items selected"
 msgstr[0] ""
 msgstr[1] ""
 
-#: kifiles.c:57
+#: kifiles.c:67
+#, c-format
+msgid "%s -- %s -- symlink to %s"
+msgstr ""
+
+#: kifiles.c:74
 msgid "Loading..."
 msgstr ""
 
-#: kifiles.c:107
+#: kifiles.c:125
 #, c-format
 msgid "%s free of %s"
 msgstr ""
 
-#: kifiles.c:270 kifiles.c:1073
+#: kifiles.c:293 kifiles.c:1415
 msgid "Could not open the file"
 msgstr ""
 
-#: kifiles.c:537
+#: kifiles.c:573
 msgid "Could not start the file search"
 msgstr ""
 
-#: kifiles.c:781
+#: kifiles.c:932
 #, c-format
 msgid "Icon size: %d px (Ctrl+Plus / Ctrl+Minus)"
 msgstr ""
 
-#: kifiles.c:850
+#: kifiles.c:1048
 msgid "File manager for KiDesktop"
 msgstr ""
 
-#: kifiles.c:1184
+#: kifiles.c:1536
 msgid "_Other..."
 msgstr ""
 
-#: kifiles.c:1188
+#: kifiles.c:1540
 msgid "Open _With"
 msgstr ""
 
-#: kifiles.c:1194
+#: kifiles.c:1546
 msgid "Run in _Terminal"
 msgstr ""
 
-#: kifiles.c:1267
+#: kifiles.c:1620
 #, c-format
 msgid "Name: %s\n"
 msgstr ""
 
-#: kifiles.c:1268
+#: kifiles.c:1621
 #, c-format
 msgid "Location: %s\n"
 msgstr ""
 
-#: kifiles.c:1269
+#: kifiles.c:1622
 #, c-format
 msgid "Type: %s\n"
 msgstr ""
 
-#: kifiles.c:1271
+#: kifiles.c:1624
 #, c-format
 msgid "Size: %s\n"
 msgstr ""
 
-#: kifiles.c:1276
+#: kifiles.c:1629
 #, c-format
 msgid "Modified: %s\n"
 msgstr ""
 
-#: kifiles.c:1282
+#: kifiles.c:1635
 #, c-format
 msgid "Owner: %s\n"
 msgstr ""
 
-#: kifiles.c:1329
+#: kifiles.c:1724
+msgid "Icon details shown:"
+msgstr ""
+
+#: kifiles.c:1724
+msgid "List columns shown:"
+msgstr ""
+
+#: kifiles.c:1735
 msgid "_Edit"
 msgstr ""
 
-#: kifiles.c:1329
+#: kifiles.c:1735
 msgid "_File"
 msgstr ""
 
-#: kifiles.c:1330
+#: kifiles.c:1736
 msgid "_Go"
 msgstr ""
 
-#: kifiles.c:1330
+#: kifiles.c:1736
 msgid "_View"
 msgstr ""
 
-#: kifiles.c:1331
+#: kifiles.c:1737
 msgid "_Help"
 msgstr ""
 
-#: kifiles.c:1331
+#: kifiles.c:1737
 msgid "_Sort By"
 msgstr ""
 
-#: kifiles.c:1333
+#: kifiles.c:1739
 msgid "New _Window"
 msgstr ""
 
-#: kifiles.c:1336
+#: kifiles.c:1742
 msgid "Move the tab to a new window"
 msgstr ""
 
-#: kifiles.c:1337
+#: kifiles.c:1743
 msgid "_Next Tab"
 msgstr ""
 
-#: kifiles.c:1338
+#: kifiles.c:1744
 msgid "_Previous Tab"
 msgstr ""
 
-#: kifiles.c:1339
+#: kifiles.c:1745
 msgid "Create a new folder"
 msgstr ""
 
-#: kifiles.c:1339
+#: kifiles.c:1745
 msgid "New _Folder..."
 msgstr ""
 
-#: kifiles.c:1340
+#: kifiles.c:1746
 msgid "New _File..."
 msgstr ""
 
-#: kifiles.c:1342
+#: kifiles.c:1748
 msgid "Open in New _Window"
 msgstr ""
 
-#: kifiles.c:1343
+#: kifiles.c:1749
 msgid "Open in New _Tab"
 msgstr ""
 
-#: kifiles.c:1344
+#: kifiles.c:1750
 msgid "Open _Terminal Here"
 msgstr ""
 
-#: kifiles.c:1345
+#: kifiles.c:1751
 msgid "_Rename..."
 msgstr ""
 
-#: kifiles.c:1346
+#: kifiles.c:1752
 msgid "Move to _Trash"
 msgstr ""
 
-#: kifiles.c:1347
+#: kifiles.c:1753
 msgid "Delete permanently"
 msgstr ""
 
-#: kifiles.c:1347
+#: kifiles.c:1753
 msgid "_Delete"
 msgstr ""
 
-#: kifiles.c:1348
+#: kifiles.c:1754
 msgid "_Restore"
 msgstr ""
 
-#: kifiles.c:1349
+#: kifiles.c:1755
 msgid "E_mpty Trash"
 msgstr ""
 
-#: kifiles.c:1350
+#: kifiles.c:1756
 msgid "_Properties"
 msgstr ""
 
-#: kifiles.c:1357
+#: kifiles.c:1763
 msgid "Paste Into _Folder"
 msgstr ""
 
-#: kifiles.c:1358
+#: kifiles.c:1764
+msgid "Copy the selected items next to the originals"
+msgstr ""
+
+#: kifiles.c:1764
+msgid "D_uplicate"
+msgstr ""
+
+#: kifiles.c:1765
 msgid "Copy _Path"
 msgstr ""
 
-#: kifiles.c:1360
+#: kifiles.c:1767
 msgid "_Invert Selection"
 msgstr ""
 
-#: kifiles.c:1361
+#: kifiles.c:1768
 msgid "Filter the files by name"
 msgstr ""
 
-#: kifiles.c:1361
+#: kifiles.c:1768
 msgid "_Filter..."
 msgstr ""
 
-#: kifiles.c:1362
+#: kifiles.c:1769
 msgid "Fi_nd Files..."
 msgstr ""
 
-#: kifiles.c:1362
+#: kifiles.c:1769
 msgid "Search this folder and its subfolders"
 msgstr ""
 
-#: kifiles.c:1364 kifiles.c:1506
+#: kifiles.c:1771 kifiles.c:1934
 msgid "Icons"
 msgstr ""
 
-#: kifiles.c:1365 kifiles.c:1515
+#: kifiles.c:1772 kifiles.c:1943
 msgid "List"
 msgstr ""
 
-#: kifiles.c:1366
+#: kifiles.c:1773
 msgid "Zoom _In"
 msgstr ""
 
-#: kifiles.c:1367
+#: kifiles.c:1774
 msgid "Zoom _Out"
 msgstr ""
 
-#: kifiles.c:1368
+#: kifiles.c:1775
 msgid "_Reset Zoom"
 msgstr ""
 
-#: kifiles.c:1369
+#: kifiles.c:1776
 msgid "_Reload"
 msgstr ""
 
-#: kifiles.c:1371
+#: kifiles.c:1778
 msgid "_Back"
 msgstr ""
 
-#: kifiles.c:1372
+#: kifiles.c:1779
 msgid "_Forward"
 msgstr ""
 
-#: kifiles.c:1373
+#: kifiles.c:1780
 msgid "_Up"
 msgstr ""
 
-#: kifiles.c:1375
+#: kifiles.c:1782
 msgid "_Home"
 msgstr ""
 
-#: kifiles.c:1376
+#: kifiles.c:1783
 msgid "_Trash"
 msgstr ""
 
-#: kifiles.c:1377
+#: kifiles.c:1784
 msgid "_Location..."
 msgstr ""
 
-#: kifiles.c:1378
+#: kifiles.c:1785
 msgid "Add to _Places"
 msgstr ""
 
-#: kifiles.c:1383
+#: kifiles.c:1790
 msgid "_Descending"
 msgstr ""
 
-#: kifiles.c:1384
+#: kifiles.c:1791
 msgid "_Folders First"
 msgstr ""
 
-#: kifiles.c:1385
+#: kifiles.c:1792
 msgid "Show _Hidden Files"
 msgstr ""
 
-#: kifiles.c:1386
+#: kifiles.c:1793
 msgid "Show or hide thumbnails (hidden, they use no memory)"
 msgstr ""
 
-#: kifiles.c:1386
+#: kifiles.c:1793
 msgid "_Thumbnails"
 msgstr ""
 
-#: kifiles.c:1387
+#: kifiles.c:1794
 msgid "S_plit View"
 msgstr ""
 
-#: kifiles.c:1387
+#: kifiles.c:1794
 msgid "Show two folders side by side"
 msgstr ""
 
-#: kifiles.c:1388
+#: kifiles.c:1795
 msgid "_Places Panel"
 msgstr ""
 
-#: kifiles.c:1389
+#: kifiles.c:1796
 msgid "Highlight Item Under _Pointer"
 msgstr ""
 
-#: kifiles.c:1390
+#: kifiles.c:1797
+msgid ""
+"Each folder remembers its own view mode, zoom, sorting, columns and "
+"thumbnails in a hidden .kf.conf inside it; folders without one use the "
+"global settings"
+msgstr ""
+
+#: kifiles.c:1797
+msgid "_Save View Settings per Folder"
+msgstr ""
+
+#: kifiles.c:1798
 msgid ""
 "After a drag and drop, ask whether to move, copy or link instead of acting "
 "at once (hold Ctrl/Shift to skip the menu)"
 msgstr ""
 
-#: kifiles.c:1390
+#: kifiles.c:1798
 msgid "_Ask What to Do on Drop"
 msgstr ""
 
-#: kifiles.c:1394
+#: kifiles.c:1802
 msgid "_Icons"
 msgstr ""
 
-#: kifiles.c:1395
+#: kifiles.c:1803
 msgid "_List"
 msgstr ""
 
-#: kifiles.c:1399
+#: kifiles.c:1807
 msgid "By _Name"
 msgstr ""
 
-#: kifiles.c:1400
+#: kifiles.c:1808
 msgid "By _Size"
 msgstr ""
 
-#: kifiles.c:1401
+#: kifiles.c:1809
 msgid "By _Modified"
 msgstr ""
 
-#: kifiles.c:1402
+#: kifiles.c:1810
 msgid "By _Type"
 msgstr ""
 
-#: kifiles.c:1403
+#: kifiles.c:1811
 msgid "By _Extension"
 msgstr ""
 
-#: kifiles.c:1509
+#: kifiles.c:1812
+msgid "By _Created"
+msgstr ""
+
+#: kifiles.c:1813
+msgid "By _Accessed"
+msgstr ""
+
+#: kifiles.c:1814
+msgid "By _Owner"
+msgstr ""
+
+#: kifiles.c:1902
+msgid "List _Columns"
+msgstr ""
+
+#: kifiles.c:1905
+msgid "Icon _Details"
+msgstr ""
+
+#: kifiles.c:1937
 msgid "Icons (Ctrl+1)"
 msgstr ""
 
-#: kifiles.c:1518
+#: kifiles.c:1946
 msgid "List (Ctrl+2)"
 msgstr ""
 
-#: kifiles.c:1523
+#: kifiles.c:1953
 msgid "Sort"
 msgstr ""
 
-#: kifiles.c:1528
+#: kifiles.c:1958
 msgid "Sort by..."
 msgstr ""
 
-#: kifiles.c:1535
+#: kifiles.c:1963
+msgid "Columns"
+msgstr ""
+
+#: kifiles.c:1970
+msgid "Columns / details shown..."
+msgstr ""
+
+#: kifiles.c:1979
 msgid "Thumbnails"
 msgstr ""
 
-#: kifiles.c:1542
+#: kifiles.c:1986
 msgid "Show or hide thumbnails"
 msgstr ""
