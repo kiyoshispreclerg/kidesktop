@@ -27,8 +27,9 @@
  *
  *   cmd_icon=<cmd>     first stdout line: an icon theme name or a path;
  *                      empty output keeps the static icon=
- *   cmd_text=<cmd>     first stdout line, drawn right of the icon (or
- *                      alone when there is no icon); horizontal panels only
+ *   cmd_text=<cmd>     first stdout line, drawn beside the icon (or
+ *                      alone when there is no icon), following the
+ *                      panel's rotate= direction
  *   cmd_tooltip=<cmd>  whole stdout, shown as the tooltip; empty keeps name=
  *   interval=<ms>      how often they re-run (default 5000, min 500)
  *
@@ -39,6 +40,7 @@
 
 #include <X11/Xlib.h>
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -72,12 +74,26 @@ static int launcher_icon_px(const PanelWidget *w)
     return thickness > 6 ? thickness - 6 : 16;
 }
 
-/* Text sits beside the icon, so it only makes sense along a horizontal
- * bar -- on a vertical one the widget stays an icon. */
+static int launcher_vertical(const PanelWidget *w)
+{
+    return w->panel->edge == EDGE_LEFT || w->panel->edge == EDGE_RIGHT;
+}
+
+/* The icon always sits upright at the start of the slot; the text
+ * follows the panel's rotate= direction. That only fits when the
+ * rotated text runs along the panel's main axis -- rotate 0/180 on a
+ * horizontal bar, 90/270 on a vertical one. In the other combinations
+ * the text would run across the thickness and overflow it, so the
+ * widget stays an icon there (as it always did on a vertical bar
+ * without rotation). */
 static int launcher_shows_text(const PanelWidget *w)
 {
     const LauncherPriv *lp = w->priv;
-    return lp->text[0] && w->panel->edge != EDGE_LEFT && w->panel->edge != EDGE_RIGHT;
+    if (!lp->text[0]) {
+        return 0;
+    }
+    int sideways = w->rotate_hint == 90 || w->rotate_hint == 270;
+    return launcher_vertical(w) == sideways;
 }
 
 /* No icon of any kind and a text to show instead: draw the text alone
@@ -223,8 +239,6 @@ static void launcher_paint(PanelWidget *w, cairo_t *cr)
     Panel *p = w->panel;
     int ox, oy, owidth, oheight;
     widget_get_rect(w, &ox, &oy, &owidth, &oheight);
-    (void)owidth;
-    (void)oheight;
     widget_paint_hover_bg(w, cr);
 
     int icon_px = w->thickness > 6 ? w->thickness - 6 : 16;
@@ -241,8 +255,33 @@ static void launcher_paint(PanelWidget *w, cairo_t *cr)
     }
     if (launcher_shows_text(w)) {
         cairo_set_source_rgba(cr, p->fg_r, p->fg_g, p->fg_b, p->fg_a);
-        int tx = launcher_shows_icon(w) ? ox + w->thickness : ox + 8;
-        pango_show_text_boxed(cr, tx, oy, w->thickness, 0, panel_text_size(p), lp->text, NULL, p);
+        if (w->rotate_hint == 0) {
+            int tx = launcher_shows_icon(w) ? ox + w->thickness : ox + 8;
+            pango_show_text_boxed(cr, tx, oy, w->thickness, 0, panel_text_size(p), lp->text, NULL, p);
+        } else {
+            /* Text area: the slot past the icon square (or the whole
+             * slot, text alone). Rotate about its centre by the
+             * panel's angle -- same direction the rigid rotation used
+             * to turn it -- and draw centred in that frame. */
+            double tw = 0;
+            pango_text_extents_panel(cr, lp->text, panel_text_size(p), 0, &tw, NULL, p);
+            double area_x = ox, area_y = oy, area_w = owidth, area_h = oheight;
+            if (launcher_shows_icon(w)) {
+                if (launcher_vertical(w)) {
+                    area_y += w->thickness;
+                    area_h -= w->thickness;
+                } else {
+                    area_x += w->thickness;
+                    area_w -= w->thickness;
+                }
+            }
+            cairo_save(cr);
+            cairo_translate(cr, area_x + area_w / 2.0, area_y + area_h / 2.0);
+            cairo_rotate(cr, w->rotate_hint * M_PI / 180.0);
+            pango_show_text_boxed(cr, -tw / 2.0, -w->thickness / 2.0, w->thickness, 0, panel_text_size(p),
+                                  lp->text, NULL, p);
+            cairo_restore(cr);
+        }
     }
 }
 
@@ -305,4 +344,7 @@ const PanelWidgetOps launcher_ops = {
     .on_button = launcher_on_button,
     .on_tick = launcher_on_tick,
     .get_tooltip = launcher_get_tooltip,
+    /* Icon upright in its normal place; only the text turns, by
+     * rotate_hint -- see launcher_shows_text(). */
+    .handles_rotation = 1,
 };

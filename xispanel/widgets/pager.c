@@ -127,6 +127,14 @@ typedef struct {
     int row_h;
     int btn_w[PAGER_MAX_OUTPUTS];   /* per-group button width (aspect differs per real output) */
     int group_x[PAGER_MAX_OUTPUTS]; /* left edge of group g's first button */
+    /* Natural (horizontal-panel) grid size, and the scale it is drawn
+     * at: 1 on a horizontal panel; on a vertical one the same grid,
+     * same disposition, shrunk to fit the slot's width (thickness) --
+     * no transposition, the pager just gets smaller. Coordinates in
+     * row_h/btn_w/group_x are always natural; paint scales them and
+     * hit-testing un-scales back. */
+    int natural_w, natural_h;
+    double scale;
 } PagerPriv;
 
 static int pager_init(PanelWidget *w)
@@ -379,12 +387,20 @@ static int pager_on_tick(PanelWidget *w, uint64_t now)
     return changed;
 }
 
-/* Shared by measure/paint/on_button -- fills pp->row_h/btn_w[]/group_x[]
- * for the given thickness (the widget's cross-axis size: cross_axis at
- * measure() time, always the same value as w->thickness by the time
- * paint()/on_button() run it again). Returns the total along-panel length. */
-static int pager_compute_geometry(PagerPriv *pp, int thickness)
+static int pager_vertical(const PanelWidget *w)
 {
+    return w->panel->edge == EDGE_LEFT || w->panel->edge == EDGE_RIGHT;
+}
+
+/* Shared by measure/paint/on_button -- fills pp->row_h/btn_w[]/group_x[]
+ * (natural grid coordinates) and pp->scale for the given thickness
+ * (the widget's cross-axis size: cross_axis at measure() time, always
+ * the same value as w->thickness by the time paint()/on_button() run
+ * it again). Returns the total along-panel length: the natural width
+ * on a horizontal panel, the scaled grid height on a vertical one. */
+static int pager_compute_geometry(PanelWidget *w, int thickness)
+{
+    PagerPriv *pp = w->priv;
     pp->row_h = pp->rows > 0 ? thickness / pp->rows : thickness;
     if (pp->row_h < 1) {
         pp->row_h = 1;
@@ -399,7 +415,45 @@ static int pager_compute_geometry(PagerPriv *pp, int thickness)
         pp->group_x[g] = x;
         x += pp->cols * bw + PAGER_GROUP_GAP;
     }
-    return pp->n_groups > 0 ? x - PAGER_GROUP_GAP : 0;
+    pp->natural_w = pp->n_groups > 0 ? x - PAGER_GROUP_GAP : 0;
+    pp->natural_h = pp->rows * pp->row_h;
+    pp->scale = 1.0;
+    if (pager_vertical(w) && pp->natural_w > thickness && pp->natural_w > 0) {
+        pp->scale = (double)thickness / pp->natural_w;
+    }
+    if (!pager_vertical(w)) {
+        return pp->natural_w;
+    }
+    int len = (int)(pp->natural_h * pp->scale + 0.999);
+    return len < 1 ? 1 : len;
+}
+
+/* Where the (possibly scaled) grid sits inside the physical slot:
+ * centred on whichever axis has slack. */
+static void pager_offsets(PanelWidget *w, double *off_x, double *off_y)
+{
+    PagerPriv *pp = w->priv;
+    int ox, oy, ow, oh;
+    widget_get_rect(w, &ox, &oy, &ow, &oh);
+    *off_x = ox + (ow - pp->natural_w * pp->scale) / 2.0;
+    *off_y = oy + (oh - pp->natural_h * pp->scale) / 2.0;
+    if (*off_x < ox) {
+        *off_x = ox;
+    }
+    if (*off_y < oy) {
+        *off_y = oy;
+    }
+}
+
+/* Physical local coordinates (what on_button/hover/tooltip deliver to
+ * a handles_rotation widget) back into natural grid coordinates. */
+static void pager_to_natural(PanelWidget *w, int local_x, int local_y, int *nat_x, int *nat_y)
+{
+    PagerPriv *pp = w->priv;
+    double off_x, off_y;
+    pager_offsets(w, &off_x, &off_y);
+    *nat_x = (int)((local_x - off_x) / pp->scale);
+    *nat_y = (int)((local_y - off_y) / pp->scale);
 }
 
 /* The group a main-axis position falls in, counting the gap after a group
@@ -416,12 +470,13 @@ static int pager_group_at(PagerPriv *pp, int local_x)
     return pp->n_groups > 0 ? pp->n_groups - 1 : -1;
 }
 
-/* Exact cell hit-test: fills out_g/out_desktop (and the cell's own
- * main-axis span, for anchoring a tooltip to it) for the square at
- * (local_x, local_y), or returns 0 for a miss -- a gap between groups, a
- * grid cell with no matching desktop, or outside the widget. */
+/* Exact cell hit-test in natural grid coordinates: fills
+ * out_g/out_desktop (and the cell's own natural span, for anchoring a
+ * tooltip to it) for the square at (local_x, local_y), or returns 0
+ * for a miss -- a gap between groups, a grid cell with no matching
+ * desktop, or outside the widget. */
 static int pager_cell_at(PagerPriv *pp, int local_x, int local_y, int *out_g, int *out_desktop, int *out_x,
-                          int *out_w)
+                          int *out_w, int *out_y, int *out_h)
 {
     if (pp->row_h <= 0) {
         return 0;
@@ -444,6 +499,8 @@ static int pager_cell_at(PagerPriv *pp, int local_x, int local_y, int *out_g, in
         *out_desktop = d;
         *out_x = pp->group_x[g] + c * pp->btn_w[g];
         *out_w = pp->btn_w[g];
+        *out_y = r * pp->row_h;
+        *out_h = pp->row_h;
         return 1;
     }
     return 0;
@@ -454,7 +511,7 @@ static int pager_cell_at(PagerPriv *pp, int local_x, int local_y, int *out_g, in
 static int pager_key_item(PanelWidget *w, int i, int *x, int *len, int *y, int *thick)
 {
     PagerPriv *pp = w->priv;
-    pager_compute_geometry(pp, w->thickness);
+    pager_compute_geometry(w, w->thickness);
     int k = 0;
     for (int g = 0; g < pp->n_groups; g++) {
         for (int c = 0; c < pp->cols; c++) {
@@ -464,10 +521,28 @@ static int pager_key_item(PanelWidget *w, int i, int *x, int *len, int *y, int *
                     continue;
                 }
                 if (k == i) {
-                    *x = pp->group_x[g] + c * pp->btn_w[g];
-                    *len = pp->btn_w[g];
-                    *y = r * pp->row_h;
-                    *thick = pp->row_h;
+                    /* key_item stays main/cross-axis: on a vertical
+                     * panel the main axis is the physical y, so the
+                     * scaled cell's y/h are x/len and its x/w y/thick. */
+                    double off_x, off_y;
+                    pager_offsets(w, &off_x, &off_y);
+                    if (pager_vertical(w)) {
+                        *x = (int)(off_y + r * pp->row_h * pp->scale);
+                        *len = (int)(pp->row_h * pp->scale + 0.5);
+                        *y = (int)(off_x + (pp->group_x[g] + c * pp->btn_w[g]) * pp->scale);
+                        *thick = (int)(pp->btn_w[g] * pp->scale + 0.5);
+                    } else {
+                        *x = (int)off_x + pp->group_x[g] + c * pp->btn_w[g];
+                        *len = pp->btn_w[g];
+                        *y = (int)off_y + r * pp->row_h;
+                        *thick = pp->row_h;
+                    }
+                    if (*len < 1) {
+                        *len = 1;
+                    }
+                    if (*thick < 1) {
+                        *thick = 1;
+                    }
                 }
                 k++;
             }
@@ -478,8 +553,7 @@ static int pager_key_item(PanelWidget *w, int i, int *x, int *len, int *y, int *
 
 static void pager_measure(PanelWidget *w, int cross_axis, int *out_len, int *out_min_len)
 {
-    PagerPriv *pp = w->priv;
-    int len = pager_compute_geometry(pp, cross_axis);
+    int len = pager_compute_geometry(w, cross_axis);
     *out_len = len;
     *out_min_len = len;
 }
@@ -541,10 +615,25 @@ static void pager_paint(PanelWidget *w, cairo_t *cr)
     widget_get_rect(w, &ox, &oy, &owidth, &oheight);
     (void)owidth;
     (void)oheight;
-    pager_compute_geometry(pp, w->thickness);
+    pager_compute_geometry(w, w->thickness);
 
     int hover_local_x, hover_local_y;
     int has_hover = panel_widget_hover_local_x(w, &hover_local_x) && panel_widget_hover_local_y(w, &hover_local_y);
+    if (has_hover) {
+        pager_to_natural(w, hover_local_x, hover_local_y, &hover_local_x, &hover_local_y);
+    }
+
+    /* Draw the natural grid scaled into the physical slot (scale 1
+     * and no offset on a horizontal panel, so that path is exactly
+     * what it always was). Restored before returning: the focus ring
+     * after paint() draws in unscaled physical coordinates. */
+    double off_x, off_y;
+    pager_offsets(w, &off_x, &off_y);
+    cairo_save(cr);
+    cairo_translate(cr, off_x, off_y);
+    cairo_scale(cr, pp->scale, pp->scale);
+    ox = 0;
+    oy = 0;
 
     for (int g = 0; g < pp->n_groups; g++) {
         for (int r = 0; r < pp->rows; r++) {
@@ -576,7 +665,8 @@ static void pager_paint(PanelWidget *w, cairo_t *cr)
                     }
                     cairo_set_source_rgba(cr, p->fg_r, p->fg_g, p->fg_b, 0.4);
                     cairo_rectangle(cr, bx + 1.5, by + 1.5, pp->btn_w[g] - 3, pp->row_h - 3);
-                    cairo_set_line_width(cr, 1);
+                    /* ~1 physical px even when the grid is shrunk. */
+                    cairo_set_line_width(cr, 1.0 / pp->scale);
                     cairo_stroke(cr);
                 }
 
@@ -584,6 +674,12 @@ static void pager_paint(PanelWidget *w, cairo_t *cr)
                     pager_paint_windows(w, cr, g, d, bx, by, pp->btn_w[g], pp->row_h);
                 }
 
+                /* A number scaled under ~10px tall is a blob, not a
+                 * label: drop it and let the cell/current highlight
+                 * (and the tooltip) carry the meaning. */
+                if (pp->row_h * pp->scale < 10.0) {
+                    continue;
+                }
                 char label[12];
                 snprintf(label, sizeof(label), "%d", d + 1);
                 double tw;
@@ -596,12 +692,13 @@ static void pager_paint(PanelWidget *w, cairo_t *cr)
         if (g < pp->n_groups - 1) {
             double sep_x = ox + pp->group_x[g] + pp->cols * pp->btn_w[g] + PAGER_GROUP_GAP / 2.0;
             cairo_set_source_rgba(cr, p->fg_r, p->fg_g, p->fg_b, 0.25);
-            cairo_set_line_width(cr, 1);
+            cairo_set_line_width(cr, 1.0 / pp->scale);
             cairo_move_to(cr, sep_x, oy + 4);
-            cairo_line_to(cr, sep_x, oy + w->thickness - 4);
+            cairo_line_to(cr, sep_x, oy + pp->natural_h - 4);
             cairo_stroke(cr);
         }
     }
+    cairo_restore(cr);
 }
 
 static int pager_on_button(PanelWidget *w, int button, int local_x, int local_y, int root_x, int root_y)
@@ -612,10 +709,12 @@ static int pager_on_button(PanelWidget *w, int button, int local_x, int local_y,
     if (pp->n_groups <= 0) {
         return 0;
     }
-    pager_compute_geometry(pp, w->thickness);
+    pager_compute_geometry(w, w->thickness);
     if (pp->row_h <= 0) {
         return 0;
     }
+    int nat_x, nat_y;
+    pager_to_natural(w, local_x, local_y, &nat_x, &nat_y);
 
     /* Scroll switches desktop on whichever group the pointer is over --
      * anywhere in it, including the gaps between squares, since the
@@ -623,7 +722,7 @@ static int pager_on_button(PanelWidget *w, int button, int local_x, int local_y,
      * ends. Goes through the same switch call a click does, so under kiwm
      * this shows kiwm's own desktop-switch OSD. */
     if (button == Button4 || button == Button5) {
-        int g = pager_group_at(pp, local_x);
+        int g = pager_group_at(pp, nat_x);
         if (g < 0) {
             g = 0;
         }
@@ -648,8 +747,8 @@ static int pager_on_button(PanelWidget *w, int button, int local_x, int local_y,
         return 0;
     }
 
-    int g, d, cell_x, cell_w;
-    if (!pager_cell_at(pp, local_x, local_y, &g, &d, &cell_x, &cell_w)) {
+    int g, d, cell_x, cell_w, cell_y, cell_h;
+    if (!pager_cell_at(pp, nat_x, nat_y, &g, &d, &cell_x, &cell_w, &cell_y, &cell_h)) {
         return 0;
     }
     if (pp->is_kiwm) {
@@ -675,18 +774,36 @@ static int pager_get_tooltip(PanelWidget *w, int local_x, char *buf, size_t bufs
     if (pp->n_groups <= 0) {
         return 0;
     }
-    pager_compute_geometry(pp, w->thickness);
+    pager_compute_geometry(w, w->thickness);
 
     int local_y = 0;
-    if (pp->rows > 1 && !panel_widget_hover_local_y(w, &local_y)) {
-        return 0; /* multi-row grid: no way to tell which row without the pointer's y */
+    if (!panel_widget_hover_local_y(w, &local_y)) {
+        if (pp->rows > 1 || pager_vertical(w)) {
+            return 0; /* no way to tell which cell without the pointer's y */
+        }
     }
-    int g, d, cell_x, cell_w;
-    if (!pager_cell_at(pp, local_x, local_y, &g, &d, &cell_x, &cell_w)) {
+    int nat_x, nat_y;
+    pager_to_natural(w, local_x, local_y, &nat_x, &nat_y);
+    int g, d, cell_x, cell_w, cell_y, cell_h;
+    if (!pager_cell_at(pp, nat_x, nat_y, &g, &d, &cell_x, &cell_w, &cell_y, &cell_h)) {
         return 0;
     }
-    *anchor_x = cell_x;
-    *anchor_w = cell_w;
+    /* Anchor span stays main-axis: the cell's scaled y/h on a
+     * vertical panel, its natural x/w on a horizontal one. */
+    if (pager_vertical(w)) {
+        double off_x, off_y;
+        pager_offsets(w, &off_x, &off_y);
+        *anchor_x = (int)(off_y + cell_y * pp->scale);
+        *anchor_w = (int)(cell_h * pp->scale + 0.5);
+        if (*anchor_w < 1) {
+            *anchor_w = 1;
+        }
+    } else {
+        double off_x, off_y;
+        pager_offsets(w, &off_x, &off_y);
+        *anchor_x = (int)off_x + cell_x;
+        *anchor_w = cell_w;
+    }
 
     pager_collect_windows(w, now_ms());
 
@@ -724,4 +841,7 @@ const PanelWidgetOps pager_ops = {
     .get_tooltip = pager_get_tooltip,
     .on_tick = pager_on_tick,
     .key_item = pager_key_item,
+    /* The grid is never turned: on a vertical panel it keeps the
+     * horizontal disposition and shrinks to the available width. */
+    .handles_rotation = 1,
 };
