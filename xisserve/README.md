@@ -214,16 +214,18 @@ open. An application that only fills a submenu on `AboutToShow` would
 show it empty; nothing tested does, and neither this nor xispanel's own
 cascading menus send that call yet.
 
-## Keeping the window open ("Fixar")
+## Keeping the window open (the pin)
 
-Every view shares one header strip, and the toggle in it is the whole
-mechanism -- there is no per-page copy. Unpressed (**Fixar**, the
-default) xisserve behaves as a popup: it holds an input grab and the
-first click anywhere else dismisses it. Pressed, it drops the grab,
-stops auto-dismissing, and stays put while other applications are used
-normally; the button then reads **Fechar**, and pressing it again closes
-the window outright rather than returning to popup mode. Every close
-resets the toggle, so each open starts as a plain popup again.
+Every view shares one header strip, and the pin toggle in its top-right
+corner is the whole mechanism -- there is no per-page copy. Unpressed
+(outline pin, the default) xisserve behaves as a popup: it holds an
+input grab and the first click anywhere else dismisses it. Pressed
+(filled, upright pin), it drops the grab, stops auto-dismissing, and
+stays put while other applications are used normally; pressing it again
+closes the window outright rather than returning to popup mode. The
+button is icon-only, with the action in its tooltip/accessible name.
+Every close resets the toggle, so each open starts as a plain popup
+again.
 
 Staying on top is done with standard EWMH rather than by re-raising over
 everyone: while pinned the window is handed to the window manager as a

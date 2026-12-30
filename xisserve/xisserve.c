@@ -246,6 +246,7 @@ static GtkWidget *g_header;
 static GtkWidget *g_header_title; /* left of g_pin_btn -- see update_header_title() */
 static GtkWidget *g_header_action; /* page's own header widget, left of the buttons */
 static GtkWidget *g_pin_btn;
+static GtkWidget *g_pin_icon; /* Cairo pushpin inside g_pin_btn; no text label */
 /* "Pinned": stay open until explicitly closed instead of vanishing on
  * the first click elsewhere -- see on_pin_toggled()/set_pin_window_mode(). */
 static gboolean g_pinned;
@@ -2122,6 +2123,10 @@ static void apply_theme(void)
         gtk_widget_queue_resize(g_header_title);
         gtk_widget_queue_draw(g_header_title);
     }
+    /* The pin icon is drawn in the theme fg. */
+    if (g_pin_icon) {
+        gtk_widget_queue_draw(g_pin_icon);
+    }
 
     /* Only pages built so far -- see apply_theme_to_root()'s comment;
      * one not yet requested gets themed the moment ensure_page_built()
@@ -2270,7 +2275,101 @@ static void reposition_window(void)
     gtk_window_move(GTK_WINDOW(g_window), x, y);
 }
 
-/* Puts the pin back to its default (off, labelled "Fixar"). Clears
+/* The pin button is icon-only: a Cairo pushpin in the theme fg, so it
+ * needs no icon theme/stock item (which may not carry a pin at all).
+ * Unpinned is an outline pin tilted as if not yet stuck in; pinned is
+ * filled and upright. The toggle's own pressed background reinforces
+ * the state, and the tooltip/accessible name (update_pin_button())
+ * carry the words the old "Fixar"/"Fechar" label used to show. */
+static void pin_icon_rounded_rect(cairo_t *cr, double x, double y, double w, double h, double r)
+{
+    cairo_new_sub_path(cr);
+    cairo_arc(cr, x + w - r, y + r, r, -G_PI / 2, 0);
+    cairo_arc(cr, x + w - r, y + h - r, r, 0, G_PI / 2);
+    cairo_arc(cr, x + r, y + h - r, r, G_PI / 2, G_PI);
+    cairo_arc(cr, x + r, y + r, r, G_PI, 3 * G_PI / 2);
+    cairo_close_path(cr);
+}
+
+static gboolean on_pin_icon_expose(GtkWidget *w, GdkEventExpose *ev, gpointer data)
+{
+    (void)data;
+    gboolean pinned = g_pin_btn && gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(g_pin_btn));
+    cairo_t *cr = gdk_cairo_create(w->window);
+    gdk_cairo_region(cr, ev->region);
+    cairo_clip(cr);
+    /* No window of its own (see build_ui()): draw in the button's
+     * window at this widget's allocation, leaving the button's own
+     * background -- including its pressed state -- showing through. */
+    cairo_translate(cr, w->allocation.x, w->allocation.y);
+    cairo_rectangle(cr, 0, 0, w->allocation.width, w->allocation.height);
+    cairo_clip(cr);
+    double size = MIN(w->allocation.width, w->allocation.height);
+    cairo_translate(cr, (w->allocation.width - size) / 2.0, (w->allocation.height - size) / 2.0);
+    cairo_scale(cr, size / 18.0, size / 18.0);
+    if (!pinned) {
+        cairo_translate(cr, 9, 9);
+        cairo_rotate(cr, -0.58);
+        cairo_translate(cr, -9, -9);
+    }
+    double r, g, b, a;
+    hex_to_rgba(g_args.fg, &r, &g, &b, &a);
+    if (!GTK_WIDGET_SENSITIVE(w)) a *= 0.45;
+    cairo_set_source_rgba(cr, r, g, b, a);
+    cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
+    cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+
+    /* Needle first, so the collar covers its top end. */
+    cairo_set_line_width(cr, pinned ? 1.8 : 1.45);
+    cairo_move_to(cr, 9, 12.2);
+    cairo_line_to(cr, 9, 16.5);
+    cairo_stroke(cr);
+
+    /* Head cap. */
+    pin_icon_rounded_rect(cr, 5.5, 1.8, 7.0, 3.1, 1.0);
+    if (pinned) cairo_fill_preserve(cr);
+    cairo_set_line_width(cr, 1.35);
+    cairo_stroke(cr);
+
+    /* Tapered body. */
+    cairo_move_to(cr, 6.4, 4.9);
+    cairo_line_to(cr, 11.6, 4.9);
+    cairo_line_to(cr, 10.4, 11.0);
+    cairo_line_to(cr, 7.6, 11.0);
+    cairo_close_path(cr);
+    if (pinned) cairo_fill_preserve(cr);
+    cairo_stroke(cr);
+
+    /* Collar the needle comes out of. */
+    pin_icon_rounded_rect(cr, 4.9, 11.0, 8.2, 1.8, 0.8);
+    if (pinned) cairo_fill_preserve(cr);
+    cairo_stroke(cr);
+
+    cairo_destroy(cr);
+    return FALSE;
+}
+
+/* Tooltip + accessible name for the icon-only pin button, following
+ * its toggle state: unpinned offers to pin, pinned offers to close
+ * (the second click's meaning -- see on_pin_toggled()). */
+static void update_pin_button(void)
+{
+    if (!g_pin_btn) {
+        return;
+    }
+    if (gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(g_pin_btn))) {
+        gtk_widget_set_tooltip_text(g_pin_btn, _("Fechar o xisserve"));
+        xisserve_a11y(g_pin_btn, _("Fechar"), _("Fechar o xisserve"));
+    } else {
+        gtk_widget_set_tooltip_text(g_pin_btn, _("Manter aberto ao clicar fora"));
+        xisserve_a11y(g_pin_btn, _("Fixar"), _("Manter aberto ao clicar fora"));
+    }
+    if (g_pin_icon) {
+        gtk_widget_queue_draw(g_pin_icon);
+    }
+}
+
+/* Puts the pin back to its default (off, outline pin). Clears
  * g_pinned *before* touching the button, because un-setting an active
  * toggle emits "toggled", and on_pin_toggled() keys its close-the-window
  * branch off g_pinned still being set -- clearing it first is what stops
@@ -2283,14 +2382,13 @@ static void reset_pin(void)
     if (!g_pin_btn) {
         return;
     }
-    gtk_button_set_label(GTK_BUTTON(g_pin_btn), "Fixar");
-    gtk_widget_set_tooltip_text(g_pin_btn, _("Manter aberto ao clicar fora"));
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(g_pin_btn), FALSE);
+    update_pin_button();
 }
 
 /* The pin control, shared by every view (see g_header).
  *
- * Unpressed ("Fixar", the default) is the popup behavior everything else
+ * Unpressed (outline pin, the default) is the popup behavior everything else
  * here is built around: the window auto-dismisses (see
  * on_window_focus_out()) the moment it stops being the focused window --
  * a click on anything else, anywhere on screen. Pressing it suppresses
@@ -2299,7 +2397,7 @@ static void reset_pin(void)
  * applications can be clicked and typed into normally -- a small
  * always-on-top panel rather than a popup.
  *
- * While pressed it reads "Fechar" and un-pressing it closes the window
+ * While pressed the pin is filled/upright and un-pressing it closes the window
  * outright rather than returning to popup mode. That's the useful
  * meaning of the second click: a pinned window is one the user is done
  * with only when they want it gone, and "revert to dismiss-on-next-
@@ -2312,14 +2410,13 @@ static void on_pin_toggled(GtkToggleButton *btn, gpointer data)
     (void)data;
     if (gtk_toggle_button_get_active(btn)) {
         g_pinned = TRUE;
-        gtk_button_set_label(GTK_BUTTON(btn), _("Fechar"));
-        gtk_widget_set_tooltip_text(GTK_WIDGET(btn), _("Fechar o xisserve"));
+        update_pin_button();
         if (GTK_WIDGET_VISIBLE(g_window)) {
             set_pin_window_mode(TRUE);
         }
         return;
     }
-    /* Un-pressed. Either the user clicked "Fechar" (g_pinned still set
+    /* Un-pressed. Either the user clicked the pinned pin (g_pinned still set
      * -- close), or reset_pin() is putting the button back after the
      * window closed some other way (g_pinned already cleared -- nothing
      * left to do). */
@@ -2423,9 +2520,9 @@ static void hide_launcher(void)
     if (!g_trim_id)
         g_trim_id = g_timeout_add_seconds(2, trim_heap, NULL);
     /* Every close returns the pin to its default, whichever way the
-     * close happened -- the "Fechar" button, Escape, a focus loss, or the
+     * close happened -- the pinned pin, Escape, a focus loss, or the
      * panel button. So the next open is always a plain, non-keep-above
-     * popup with the button reading "Fixar" again. */
+     * popup with the outline pin again. */
     set_pin_window_mode(FALSE);
     reset_pin();
 }
@@ -3931,8 +4028,13 @@ static void build_ui(void)
     g_signal_connect(g_header_title, "size-request", G_CALLBACK(header_title_size_request), NULL);
     g_signal_connect(g_header_title, "expose-event", G_CALLBACK(header_title_expose), NULL);
     gtk_box_pack_start(GTK_BOX(g_header), g_header_title, TRUE, TRUE, 0);
-    g_pin_btn = gtk_toggle_button_new_with_label(_("Fixar"));
-    gtk_widget_set_tooltip_text(g_pin_btn, _("Manter aberto ao clicar fora"));
+    g_pin_btn = gtk_toggle_button_new();
+    g_pin_icon = gtk_drawing_area_new();
+    gtk_widget_set_has_window(g_pin_icon, FALSE);
+    gtk_widget_set_size_request(g_pin_icon, 20, 20);
+    g_signal_connect(g_pin_icon, "expose-event", G_CALLBACK(on_pin_icon_expose), NULL);
+    gtk_container_add(GTK_CONTAINER(g_pin_btn), g_pin_icon);
+    update_pin_button();
     g_signal_connect(g_pin_btn, "toggled", G_CALLBACK(on_pin_toggled), NULL);
     gtk_box_pack_end(GTK_BOX(g_header), g_pin_btn, FALSE, FALSE, 0);
 
@@ -3940,7 +4042,7 @@ static void build_ui(void)
      * launcher view, so apply_view_mode() shows/hides it alongside
      * g_entry rather than it living in g_content_box (which searching
      * already half-hides). Label always names the mode a click would
-     * switch *to*, same convention as g_pin_btn's "Fixar"/state pattern. */
+     * switch *to*. */
     g_grid_toggle_btn = gtk_toggle_button_new_with_label(_("Grade"));
     gtk_widget_set_tooltip_text(g_grid_toggle_btn, _("Alternar entre lista e grade de icones"));
     g_signal_connect(g_grid_toggle_btn, "toggled", G_CALLBACK(on_grid_toggle), NULL);
