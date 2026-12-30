@@ -154,7 +154,8 @@ static Panel *g_open_container = NULL;
  * off -- the mode costs nothing at rest. */
 static int g_edit_active = 0;
 static Panel *g_edit_origin = NULL;
-static Window g_edit_bar_win = None; /* central apply/cancel/config window */
+static Window g_edit_bar_win[XIS_MAX_OUTPUTS]; /* central apply/cancel/config window, one per output */
+static int g_edit_bar_n = 0;                   /* how many of those are live */
 static Window g_edit_handle_win[MAX_PANELS]; /* per-panel move handle, by g_panels index */
 static Window g_edit_close_win[MAX_PANELS];  /* per-panel remove (trash) button, ditto */
 static Window g_edit_thick_win[MAX_PANELS];  /* per-panel thickness drag button, ditto */
@@ -4082,17 +4083,28 @@ static int edit_bar_h(void)
     return EDIT_BAR_PAD * 2 + EDIT_BAR_BTN;
 }
 
-/* Central window: check (apply), plus (new panel), wrench (kiconf),
- * cross (cancel). The plus dims when every edge is taken. */
-static void edit_paint_bar(void)
+/* Central window, one per output, centered on each screen: check
+ * (apply), plus (new panel), wrench (kiconf), cross (cancel). Every
+ * copy is live and paints the same state -- the plus dims on all of
+ * them when every edge is taken. Edge occupancy keeps the origin
+ * panel's output scope whichever copy is clicked, so the + always
+ * creates the same panel the dimming promised. */
+static int edit_is_bar_window(Window win)
+{
+    for (int i = 0; i < g_edit_bar_n; i++) {
+        if (win == g_edit_bar_win[i]) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void edit_paint_one_bar(Window win)
 {
     Panel *p = g_edit_origin;
-    if (!p || g_edit_bar_win == None) {
-        return;
-    }
     int w = edit_bar_w(), h = edit_bar_h();
-    edit_paint_bg(p, g_edit_bar_win, w, h);
-    cairo_surface_t *surf = cairo_xlib_surface_create(g_dpy, g_edit_bar_win, p->visual, w, h);
+    edit_paint_bg(p, win, w, h);
+    cairo_surface_t *surf = cairo_xlib_surface_create(g_dpy, win, p->visual, w, h);
     cairo_t *cr = cairo_create(surf);
     cairo_set_line_width(cr, 3.0);
     cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
@@ -4139,6 +4151,16 @@ static void edit_paint_bar(void)
     }
     cairo_destroy(cr);
     cairo_surface_destroy(surf);
+}
+
+static void edit_paint_bar(void)
+{
+    if (!g_edit_origin) {
+        return;
+    }
+    for (int i = 0; i < g_edit_bar_n; i++) {
+        edit_paint_one_bar(g_edit_bar_win[i]);
+    }
     XFlush(g_dpy);
 }
 
@@ -4159,10 +4181,11 @@ static void edit_mode_teardown(void)
     }
     XUngrabPointer(g_dpy, CurrentTime);
     XUngrabKeyboard(g_dpy, CurrentTime);
-    if (g_edit_bar_win != None) {
-        XDestroyWindow(g_dpy, g_edit_bar_win);
-        g_edit_bar_win = None;
+    for (int i = 0; i < g_edit_bar_n; i++) {
+        XDestroyWindow(g_dpy, g_edit_bar_win[i]);
+        g_edit_bar_win[i] = None;
     }
+    g_edit_bar_n = 0;
     for (int i = 0; i < MAX_PANELS; i++) {
         if (g_edit_handle_win[i] != None) {
             XDestroyWindow(g_dpy, g_edit_handle_win[i]);
@@ -4283,10 +4306,49 @@ void panel_edit_mode_enter(Panel *origin)
         edit_create_handles(i, p);
         p->dirty = 1;
     }
+    /* One bar centered on every output, not just the origin's, so
+     * apply/cancel/+ are reachable from whichever screen the user is
+     * looking at. Mirrored outputs share a rectangle and get one bar
+     * between them. No RandR outputs at all (extension missing):
+     * fall back to the origin panel's own rectangle, as before. A
+     * hotplug mid-edit reloads every panel and tears edit mode down
+     * with it (reload_all_panels), so the set never needs updating
+     * while the mode is up. */
     int bw = edit_bar_w(), bh = edit_bar_h();
-    int bx = origin->out_x + (origin->out_w - bw) / 2;
-    int by = origin->out_y + (origin->out_h - bh) / 2;
-    g_edit_bar_win = edit_create_window(origin, bx, by, bw, bh);
+    g_edit_bar_n = 0;
+    XisOutput outs[XIS_MAX_OUTPUTS];
+    int n_outs = xis_list_outputs(g_dpy, outs, XIS_MAX_OUTPUTS, 0);
+    struct { int x, y, w, h; } seen[XIS_MAX_OUTPUTS];
+    int n_seen = 0;
+    for (int i = 0; i < n_outs; i++) {
+        int ox, oy, ow, oh;
+        double hz;
+        if (!resolve_output_geometry(outs[i].name, &ox, &oy, &ow, &oh, &hz)) {
+            continue;
+        }
+        int dup = 0;
+        for (int j = 0; j < n_seen; j++) {
+            if (seen[j].x == ox && seen[j].y == oy && seen[j].w == ow && seen[j].h == oh) {
+                dup = 1;
+                break;
+            }
+        }
+        if (dup) {
+            continue;
+        }
+        seen[n_seen].x = ox;
+        seen[n_seen].y = oy;
+        seen[n_seen].w = ow;
+        seen[n_seen].h = oh;
+        n_seen++;
+        g_edit_bar_win[g_edit_bar_n++] =
+            edit_create_window(origin, ox + (ow - bw) / 2, oy + (oh - bh) / 2, bw, bh);
+    }
+    if (g_edit_bar_n == 0) {
+        g_edit_bar_win[g_edit_bar_n++] = edit_create_window(
+            origin, origin->out_x + (origin->out_w - bw) / 2,
+            origin->out_y + (origin->out_h - bh) / 2, bw, bh);
+    }
     edit_paint_bar();
     XFlush(g_dpy);
 }
@@ -5099,7 +5161,7 @@ static int edit_handle_event(const XEvent *ev)
         return 0;
     }
     if (ev->type == Expose) {
-        if (ev->xexpose.window == g_edit_bar_win) {
+        if (edit_is_bar_window(ev->xexpose.window)) {
             edit_paint_bar();
             return 1;
         }
@@ -5192,7 +5254,7 @@ static int edit_handle_event(const XEvent *ev)
     }
     if (ev->type == ButtonPress && ev->xbutton.button == Button1) {
         Window win = ev->xbutton.window;
-        if (win == g_edit_bar_win) {
+        if (edit_is_bar_window(win)) {
             int i = (ev->xbutton.x - EDIT_BAR_PAD) / (EDIT_BAR_BTN + EDIT_BAR_PAD);
             int within = ev->xbutton.x >= EDIT_BAR_PAD &&
                          (ev->xbutton.x - EDIT_BAR_PAD) % (EDIT_BAR_BTN + EDIT_BAR_PAD) < EDIT_BAR_BTN &&
