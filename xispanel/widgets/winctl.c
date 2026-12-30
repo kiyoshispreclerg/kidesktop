@@ -23,6 +23,7 @@
 
 #include <X11/Xlib.h>
 
+#include <math.h>
 #include <pwd.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -116,9 +117,9 @@ typedef struct {
      * w->len every paint/on_button call, same pattern as tasklist's
      * vis_x/vis_w -- keeps drawing and hit-testing from ever disagreeing. */
     int n_visible_buttons;
-    int btn_x[WINCTL_MAX_BUTTONS];
+    int btn_pos[WINCTL_MAX_BUTTONS]; /* main-axis physical position of slot i */
     int btn_w[WINCTL_MAX_BUTTONS];
-    /* btn_x[i]/btn_w[i] describe visual slot i; btn_orig_idx[i] is which
+    /* btn_pos[i]/btn_w[i] describe visual slot i; btn_orig_idx[i] is which
      * entry of `buttons` (and so which action/icon) that slot draws --
      * only ever different from the identity mapping when collapse_buttons
      * folds some entries away (see winctl_layout()). */
@@ -130,6 +131,58 @@ typedef struct {
      * as "double" against the second. */
     uint64_t last_title_click_ms;
 } WinctlPriv;
+
+static int winctl_vertical(const PanelWidget *w)
+{
+    return w->panel->edge == EDGE_LEFT || w->panel->edge == EDGE_RIGHT;
+}
+
+/* The button glyphs and the app icon always draw upright; only the
+ * title text turns, by rotate_hint. That only fits when the rotated
+ * text runs along the panel's main axis -- rotate 0/180 on a
+ * horizontal bar, 90/270 on a vertical one (same rule as launcher).
+ * In the other combinations the title would run across the thickness
+ * and overflow it, so the widget is icon+buttons there. */
+static int winctl_shows_title(const PanelWidget *w)
+{
+    const WinctlPriv *wp = w->priv;
+    if (!wp->title[0]) {
+        return 0;
+    }
+    int sideways = w->rotate_hint == 90 || w->rotate_hint == 270;
+    return winctl_vertical(w) == sideways;
+}
+
+/* Reading direction against the physical main axis: rotate=180 on a
+ * horizontal bar (text reads right to left) and rotate=270 on a
+ * vertical one (bottom to top). side=start/end and the button order
+ * follow the reading direction, so both flip there -- close stays at
+ * the reading-final end of its group, as it sits at the right on a
+ * plain horizontal bar. Combinations where the title is hidden keep
+ * the plain main-axis order. */
+static int winctl_reversed(const PanelWidget *w)
+{
+    return winctl_vertical(w) ? w->rotate_hint == 270 : w->rotate_hint == 180;
+}
+
+/* Physical local coordinates arrive x-right/y-down (handles_rotation);
+ * button slots live on the main axis. */
+static int winctl_main_pos(const PanelWidget *w, int local_x, int local_y)
+{
+    return winctl_vertical(w) ? local_y : local_x;
+}
+
+static int winctl_hover_main_pos(PanelWidget *w, int *out_pos)
+{
+    int lx, ly;
+    if (!panel_widget_hover_local_x(w, &lx) || !panel_widget_hover_local_y(w, &ly)) {
+        return 0;
+    }
+    if (out_pos) {
+        *out_pos = winctl_main_pos(w, lx, ly);
+    }
+    return 1;
+}
 
 
 static void parse_buttons(const char *kvline, char *out, int *out_n)
@@ -446,7 +499,7 @@ static void winctl_measure(PanelWidget *w, int cross_axis, int *out_len, int *ou
 
     int icon_px = cross_axis > 8 ? cross_axis - 8 : 16;
     int len = 8 + icon_px + 8;
-    if (wp->title[0]) {
+    if (winctl_shows_title(w)) {
         double tw;
         pango_text_extents_panel(p->cr, wp->title, panel_text_size(p), 0, &tw, NULL, p);
         if (tw > 220) {
@@ -506,9 +559,13 @@ static void winctl_layout(PanelWidget *w)
     wp->n_visible_buttons = n_visible;
 
     int btn_w = w->thickness;
-    int ox = wp->side_start ? 0 : w->len - n_visible * btn_w;
+    int span = n_visible * btn_w;
+    /* Group at the reading start or end of the slot; within it, the
+     * configured order runs in the reading direction. */
+    int group = (wp->side_start != winctl_reversed(w)) ? 0 : w->len - span;
     for (int k = 0; k < n_visible; k++) {
-        wp->btn_x[k] = ox + k * btn_w;
+        int slot = winctl_reversed(w) ? n_visible - 1 - k : k;
+        wp->btn_pos[k] = group + slot * btn_w;
         wp->btn_w[k] = btn_w;
     }
 }
@@ -517,6 +574,7 @@ static void winctl_paint(PanelWidget *w, cairo_t *cr)
 {
     WinctlPriv *wp = w->priv;
     Panel *p = w->panel;
+    int vertical = winctl_vertical(w);
     if (!wp->active_applies) {
         wp->n_visible_buttons = 0;
         if (w->len <= 0 || wp->fallback == FALLBACK_NONE) {
@@ -527,74 +585,115 @@ static void winctl_paint(PanelWidget *w, cairo_t *cr)
         if (!text[0]) {
             return;
         }
+        /* Fallback is text only, so it follows the title rule: turned
+         * by rotate_hint when that runs along the panel, hidden when
+         * it would run across the thickness. */
+        int sideways = w->rotate_hint == 90 || w->rotate_hint == 270;
+        if (vertical != sideways) {
+            return;
+        }
         int ox, oy, owidth, oheight;
         widget_get_rect(w, &ox, &oy, &owidth, &oheight);
+        (void)owidth;
         (void)oheight;
         cairo_set_source_rgba(cr, p->fg_r, p->fg_g, p->fg_b, 0.95);
         double tw;
-        pango_text_extents_panel(cr, text, panel_text_size(p), owidth - 16, &tw, NULL, p);
-        pango_show_text_boxed(cr, ox + (owidth - tw) / 2.0, oy, w->thickness, owidth - 16, panel_text_size(p), text,
-                               NULL, p);
+        pango_text_extents_panel(cr, text, panel_text_size(p), w->len - 16, &tw, NULL, p);
+        if (w->rotate_hint == 0) {
+            pango_show_text_boxed(cr, ox + (w->len - tw) / 2.0, oy, w->thickness, w->len - 16,
+                                  panel_text_size(p), text, NULL, p);
+        } else {
+            cairo_save(cr);
+            cairo_translate(cr, ox + (vertical ? w->thickness : w->len) / 2.0,
+                            oy + (vertical ? w->len : w->thickness) / 2.0);
+            cairo_rotate(cr, w->rotate_hint * M_PI / 180.0);
+            pango_show_text_boxed(cr, -tw / 2.0, -w->thickness / 2.0, w->thickness, w->len - 16,
+                                  panel_text_size(p), text, NULL, p);
+            cairo_restore(cr);
+        }
         return;
     }
 
     int ox, oy, owidth, oheight;
     widget_get_rect(w, &ox, &oy, &owidth, &oheight);
+    (void)owidth;
     (void)oheight;
 
     winctl_layout(w);
 
     int icon_px = w->thickness > 8 ? w->thickness - 8 : 16;
-    int icon_y = oy + (w->thickness - icon_px) / 2;
     int btn_w = w->thickness;
     int buttons_span = wp->n_visible_buttons * btn_w;
+    int reversed = winctl_reversed(w);
 
-    int content_x = ox + (wp->side_start ? buttons_span : 0);
-    int content_end = ox + owidth - (wp->side_start ? 0 : buttons_span);
-
-    int tx = content_x + 8;
+    /* Content (icon+title) main-axis span: whatever the button group
+     * doesn't take, on the opposite side of it. The icon sits at the
+     * reading start of that span, upright; the title follows it in
+     * the reading direction, turned by rotate_hint. */
+    int group_at_start = (wp->side_start != reversed);
+    int c0 = group_at_start ? buttons_span : 0;
+    int c1 = group_at_start ? w->len : w->len - buttons_span;
+    int icon_main = reversed ? c1 - 8 - icon_px : c0 + 8;
+    int icon_cross = (w->thickness - icon_px) / 2;
+    int icon_x = ox + (vertical ? icon_cross : icon_main);
+    int icon_y = oy + (vertical ? icon_main : icon_cross);
     if (wp->icon) {
-        xis_icon_draw_scaled(cr, wp->icon, tx, icon_y, icon_px);
+        xis_icon_draw_scaled(cr, wp->icon, icon_x, icon_y, icon_px);
     } else {
-        draw_fallback_icon(cr, tx, icon_y, icon_px, wp->title, p->fg_r, p->fg_g, p->fg_b, panel_text_size(p));
+        draw_fallback_icon(cr, icon_x, icon_y, icon_px, wp->title, p->fg_r, p->fg_g, p->fg_b, panel_text_size(p));
     }
-    tx += icon_px + 8;
 
+    int t0 = reversed ? c0 + 8 : c0 + 8 + icon_px + 8;
+    int t1 = reversed ? c1 - 8 - icon_px - 8 : c1 - 8;
     /* When width= is tight enough that icon+buttons alone eat the whole
      * fixed width, there's no room left for any title text at all --
      * pango_show_text_boxed() with max_width_px <= 0 just skips
      * ellipsizing rather than shrinking to nothing, so still skip
      * drawing entirely rather than overflow into the buttons. */
-    if (wp->title[0] && content_end - tx - 8 > 0) {
+    if (winctl_shows_title(w) && t1 - t0 > 0) {
         cairo_set_source_rgba(cr, p->fg_r, p->fg_g, p->fg_b, 0.95);
-        pango_show_text_boxed(cr, tx, oy, w->thickness, content_end - tx - 8, panel_text_size(p), wp->title, NULL, p);
+        if (w->rotate_hint == 0) {
+            pango_show_text_boxed(cr, ox + t0, oy, w->thickness, t1 - t0, panel_text_size(p), wp->title, NULL, p);
+        } else {
+            cairo_save(cr);
+            cairo_translate(cr, ox + (vertical ? w->thickness / 2.0 : (t0 + t1) / 2.0),
+                            oy + (vertical ? (t0 + t1) / 2.0 : w->thickness / 2.0));
+            cairo_rotate(cr, w->rotate_hint * M_PI / 180.0);
+            pango_show_text_boxed(cr, -(t1 - t0) / 2.0, -w->thickness / 2.0, w->thickness, t1 - t0,
+                                  panel_text_size(p), wp->title, NULL, p);
+            cairo_restore(cr);
+        }
     }
 
-    int hover_local_x;
-    int has_hover = panel_widget_hover_local_x(w, &hover_local_x);
+    int hover_pos;
+    int has_hover = winctl_hover_main_pos(w, &hover_pos);
 
     cairo_set_line_width(cr, 1.4);
     for (int i = 0; i < wp->n_visible_buttons; i++) {
         char btn = wp->buttons[wp->btn_orig_idx[i]];
-        int hovered = has_hover && hover_local_x >= wp->btn_x[i] && hover_local_x < wp->btn_x[i] + wp->btn_w[i];
+        int hovered = has_hover && hover_pos >= wp->btn_pos[i] && hover_pos < wp->btn_pos[i] + wp->btn_w[i];
+        int bx = ox + (vertical ? 0 : wp->btn_pos[i]);
+        int by = oy + (vertical ? wp->btn_pos[i] : 0);
 
         /* Themed sprite takes over entirely when a btns.png loaded --
          * falls through to the vector glyphs below only when it didn't
          * (no theme, or this theme just doesn't ship btns.png), same
-         * per-file degrade-gracefully rule as bg_image_surface. */
+         * per-file degrade-gracefully rule as bg_image_surface. Drawn
+         * upright either way: the glyphs never turn. */
         int col = p->btns_image_surface ? btn_theme_column(btn, wp->maximized) : -1;
         if (col >= 0) {
             int row = hovered ? 1 : 0;
             draw_slice_region(cr, p->btns_image_surface, col * p->btns_cell_w, row * p->btns_cell_h, p->btns_cell_w,
-                               p->btns_cell_h, ox + wp->btn_x[i], oy, wp->btn_w[i], w->thickness);
+                               p->btns_cell_h, bx, by, wp->btn_w[i], w->thickness);
             continue;
         }
 
         if (hovered) {
-            widget_paint_hover_rect(w, cr, wp->btn_x[i], wp->btn_w[i]);
+            widget_paint_hover_cell(w, cr, bx, by, vertical ? w->thickness : wp->btn_w[i],
+                                    vertical ? wp->btn_w[i] : w->thickness);
         }
-        double cx = ox + wp->btn_x[i] + wp->btn_w[i] / 2.0;
-        double cy = oy + w->thickness / 2.0;
+        double cx = bx + (vertical ? w->thickness : wp->btn_w[i]) / 2.0;
+        double cy = by + (vertical ? wp->btn_w[i] : w->thickness) / 2.0;
         cairo_set_source_rgba(cr, p->fg_r, p->fg_g, p->fg_b, 0.85);
         switch (btn) {
         case 'i':
@@ -677,7 +776,6 @@ static void winctl_menu_select(Panel *panel, PanelWidget *w, void *ctx, int inde
 
 static int winctl_on_button(PanelWidget *w, int button, int local_x, int local_y, int root_x, int root_y)
 {
-    (void)local_y;
     (void)root_x;
     (void)root_y;
     WinctlPriv *wp = w->priv;
@@ -716,8 +814,9 @@ static int winctl_on_button(PanelWidget *w, int button, int local_x, int local_y
         return 0;
     }
 
+    int main_pos = winctl_main_pos(w, local_x, local_y);
     for (int i = 0; i < wp->n_visible_buttons; i++) {
-        if (local_x >= wp->btn_x[i] && local_x < wp->btn_x[i] + wp->btn_w[i]) {
+        if (main_pos >= wp->btn_pos[i] && main_pos < wp->btn_pos[i] + wp->btn_w[i]) {
             switch (wp->buttons[wp->btn_orig_idx[i]]) {
             case 'i':
                 ewmh_toggle_minimize(wp->active_win, wp->minimized);
@@ -770,14 +869,20 @@ static int winctl_key_item(PanelWidget *w, int i, int *x, int *len, int *y, int 
     if (i < 0 || i >= n) {
         return n;
     }
-    int btn0 = wp->side_start ? 0 : w->len - nb * btn_w;
+    /* Main/cross-axis span, as key_item always reports; positions
+     * follow the same reading-direction layout winctl_layout() uses
+     * (all buttons, since focusing hovers the widget). */
+    int reversed = winctl_reversed(w);
+    int group_at_start = (wp->side_start != reversed);
+    int btn0 = group_at_start ? 0 : w->len - nb * btn_w;
     *y = 0;
     *thick = w->thickness;
     if (has_title && i == 0) {
-        *x = wp->side_start ? nb * btn_w : 0;
+        *x = group_at_start ? nb * btn_w : 0;
         *len = title_len;
     } else {
-        *x = btn0 + (i - has_title) * btn_w;
+        int slot = reversed ? nb - 1 - (i - has_title) : i - has_title;
+        *x = btn0 + slot * btn_w;
         *len = btn_w;
     }
     return n;
@@ -828,4 +933,8 @@ const PanelWidgetOps winctl_ops = {
     .get_tooltip = winctl_get_tooltip,
     .key_item = winctl_key_item,
     .key_item_label = winctl_key_item_label,
+    /* Buttons at the configured side in reading order, glyphs and
+     * app icon upright; only the title turns -- see
+     * winctl_shows_title()/winctl_reversed(). */
+    .handles_rotation = 1,
 };
