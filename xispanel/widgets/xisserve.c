@@ -245,17 +245,30 @@ void xisserve_spawn_for_widget(PanelWidget *w, const char *cmd_name, const char 
      * child (see shared/xis_spawn.h) -- so the pid is passed explicitly.
      * getpid(), not the widget: one xisserve daemon serves every widget
      * of every panel in this process. */
+    /* power_buttons=icons|text is the xisserve widget's own option
+     * (how the launcher's power/session footer buttons look); other
+     * widgets opening a page have no such key, so the flag is omitted
+     * and xisserve keeps whatever mode it already had (icons on a
+     * fresh daemon). Reading it from the launching widget's config
+     * here keeps the one spawn contract for every caller. */
+    char power_buttons[16] = "";
+    char power_flag[40] = "";
+    if (kv_get(w->config_kv, "power_buttons", power_buttons, sizeof(power_buttons)) &&
+        (!strcmp(power_buttons, "icons") || !strcmp(power_buttons, "text"))) {
+        snprintf(power_flag, sizeof(power_flag), " --power-buttons=%s", power_buttons);
+    }
+
     char cmd[1100];
     snprintf(cmd, sizeof(cmd),
              "%s --anchor-x=%d --anchor-y=%d --anchor-w=%d --anchor-h=%d --edge=%s "
              "--output-x=%d --output-y=%d --output-w=%d --output-h=%d "
              "--bg=%s --fg=%s --font=%s --font-size=%d --font-weight=%d "
              "--title-shadow=%s --title-shadow-offset=%.2f,%.2f "
-             "--title-outline=%s --title-outline-width=%.2f --watch-pid=%d%s%s",
+             "--title-outline=%s --title-outline-width=%.2f --watch-pid=%d%s%s%s",
              cmd_q, ax, ay, aw, ah, edge_name(p->edge), p->out_x, p->out_y, p->out_w, p->out_h, bg_hex, fg_hex,
              font_q, (int)(font_size + 0.5), p->font_weight > 0 ? p->font_weight : 400,
              shadow_hex, p->text_shadow_dx, p->text_shadow_dy,
-             outline_hex, p->text_outline_width, (int)getpid(), extra_args ? " " : "",
+             outline_hex, p->text_outline_width, (int)getpid(), power_flag, extra_args ? " " : "",
              extra_args ? extra_args : "");
     run_detached(cmd);
 }

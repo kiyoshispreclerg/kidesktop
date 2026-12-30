@@ -478,6 +478,7 @@ static const char *const NOTIF_CORNER_OPTS[] = {
     "center-right", NULL,
 };
 static const char *const GLOBALMENU_MODE_OPTS[] = {"open", "closed", NULL};
+static const char *const XISSERVE_POWER_BUTTONS_OPTS[] = {"icons", "text", NULL};
 
 /* Panel-level THEME line's bg/fg/spacing, broken out into dedicated color
  * pickers + a spin button (xisconf.py parity). */
@@ -657,6 +658,7 @@ static const WidgetField XISSERVE_FIELDS[] = {
     WF_STR("icon", "Icone (caminho)", ""),
     WF_STR("name", "Nome (dica)", "Applications"),
     WF_STR("hotkey", "Atalho global (opcional)", ""),
+    WF_ENUM("power_buttons", "Botoes de energia/sessao no lancador", "icons", XISSERVE_POWER_BUTTONS_OPTS),
 };
 /* name= is the mode=container PANEL this chevron opens -- the popup's
  * own widgets are edited by selecting *that* panel in the Paineis list,

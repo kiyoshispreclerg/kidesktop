@@ -788,6 +788,10 @@ Widget types implemented so far:
   "reposition/retheme and toggle visibility" (same `flock` pattern
   `xisback`/`xisguard` use), so this widget never tracks any PID or
   socket state itself -- every click just runs the same command.
+  `power_buttons=icons|text` (default `icons`) chooses how the
+  launcher's power/session footer buttons look, passed through as
+  `--power-buttons=`; other widgets opening a xisserve page don't
+  pass it, so they never reset the launcher's mode.
   `hotkey=<spec>` (optional) binds a global keyboard shortcut that runs
   this exact same launch action -- see "Global hotkeys" below. Needs a
   real trailing key (e.g. `Meta+Space`); a bare modifier like `Meta`

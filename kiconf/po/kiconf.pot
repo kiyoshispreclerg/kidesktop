@@ -3013,6 +3013,10 @@ msgstr ""
 msgid "Comando (binario)"
 msgstr ""
 
+#: tabs/panels.c:661
+msgid "Botoes de energia/sessao no lancador"
+msgstr ""
+
 #: tabs/panels.c:665
 msgid "Painel container que abre (nome)"
 msgstr ""

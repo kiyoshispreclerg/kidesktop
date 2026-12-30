@@ -23,7 +23,7 @@ xisserve --anchor-x=<px> --anchor-y=<px> --anchor-w=<px> --anchor-h=<px> \
          --font=<family name> --font-size=<px> --font-weight=<100-1000> \
          --title-shadow=#RRGGBBAA|none --title-shadow-offset=<dx,dy> \
          --title-outline=#RRGGBBAA|none --title-outline-width=<px> \
-         --watch-pid=<pid>
+         [--power-buttons=icons|text] --watch-pid=<pid>
 ```
 
 All coordinates are root-window pixels (not relative to the panel or to
@@ -65,6 +65,15 @@ is enough; nothing needs `--flag=value` split-on-`=` beyond what
   file's `dx dy` with a comma, so no shell quoting is needed). Always
   present from xispanel, `none` included, so a retheme clears a
   previous panel's effect; a caller that omits them gets plain text.
+- `--power-buttons=icons|text`: how the launcher footer's
+  power/session buttons look -- icon-only grouped at the right end
+  (`icons`, the default), or text labels expanding across the full
+  width (`text`). Only the `xisserve` widget passes it (its
+  `power_buttons=` config key, set in kiconf); widgets opening a page
+  omit it, and an invocation that omits it leaves the running
+  daemon's current mode alone instead of resetting it. Carried over
+  the control socket as `"power_buttons"` like the theme fields, so
+  changing the option and reopening the launcher switches live.
 - `--watch-pid`: the PID of the xispanel process that opened this popup.
   Close (exit) when that process is gone -- the popup belongs to a panel
   and must not outlive it as an orphan window. It is passed explicitly

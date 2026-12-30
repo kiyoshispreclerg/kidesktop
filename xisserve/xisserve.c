@@ -61,7 +61,7 @@
 #include "../shared/xis_direction.h"
 #include "../shared/xis_safefile.h"
 
-#define XISSERVE_VERSION "0.2.38"
+#define XISSERVE_VERSION "0.2.39"
 
 #define WIN_WIDTH 520
 #define WIN_HEIGHT 460
@@ -164,6 +164,11 @@ typedef struct {
      * for no effect -- the defaults when an older caller (or a manual
      * invocation) doesn't pass them. */
     int font_weight;
+    /* --power-buttons=icons|text: how the launcher footer's
+     * power/session buttons look. "" = not specified by this
+     * invocation (a page widget, an older caller, a manual run):
+     * the daemon keeps its current mode, icons on a fresh one. */
+    char power_buttons[8];
     char title_shadow[10];
     double title_shadow_dx, title_shadow_dy;
     char title_outline[10];
@@ -239,7 +244,9 @@ static int g_grid_columns = 4;
 static GtkWidget *g_content_box;  /* cat_scroll + results scroll; launcher view only */
 static GtkWidget *g_footer_sep;
 static GtkWidget *g_footer;       /* power-action buttons; launcher view only */
-static GList *g_footer_icons;     /* Cairo icons inside them */
+static GList *g_footer_icons;     /* Cairo icons inside them (icons mode) */
+static gboolean g_power_buttons_text; /* footer mode: FALSE = icons (default), TRUE = text labels */
+static void apply_power_buttons(void); /* defined with the footer builder, below */
 /* Header strip, packed above everything and never hidden by
  * apply_view_mode() -- it's the one row shared by every view, so the pin
  * toggle in it needs no per-page duplicate. */
@@ -279,6 +286,7 @@ enum {
     OPT_EDGE, OPT_OUTPUT_X, OPT_OUTPUT_Y, OPT_OUTPUT_W, OPT_OUTPUT_H,
     OPT_BG, OPT_FG, OPT_FONT, OPT_FONT_SIZE, OPT_FONT_WEIGHT,
     OPT_TITLE_SHADOW, OPT_TITLE_SHADOW_OFFSET, OPT_TITLE_OUTLINE, OPT_TITLE_OUTLINE_WIDTH,
+    OPT_POWER_BUTTONS,
     OPT_MENU, OPT_MENU_WINDOW, OPT_MENU_X, OPT_MENU_Y,
     OPT_APPS, OPT_APPS_X, OPT_APPS_Y,
     OPT_KEYBOARD,
@@ -310,6 +318,7 @@ static const struct option kFixedOpts[] = {
     {"title-shadow-offset", required_argument, 0, OPT_TITLE_SHADOW_OFFSET},
     {"title-outline", required_argument, 0, OPT_TITLE_OUTLINE},
     {"title-outline-width", required_argument, 0, OPT_TITLE_OUTLINE_WIDTH},
+    {"power-buttons", required_argument, 0, OPT_POWER_BUTTONS},
     /* --menu takes its window/x/y either as these flags or as three
      * positional arguments after it, so a caller can write the short
      * form a WM's own config is comfortable with -- kiwm's documented
@@ -484,7 +493,8 @@ static void usage(const char *argv0)
             "--output-h=<px> --bg=#RRGGBBAA --fg=#RRGGBBAA --font=<family> --font-size=<px> "
             "[--font-weight=<100-1000>] [--title-shadow=#RRGGBBAA|none] "
             "[--title-shadow-offset=<dx,dy>] [--title-outline=#RRGGBBAA|none] "
-            "[--title-outline-width=<px>] [--watch-pid=<pid>]",
+            "[--title-outline-width=<px>] [--power-buttons=icons|text] "
+            "[--watch-pid=<pid>]",
             argv0);
     for (int i = 0; i < g_n_pages; i++) {
         fprintf(stderr, " [--%s]", g_pages[i].flag);
@@ -572,6 +582,7 @@ static int parse_argv(int argc, char **argv, LaunchArgs *a)
             break;
         case OPT_TITLE_OUTLINE: snprintf(a->title_outline, sizeof(a->title_outline), "%s", optarg); break;
         case OPT_TITLE_OUTLINE_WIDTH: a->title_outline_width = strtod(optarg, NULL); break;
+        case OPT_POWER_BUTTONS: snprintf(a->power_buttons, sizeof(a->power_buttons), "%s", optarg); break;
         case OPT_MENU: a->menu_mode = 1; break;
         /* strtoul base 0: a window id is as likely to be written the way
          * xprop prints it (0x3800004) as the decimal kiwm substitutes. */
@@ -717,6 +728,9 @@ static int parse_json_args(const char *msg, LaunchArgs *a)
     json_get_double(msg, "title_shadow_dy", &a->title_shadow_dy);
     json_get_str(msg, "title_outline", a->title_outline, sizeof(a->title_outline));
     json_get_double(msg, "title_outline_width", &a->title_outline_width);
+    /* Optional: absent/"" (page widget, older caller) keeps the
+     * daemon's current footer mode. */
+    json_get_str(msg, "power_buttons", a->power_buttons, sizeof(a->power_buttons));
     /* Carried by flag name rather than g_pages index: the wire format
      * stays readable in a socket dump, and an unknown name degrades to
      * the launcher view the same way an unknown argv flag does. */
@@ -764,12 +778,12 @@ static int send_to_running(const char *sockpath, const LaunchArgs *a)
                       "\"bg\":\"%s\",\"fg\":\"%s\",\"font\":\"%s\",\"font_size\":%d,"
                       "\"font_weight\":%d,\"title_shadow\":\"%s\",\"title_shadow_dx\":%.2f,"
                       "\"title_shadow_dy\":%.2f,\"title_outline\":\"%s\",\"title_outline_width\":%.2f,"
-                      "\"page\":\"%s\","
+                      "\"power_buttons\":\"%s\",\"page\":\"%s\","
                       "\"target_window\":\"%lu\",\"target_filter\":%d,\"target_scope\":\"%s\"}\n",
                       a->anchor_x, a->anchor_y, a->anchor_w, a->anchor_h, a->edge, a->output_x, a->output_y,
                       a->output_w, a->output_h, a->bg, a->fg, font_esc, a->font_size,
                       a->font_weight, a->title_shadow, a->title_shadow_dx, a->title_shadow_dy,
-                      a->title_outline, a->title_outline_width,
+                      a->title_outline, a->title_outline_width, a->power_buttons,
                       a->page >= 0 ? g_pages[a->page].flag : "", a->target_window, a->target_filter,
                       a->target_scope);
     if (n > 0) {
@@ -2131,6 +2145,9 @@ static void apply_theme(void)
     for (GList *l = g_footer_icons; l; l = l->next) {
         gtk_widget_queue_draw(GTK_WIDGET(l->data));
     }
+    /* A retheme invocation may also carry a new --power-buttons
+     * mode; unspecified keeps the current one. */
+    apply_power_buttons();
 
     /* Only pages built so far -- see apply_theme_to_root()'s comment;
      * one not yet requested gets themed the moment ensure_page_built()
@@ -3472,6 +3489,66 @@ static gboolean on_power_icon_expose(GtkWidget *w, GdkEventExpose *ev, gpointer 
     return FALSE;
 }
 
+/* (Re)builds the launcher footer's power/session buttons in the
+ * current mode. Icons (default): icon-only buttons grouped at the
+ * right end -- packing from the end in reverse action order keeps
+ * their left-to-right order while the empty space collects on the
+ * left. Text: the original row, labels expanding evenly across the
+ * full width. Children are shown individually so rebuilding while a
+ * page (footer hidden) is up doesn't unhide the footer itself. */
+static void rebuild_footer(void)
+{
+    GList *children = gtk_container_get_children(GTK_CONTAINER(g_footer));
+    for (GList *l = children; l; l = l->next)
+        gtk_widget_destroy(GTK_WIDGET(l->data));
+    g_list_free(children);
+    g_list_free(g_footer_icons);
+    g_footer_icons = NULL;
+    gtk_box_set_homogeneous(GTK_BOX(g_footer), g_power_buttons_text);
+
+    for (int n = 0; n < N_POWER_ACTIONS; n++) {
+        /* Icons pack from the end, so walk actions in reverse there;
+         * text packs from the start, in action order. */
+        int i = g_power_buttons_text ? n : N_POWER_ACTIONS - 1 - n;
+        if (!xisserve_power_action_visible(i)) continue;
+        GtkWidget *btn;
+        if (g_power_buttons_text) {
+            btn = gtk_button_new_with_label(_(kPowerActions[i].label));
+        } else {
+            btn = gtk_button_new();
+            GtkWidget *icon = gtk_drawing_area_new();
+            gtk_widget_set_has_window(icon, FALSE);
+            gtk_widget_set_size_request(icon, 20, 20);
+            g_signal_connect(icon, "expose-event", G_CALLBACK(on_power_icon_expose),
+                             GINT_TO_POINTER(kPowerActions[i].icon));
+            gtk_container_add(GTK_CONTAINER(btn), icon);
+            g_footer_icons = g_list_prepend(g_footer_icons, icon);
+            gtk_widget_show(icon);
+        }
+        gtk_widget_set_tooltip_text(btn, _(kPowerActions[i].label));
+        xisserve_a11y(btn, _(kPowerActions[i].label), NULL);
+        g_signal_connect(btn, "clicked", G_CALLBACK(on_power_button_clicked), GINT_TO_POINTER(i));
+        if (g_power_buttons_text)
+            gtk_box_pack_start(GTK_BOX(g_footer), btn, TRUE, TRUE, 0);
+        else
+            gtk_box_pack_end(GTK_BOX(g_footer), btn, FALSE, FALSE, 0);
+        gtk_widget_show(btn);
+    }
+    gtk_widget_queue_resize(g_footer);
+}
+
+/* Applies a --power-buttons mode this invocation specified, if any;
+ * unspecified ("") keeps the daemon's current mode, so opening a
+ * page from another widget never resets the launcher's footer. */
+static void apply_power_buttons(void)
+{
+    if (!g_footer || !g_args.power_buttons[0]) return;
+    gboolean text = !strcmp(g_args.power_buttons, "text");
+    if (text == g_power_buttons_text) return;
+    g_power_buttons_text = text;
+    rebuild_footer();
+}
+
 /* ---- control socket I/O -------------------------------------------------- */
 
 static gboolean on_ctl_accept(GIOChannel *source, GIOCondition cond, gpointer data)
@@ -4278,25 +4355,11 @@ static void build_ui(void)
     g_footer_sep = gtk_hseparator_new();
     gtk_box_pack_start(GTK_BOX(vbox), g_footer_sep, FALSE, FALSE, 0);
 
-    /* Icon-only buttons grouped at the right end: packing from the end
-     * in reverse action order keeps their left-to-right order while the
-     * empty space collects on the left. */
+    /* Power/session footer, icons or text per --power-buttons
+     * (rebuild_footer(), above); a fresh daemon defaults to icons. */
+    g_power_buttons_text = !strcmp(g_args.power_buttons, "text");
     g_footer = gtk_hbox_new(FALSE, 2);
-    for (int i = N_POWER_ACTIONS - 1; i >= 0; i--) {
-        if (!xisserve_power_action_visible(i)) continue;
-        GtkWidget *btn = gtk_button_new();
-        GtkWidget *icon = gtk_drawing_area_new();
-        gtk_widget_set_has_window(icon, FALSE);
-        gtk_widget_set_size_request(icon, 20, 20);
-        g_signal_connect(icon, "expose-event", G_CALLBACK(on_power_icon_expose),
-                         GINT_TO_POINTER(kPowerActions[i].icon));
-        gtk_container_add(GTK_CONTAINER(btn), icon);
-        g_footer_icons = g_list_prepend(g_footer_icons, icon);
-        gtk_widget_set_tooltip_text(btn, _(kPowerActions[i].label));
-        xisserve_a11y(btn, _(kPowerActions[i].label), NULL);
-        g_signal_connect(btn, "clicked", G_CALLBACK(on_power_button_clicked), GINT_TO_POINTER(i));
-        gtk_box_pack_end(GTK_BOX(g_footer), btn, FALSE, FALSE, 0);
-    }
+    rebuild_footer();
     gtk_box_pack_start(GTK_BOX(vbox), g_footer, FALSE, FALSE, 0);
 
     /* Every page's root eventually goes into this same vbox as the

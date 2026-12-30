@@ -16,7 +16,8 @@ invocation, quits itself if the xispanel that launched it dies, a
 categories pane (left) + results pane (right) split that collapses to a
 flat full-width search across every app while typing, favorites
 (right-click a result), icons (app icons plus a plugin's own), a footer
-of icon-only, right-aligned confirm-before-running power actions
+of confirm-before-running power actions (icon-only and
+right-aligned by default, or text labels with `--power-buttons=text`)
 (shutdown/reboot/suspend/logout/switch-user/lock, named in each
 button's tooltip) each shown only if its backend is actually installed,
 and a results view that toggles between list and icon-grid ("Grade"/

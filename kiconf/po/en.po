@@ -3138,6 +3138,10 @@ msgstr "Icon (path; empty = theme)"
 msgid "Comando (binario)"
 msgstr "Command (binary)"
 
+#: tabs/panels.c:661
+msgid "Botoes de energia/sessao no lancador"
+msgstr "Power/session buttons in the launcher"
+
 #: tabs/panels.c:665
 msgid "Painel container que abre (nome)"
 msgstr "Container panel it opens (name)"
