@@ -102,7 +102,7 @@
 #include <unistd.h>
 #include "../shared/xis_safefile.h"
 
-#define XISPANEL_VERSION "0.9.2"
+#define XISPANEL_VERSION "0.9.3"
 #define MAX_PANELS 8
 #define LINE_MAX_LEN 2048
 /* 128KB, not 4KB: GET_NOTIFICATIONS can hand back up to NOTIFD_MAX (50)
@@ -157,8 +157,12 @@ static Panel *g_edit_origin = NULL;
 static Window g_edit_bar_win = None; /* central apply/cancel/config window */
 static Window g_edit_handle_win[MAX_PANELS]; /* per-panel move handle, by g_panels index */
 static Window g_edit_close_win[MAX_PANELS];  /* per-panel remove (trash) button, ditto */
+static Window g_edit_thick_win[MAX_PANELS];  /* per-panel thickness drag button, ditto */
+static Window g_edit_pct_win[MAX_PANELS];    /* per-panel pct drag button, ditto */
 static int g_edit_removed[MAX_PANELS];       /* marked removed; only saved on apply */
 static int g_edit_entry_rotate[MAX_PANELS];  /* rotate= as saved when edit mode was entered */
+static int g_edit_entry_thickness[MAX_PANELS]; /* thickness= ditto */
+static int g_edit_entry_pct[MAX_PANELS];       /* pct= ditto */
 static Window g_edit_confirm_win = None;     /* remove-confirmation window */
 static Panel *g_edit_confirm_panel = NULL;
 static int g_edit_confirm_w, g_edit_confirm_h;
@@ -171,6 +175,10 @@ static enum edge g_edit_saved_edge;
 static int g_edit_saved_align;
 static char g_edit_saved_output[64]; /* output at panel-drag start (Esc) */
 static int g_edit_saved_rotate;      /* rotate at panel-drag start (Esc) */
+static Panel *g_edit_size_panel = NULL; /* panel being resized by a size button */
+static int g_edit_size_is_pct = 0;      /* 0 = thickness button, 1 = pct button */
+static int g_edit_saved_thickness;      /* thickness_cfg at size-drag start (Esc) */
+static int g_edit_saved_pct;            /* pct at size-drag start (Esc) */
 
 static FT_Library g_ft_lib;
 static FT_Face g_ft_face;
@@ -3871,15 +3879,99 @@ static void edit_paint_close(Panel *p, Window win)
     XFlush(g_dpy);
 }
 
-/* Handle sits just inside the screen from the panel's midpoint, the
- * remove (X) button right beside it along the panel's axis. */
+/* Size buttons are wider than the handle/trash: arrows showing the
+ * drag direction plus the current value beside them ("32", "100%"). */
+#define EDIT_SIZE_H 32
+#define EDIT_SIZE_FONT 13.0
 
+static int edit_panel_autosize(const Panel *p)
+{
+    return p->min_pct > 0 && p->min_pct < p->pct;
+}
+
+static void edit_size_label(const Panel *p, int is_pct, char *buf, size_t bufsz)
+{
+    if (is_pct) {
+        snprintf(buf, bufsz, "%d%%", p->pct);
+    } else {
+        snprintf(buf, bufsz, "%d", p->thickness_cfg);
+    }
+}
+
+static int edit_size_btn_w(Panel *p, int is_pct)
+{
+    char label[16];
+    edit_size_label(p, is_pct, label, sizeof(label));
+    cairo_surface_t *scratch = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1, 1);
+    cairo_t *cr = cairo_create(scratch);
+    double tw;
+    pango_text_extents_panel(cr, label, EDIT_SIZE_FONT, 0, &tw, NULL, p);
+    cairo_destroy(cr);
+    cairo_surface_destroy(scratch);
+    /* arrows box + gap + text + padding */
+    return 22 + 4 + (int)(tw + 0.5) + 8;
+}
+
+/* Double-headed arrow in a 22px box at the button's left, pointing
+ * along the drag direction: thickness drags perpendicular to the
+ * edge, pct drags along it. */
+static void edit_paint_size(Panel *p, Window win, int is_pct)
+{
+    if (win == None) {
+        return;
+    }
+    int w = edit_size_btn_w(p, is_pct);
+    edit_paint_bg(p, win, w, EDIT_SIZE_H);
+    cairo_surface_t *surf = cairo_xlib_surface_create(g_dpy, win, p->visual, w, EDIT_SIZE_H);
+    cairo_t *cr = cairo_create(surf);
+    int horiz = (p->edge == EDGE_TOP || p->edge == EDGE_BOTTOM);
+    int vertical_arrow = is_pct ? !horiz : horiz;
+    double cx = 11.0, cy = EDIT_SIZE_H / 2.0, r = 7.0, a = 4.0;
+    cairo_set_source_rgba(cr, p->fg_r, p->fg_g, p->fg_b, 1.0);
+    cairo_set_line_width(cr, 2.0);
+    cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+    const double dirs[2][2] = {{1, 0}, {-1, 0}};
+    const double vdirs[2][2] = {{0, 1}, {0, -1}};
+    if (vertical_arrow) {
+        cairo_move_to(cr, cx, cy - r);
+        cairo_line_to(cr, cx, cy + r);
+    } else {
+        cairo_move_to(cr, cx - r, cy);
+        cairo_line_to(cr, cx + r, cy);
+    }
+    cairo_stroke(cr);
+    for (int i = 0; i < 2; i++) {
+        double dx = vertical_arrow ? vdirs[i][0] : dirs[i][0];
+        double dy = vertical_arrow ? vdirs[i][1] : dirs[i][1];
+        double tx = cx + dx * r, ty = cy + dy * r;
+        cairo_move_to(cr, tx, ty);
+        cairo_line_to(cr, tx - dx * a + dy * a * 0.7, ty - dy * a + dx * a * 0.7);
+        cairo_move_to(cr, tx, ty);
+        cairo_line_to(cr, tx - dx * a - dy * a * 0.7, ty - dy * a - dx * a * 0.7);
+        cairo_stroke(cr);
+    }
+    char label[16];
+    edit_size_label(p, is_pct, label, sizeof(label));
+    pango_show_text_boxed(cr, 26, 0, EDIT_SIZE_H, 0, EDIT_SIZE_FONT, label, NULL, p);
+    cairo_destroy(cr);
+    cairo_surface_destroy(surf);
+    XFlush(g_dpy);
+}
+
+/* Handle sits just inside the screen from the panel's midpoint, the
+ * remove (trash) button and the thickness button right beside it
+ * along the panel's axis; the pct button sits at the panel's final
+ * end on the same inner row/column (hidden on autosize panels,
+ * where dragging would move the pct= ceiling, not the visible
+ * length). Called after every refloat while editing, so all four
+ * follow edge/monitor/size changes. */
 static void edit_place_handle(Panel *p)
 {
     int idx = edit_panel_index(p);
     if (idx < 0 || g_edit_handle_win[idx] == None) {
         return;
     }
+    int horiz = (p->edge == EDGE_TOP || p->edge == EDGE_BOTTOM);
     int x, y;
     switch (p->edge) {
     case EDGE_TOP:
@@ -3902,10 +3994,32 @@ static void edit_place_handle(Panel *p)
     XMoveWindow(g_dpy, g_edit_handle_win[idx], x, y);
     XRaiseWindow(g_dpy, g_edit_handle_win[idx]);
     if (g_edit_close_win[idx] != None) {
-        int horiz = (p->edge == EDGE_TOP || p->edge == EDGE_BOTTOM);
         XMoveWindow(g_dpy, g_edit_close_win[idx], horiz ? x + EDIT_HANDLE_SIZE + 4 : x,
                     horiz ? y : y + EDIT_HANDLE_SIZE + 4);
         XRaiseWindow(g_dpy, g_edit_close_win[idx]);
+    }
+    if (g_edit_thick_win[idx] != None) {
+        int bw = edit_size_btn_w(p, 0);
+        /* After the trash along the axis, centered on the handle row. */
+        int bx = horiz ? x + (EDIT_HANDLE_SIZE + 4) * 2 : x - (bw - EDIT_HANDLE_SIZE) / 2;
+        int by = horiz ? y - (EDIT_SIZE_H - EDIT_HANDLE_SIZE) / 2 : y + (EDIT_HANDLE_SIZE + 4) * 2;
+        XMoveResizeWindow(g_dpy, g_edit_thick_win[idx], bx, by, (unsigned)bw, EDIT_SIZE_H);
+        XRaiseWindow(g_dpy, g_edit_thick_win[idx]);
+        edit_paint_size(p, g_edit_thick_win[idx], 0);
+    }
+    if (g_edit_pct_win[idx] != None) {
+        if (edit_panel_autosize(p)) {
+            XUnmapWindow(g_dpy, g_edit_pct_win[idx]);
+        } else {
+            int bw = edit_size_btn_w(p, 1);
+            /* Final end of the panel, on the handle row/column. */
+            int bx = horiz ? p->x + p->w - bw : x - (bw - EDIT_HANDLE_SIZE) / 2;
+            int by = horiz ? y - (EDIT_SIZE_H - EDIT_HANDLE_SIZE) / 2 : p->y + p->h - EDIT_SIZE_H;
+            XMoveResizeWindow(g_dpy, g_edit_pct_win[idx], bx, by, (unsigned)bw, EDIT_SIZE_H);
+            XMapWindow(g_dpy, g_edit_pct_win[idx]);
+            XRaiseWindow(g_dpy, g_edit_pct_win[idx]);
+            edit_paint_size(p, g_edit_pct_win[idx], 1);
+        }
     }
 }
 
@@ -3977,6 +4091,7 @@ static void edit_mode_teardown(void)
     g_edit_active = 0;
     g_edit_drag_widget = NULL;
     g_edit_drag_panel = NULL;
+    g_edit_size_panel = NULL;
     g_edit_dragging = 0;
     g_edit_confirm_panel = NULL;
     if (g_edit_confirm_win != None) {
@@ -3997,6 +4112,14 @@ static void edit_mode_teardown(void)
         if (g_edit_close_win[i] != None) {
             XDestroyWindow(g_dpy, g_edit_close_win[i]);
             g_edit_close_win[i] = None;
+        }
+        if (g_edit_thick_win[i] != None) {
+            XDestroyWindow(g_dpy, g_edit_thick_win[i]);
+            g_edit_thick_win[i] = None;
+        }
+        if (g_edit_pct_win[i] != None) {
+            XDestroyWindow(g_dpy, g_edit_pct_win[i]);
+            g_edit_pct_win[i] = None;
         }
         g_edit_removed[i] = 0;
     }
@@ -4021,8 +4144,12 @@ void panel_edit_mode_enter(Panel *origin)
         Panel *p = &g_panels[i];
         g_edit_handle_win[i] = None;
         g_edit_close_win[i] = None;
+        g_edit_thick_win[i] = None;
+        g_edit_pct_win[i] = None;
         g_edit_removed[i] = 0;
         g_edit_entry_rotate[i] = p->rotate;
+        g_edit_entry_thickness[i] = p->thickness_cfg;
+        g_edit_entry_pct[i] = p->pct;
         if (!p->in_use || p->mode == MODE_CONTAINER) {
             continue;
         }
@@ -4038,6 +4165,8 @@ void panel_edit_mode_enter(Panel *origin)
         }
         g_edit_handle_win[i] = edit_create_window(p, 0, 0, EDIT_HANDLE_SIZE, EDIT_HANDLE_SIZE);
         g_edit_close_win[i] = edit_create_window(p, 0, 0, EDIT_HANDLE_SIZE, EDIT_HANDLE_SIZE);
+        g_edit_thick_win[i] = edit_create_window(p, 0, 0, edit_size_btn_w(p, 0), EDIT_SIZE_H);
+        g_edit_pct_win[i] = edit_create_window(p, 0, 0, edit_size_btn_w(p, 1), EDIT_SIZE_H);
         edit_place_handle(p);
         edit_paint_handle(p, g_edit_handle_win[i]);
         edit_paint_close(p, g_edit_close_win[i]);
@@ -4279,6 +4408,22 @@ static int edit_save_config(void)
                     free(b);
                     b = c;
                 }
+                /* thickness=/pct= likewise: only when a size drag
+                 * changed them from the saved entry values. */
+                if (b && p->thickness_cfg != g_edit_entry_thickness[i]) {
+                    char rbuf[8];
+                    snprintf(rbuf, sizeof(rbuf), "%d", p->thickness_cfg);
+                    char *c = edit_set_kv(b, "thickness", rbuf);
+                    free(b);
+                    b = c;
+                }
+                if (b && p->pct != g_edit_entry_pct[i]) {
+                    char rbuf[8];
+                    snprintf(rbuf, sizeof(rbuf), "%d", p->pct);
+                    char *c = edit_set_kv(b, "pct", rbuf);
+                    free(b);
+                    b = c;
+                }
                 if (b) {
                     free(lines[li]);
                     lines[li] = malloc(strlen(b) + 2);
@@ -4468,6 +4613,12 @@ static void edit_mark_removed(Panel *p)
     }
     if (g_edit_close_win[idx] != None) {
         XUnmapWindow(g_dpy, g_edit_close_win[idx]);
+    }
+    if (g_edit_thick_win[idx] != None) {
+        XUnmapWindow(g_dpy, g_edit_thick_win[idx]);
+    }
+    if (g_edit_pct_win[idx] != None) {
+        XUnmapWindow(g_dpy, g_edit_pct_win[idx]);
     }
     for (int i = 0; i < MAX_PANELS; i++) {
         Panel *q = &g_panels[i];
@@ -4721,6 +4872,56 @@ static void edit_panel_drag_motion(Panel *p, int root_x, int root_y)
     edit_paint_handle(p, g_edit_handle_win[edit_panel_index(p)]);
 }
 
+/* Size-button drag: absolute from the press point, so the button
+ * following the panel (it is re-placed after every refloat) never
+ * feeds back into the value. Thickness grows toward the screen
+ * center; pct grows along the axis, snapped to whole percent, with
+ * align=center compensated x2 so the final end -- where the button
+ * sits -- tracks the pointer instead of moving at half speed. */
+static void edit_size_drag_motion(Panel *p, int root_x, int root_y)
+{
+    int dx = root_x - g_edit_press_root_x;
+    int dy = root_y - g_edit_press_root_y;
+    int horiz = (p->edge == EDGE_TOP || p->edge == EDGE_BOTTOM);
+    if (!g_edit_size_is_pct) {
+        int delta = p->edge == EDGE_TOP ? dy : p->edge == EDGE_BOTTOM ? -dy
+                    : p->edge == EDGE_LEFT ? dx : -dx;
+        int v = g_edit_saved_thickness + delta;
+        if (v < 4) {
+            v = 4; /* kiconf's thickness range: 4-500 */
+        }
+        if (v > 500) {
+            v = 500;
+        }
+        if (v == p->thickness_cfg) {
+            return;
+        }
+        p->thickness_cfg = v;
+    } else {
+        int delta = horiz ? dx : dy;
+        if (p->align == PANEL_ALIGN_CENTER) {
+            delta *= 2;
+        }
+        int edge_len = panel_edge_len(p);
+        if (edge_len <= 0) {
+            return;
+        }
+        int v = g_edit_saved_pct + (int)lround((double)delta * 100.0 / edge_len);
+        if (v < 1) {
+            v = 1; /* kiconf's pct range: 1-100 */
+        }
+        if (v > 100) {
+            v = 100;
+        }
+        if (v == p->pct) {
+            return;
+        }
+        p->pct = v;
+    }
+    panel_refloat(p);
+    edit_place_handle(p);
+}
+
 /* Returns 1 when the event was edit mode's. Called from the main loop
  * before widget dispatch, so widgets never see clicks while editing. */
 static int edit_handle_event(const XEvent *ev)
@@ -4746,6 +4947,14 @@ static int edit_handle_event(const XEvent *ev)
                 edit_paint_close(&g_panels[i], g_edit_close_win[i]);
                 return 1;
             }
+            if (ev->xexpose.window == g_edit_thick_win[i] && g_panels[i].in_use) {
+                edit_paint_size(&g_panels[i], g_edit_thick_win[i], 0);
+                return 1;
+            }
+            if (ev->xexpose.window == g_edit_pct_win[i] && g_panels[i].in_use) {
+                edit_paint_size(&g_panels[i], g_edit_pct_win[i], 1);
+                return 1;
+            }
         }
         return 0;
     }
@@ -4756,7 +4965,7 @@ static int edit_handle_event(const XEvent *ev)
         }
         return 1;
     }
-    if (ev->type == KeyPress && (g_edit_drag_widget || g_edit_drag_panel)) {
+    if (ev->type == KeyPress && (g_edit_drag_widget || g_edit_drag_panel || g_edit_size_panel)) {
         XKeyEvent key = ev->xkey;
         if (XLookupKeysym(&key, 0) == XK_Escape) {
             if (g_edit_drag_widget) {
@@ -4774,8 +4983,15 @@ static int edit_handle_event(const XEvent *ev)
                 panel_refloat(g_edit_drag_panel);
                 edit_place_handle(g_edit_drag_panel);
             }
+            if (g_edit_size_panel) {
+                g_edit_size_panel->thickness_cfg = g_edit_saved_thickness;
+                g_edit_size_panel->pct = g_edit_saved_pct;
+                panel_refloat(g_edit_size_panel);
+                edit_place_handle(g_edit_size_panel);
+            }
             g_edit_drag_widget = NULL;
             g_edit_drag_panel = NULL;
+            g_edit_size_panel = NULL;
             g_edit_dragging = 0;
             edit_ungrab();
             return 1;
@@ -4828,6 +5044,18 @@ static int edit_handle_event(const XEvent *ev)
                 edit_confirm_open(&g_panels[i]);
                 return 1;
             }
+            if ((win == g_edit_thick_win[i] || win == g_edit_pct_win[i]) && g_panels[i].in_use &&
+                !g_edit_removed[i]) {
+                g_edit_size_panel = &g_panels[i];
+                g_edit_size_is_pct = win == g_edit_pct_win[i];
+                g_edit_saved_thickness = g_panels[i].thickness_cfg;
+                g_edit_saved_pct = g_panels[i].pct;
+                g_edit_dragging = 0;
+                g_edit_press_root_x = ev->xbutton.x_root;
+                g_edit_press_root_y = ev->xbutton.y_root;
+                edit_grab(win);
+                return 1;
+            }
             if (win == g_edit_handle_win[i] && g_panels[i].in_use) {
                 g_edit_drag_panel = &g_panels[i];
                 g_edit_saved_edge = g_panels[i].edge;
@@ -4862,14 +5090,19 @@ static int edit_handle_event(const XEvent *ev)
         }
         return 0;
     }
-    if (ev->type == MotionNotify && (g_edit_drag_widget || g_edit_drag_panel)) {
+    if (ev->type == MotionNotify && (g_edit_drag_widget || g_edit_drag_panel || g_edit_size_panel)) {
         int dx = ev->xmotion.x_root - g_edit_press_root_x;
         int dy = ev->xmotion.y_root - g_edit_press_root_y;
-        if (!g_edit_dragging && dx * dx + dy * dy < EDIT_DRAG_THRESHOLD * EDIT_DRAG_THRESHOLD) {
+        /* Size drags apply from the first pixel: the value is
+         * absolute from the press point, so no threshold jump. */
+        if (!g_edit_size_panel && !g_edit_dragging &&
+            dx * dx + dy * dy < EDIT_DRAG_THRESHOLD * EDIT_DRAG_THRESHOLD) {
             return 1;
         }
         g_edit_dragging = 1;
-        if (g_edit_drag_widget) {
+        if (g_edit_size_panel) {
+            edit_size_drag_motion(g_edit_size_panel, ev->xmotion.x_root, ev->xmotion.y_root);
+        } else if (g_edit_drag_widget) {
             Panel *p = g_edit_drag_widget->panel;
             int horiz = (p->edge == EDGE_TOP || p->edge == EDGE_BOTTOM);
             int axis = horiz ? ev->xmotion.x_root - p->x : ev->xmotion.y_root - p->y;
@@ -4881,12 +5114,13 @@ static int edit_handle_event(const XEvent *ev)
         return 1;
     }
     if (ev->type == ButtonRelease && ev->xbutton.button == Button1 &&
-        (g_edit_drag_widget || g_edit_drag_panel)) {
+        (g_edit_drag_widget || g_edit_drag_panel || g_edit_size_panel)) {
         if (g_edit_drag_widget) {
             g_edit_drag_widget->panel->dirty = 1;
         }
         g_edit_drag_widget = NULL;
         g_edit_drag_panel = NULL;
+        g_edit_size_panel = NULL;
         g_edit_dragging = 0;
         edit_ungrab();
         return 1;
