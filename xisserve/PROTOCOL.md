@@ -20,7 +20,10 @@ xisserve --anchor-x=<px> --anchor-y=<px> --anchor-w=<px> --anchor-h=<px> \
          --edge=top|bottom|left|right \
          --output-x=<px> --output-y=<px> --output-w=<px> --output-h=<px> \
          --bg=#RRGGBBAA --fg=#RRGGBBAA \
-         --font=<family name> --font-size=<px> --watch-pid=<pid>
+         --font=<family name> --font-size=<px> --font-weight=<100-1000> \
+         --title-shadow=#RRGGBBAA|none --title-shadow-offset=<dx,dy> \
+         --title-outline=#RRGGBBAA|none --title-outline-width=<px> \
+         --watch-pid=<pid>
 ```
 
 All coordinates are root-window pixels (not relative to the panel or to
@@ -52,6 +55,16 @@ is enough; nothing needs `--flag=value` split-on-`=` beyond what
   resolved text size in pixels. `--font` is a bare family name
   (e.g. `Comic Relief`), never pre-quoted -- your argv parser gets it
   as one whole string already, no shell-unescaping needed on your end.
+- `--font-weight`/`--title-shadow`/`--title-shadow-offset`/
+  `--title-outline`/`--title-outline-width`: the theme's text look
+  (`font_weight=`/`title_shadow=`/`title_outline=` in the theme's
+  `colors` file, the same keys kiwm's titlebar reads), so the popup's
+  header matches the panel's text. Weight is a PangoWeight number
+  (400 = normal, 700 = bold); shadow/outline are `#RRGGBBAA` or
+  `none` for no effect; the offset is `dx,dy` in pixels (the theme
+  file's `dx dy` with a comma, so no shell quoting is needed). Always
+  present from xispanel, `none` included, so a retheme clears a
+  previous panel's effect; a caller that omits them gets plain text.
 - `--watch-pid`: the PID of the xispanel process that opened this popup.
   Close (exit) when that process is gone -- the popup belongs to a panel
   and must not outlive it as an orphan window. It is passed explicitly

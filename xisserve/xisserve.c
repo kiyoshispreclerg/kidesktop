@@ -61,7 +61,7 @@
 #include "../shared/xis_direction.h"
 #include "../shared/xis_safefile.h"
 
-#define XISSERVE_VERSION "0.2.35"
+#define XISSERVE_VERSION "0.2.36"
 
 #define WIN_WIDTH 520
 #define WIN_HEIGHT 460
@@ -156,6 +156,18 @@ typedef struct {
     char fg[10];
     char font[128];
     int font_size;
+    /* Theme text look, same keys/grammar as kiwm's titlebar and
+     * xispanel's text (font_weight=/title_shadow=/title_outline= in
+     * the theme's colors file), passed by xispanel so the popup's
+     * header matches the panel's. font_weight is a PangoWeight
+     * (400 = normal); shadow/outline are "#RRGGBBAA" or "none"/""
+     * for no effect -- the defaults when an older caller (or a manual
+     * invocation) doesn't pass them. */
+    int font_weight;
+    char title_shadow[10];
+    double title_shadow_dx, title_shadow_dy;
+    char title_outline[10];
+    double title_outline_width;
     int page; /* index into g_pages, or PAGE_LAUNCHER for the default view -- see PROTOCOL.md's mode flags */
 
     /* --menu: not a page and not the launcher at all, but a one-shot
@@ -263,7 +275,8 @@ static pid_t g_watch_pid;
 enum {
     OPT_ANCHOR_X = 1000, OPT_ANCHOR_Y, OPT_ANCHOR_W, OPT_ANCHOR_H,
     OPT_EDGE, OPT_OUTPUT_X, OPT_OUTPUT_Y, OPT_OUTPUT_W, OPT_OUTPUT_H,
-    OPT_BG, OPT_FG, OPT_FONT, OPT_FONT_SIZE,
+    OPT_BG, OPT_FG, OPT_FONT, OPT_FONT_SIZE, OPT_FONT_WEIGHT,
+    OPT_TITLE_SHADOW, OPT_TITLE_SHADOW_OFFSET, OPT_TITLE_OUTLINE, OPT_TITLE_OUTLINE_WIDTH,
     OPT_MENU, OPT_MENU_WINDOW, OPT_MENU_X, OPT_MENU_Y,
     OPT_APPS, OPT_APPS_X, OPT_APPS_Y,
     OPT_KEYBOARD,
@@ -290,6 +303,11 @@ static const struct option kFixedOpts[] = {
     {"fg", required_argument, 0, OPT_FG},
     {"font", required_argument, 0, OPT_FONT},
     {"font-size", required_argument, 0, OPT_FONT_SIZE},
+    {"font-weight", required_argument, 0, OPT_FONT_WEIGHT},
+    {"title-shadow", required_argument, 0, OPT_TITLE_SHADOW},
+    {"title-shadow-offset", required_argument, 0, OPT_TITLE_SHADOW_OFFSET},
+    {"title-outline", required_argument, 0, OPT_TITLE_OUTLINE},
+    {"title-outline-width", required_argument, 0, OPT_TITLE_OUTLINE_WIDTH},
     /* --menu takes its window/x/y either as these flags or as three
      * positional arguments after it, so a caller can write the short
      * form a WM's own config is comfortable with -- kiwm's documented
@@ -462,7 +480,9 @@ static void usage(const char *argv0)
             "usage: %s --anchor-x=<px> --anchor-y=<px> --anchor-w=<px> --anchor-h=<px> "
             "--edge=top|bottom|left|right --output-x=<px> --output-y=<px> --output-w=<px> "
             "--output-h=<px> --bg=#RRGGBBAA --fg=#RRGGBBAA --font=<family> --font-size=<px> "
-            "[--watch-pid=<pid>]",
+            "[--font-weight=<100-1000>] [--title-shadow=#RRGGBBAA|none] "
+            "[--title-shadow-offset=<dx,dy>] [--title-outline=#RRGGBBAA|none] "
+            "[--title-outline-width=<px>] [--watch-pid=<pid>]",
             argv0);
     for (int i = 0; i < g_n_pages; i++) {
         fprintf(stderr, " [--%s]", g_pages[i].flag);
@@ -489,6 +509,9 @@ static int parse_argv(int argc, char **argv, LaunchArgs *a)
     snprintf(a->fg, sizeof(a->fg), "#ffffffff");
     snprintf(a->font, sizeof(a->font), "sans-serif");
     a->font_size = 12;
+    a->font_weight = 400;
+    a->title_shadow_dx = a->title_shadow_dy = 1.0;
+    a->title_outline_width = 1.0;
     a->output_w = 1920;
     a->output_h = 1080;
     a->page = PAGE_LAUNCHER;
@@ -536,6 +559,17 @@ static int parse_argv(int argc, char **argv, LaunchArgs *a)
         case OPT_FG: snprintf(a->fg, sizeof(a->fg), "%s", optarg); break;
         case OPT_FONT: snprintf(a->font, sizeof(a->font), "%s", optarg); break;
         case OPT_FONT_SIZE: a->font_size = atoi(optarg); break;
+        case OPT_FONT_WEIGHT: a->font_weight = atoi(optarg); break;
+        case OPT_TITLE_SHADOW: snprintf(a->title_shadow, sizeof(a->title_shadow), "%s", optarg); break;
+        case OPT_TITLE_SHADOW_OFFSET:
+            /* "dx,dy" on the wire (the theme file's "dx dy" would need
+             * shell quoting); a lone number applies to both axes. */
+            a->title_shadow_dx = a->title_shadow_dy = strtod(optarg, NULL);
+            { const char *comma = strchr(optarg, ',');
+              if (comma) a->title_shadow_dy = strtod(comma + 1, NULL); }
+            break;
+        case OPT_TITLE_OUTLINE: snprintf(a->title_outline, sizeof(a->title_outline), "%s", optarg); break;
+        case OPT_TITLE_OUTLINE_WIDTH: a->title_outline_width = strtod(optarg, NULL); break;
         case OPT_MENU: a->menu_mode = 1; break;
         /* strtoul base 0: a window id is as likely to be written the way
          * xprop prints it (0x3800004) as the decimal kiwm substitutes. */
@@ -642,6 +676,17 @@ static int json_get_int(const char *msg, const char *key, int *out)
     return sscanf(p, "%d", out) == 1;
 }
 
+static int json_get_double(const char *msg, const char *key, double *out)
+{
+    char needle[64];
+    snprintf(needle, sizeof(needle), "\"%s\":", key);
+    const char *p = strstr(msg, needle);
+    if (!p) return 0;
+    p += strlen(needle);
+    while (*p == ' ') p++;
+    return sscanf(p, "%lf", out) == 1;
+}
+
 static int parse_json_args(const char *msg, LaunchArgs *a)
 {
     memset(a, 0, sizeof(*a));
@@ -659,6 +704,17 @@ static int parse_json_args(const char *msg, LaunchArgs *a)
     ok &= json_get_str(msg, "fg", a->fg, sizeof(a->fg));
     json_get_str(msg, "font", a->font, sizeof(a->font));
     json_get_int(msg, "font_size", &a->font_size);
+    /* Optional theme text look: absent (older caller) keeps the plain
+     * defaults parse_argv() would have set. */
+    a->font_weight = 400;
+    a->title_shadow_dx = a->title_shadow_dy = 1.0;
+    a->title_outline_width = 1.0;
+    json_get_int(msg, "font_weight", &a->font_weight);
+    json_get_str(msg, "title_shadow", a->title_shadow, sizeof(a->title_shadow));
+    json_get_double(msg, "title_shadow_dx", &a->title_shadow_dx);
+    json_get_double(msg, "title_shadow_dy", &a->title_shadow_dy);
+    json_get_str(msg, "title_outline", a->title_outline, sizeof(a->title_outline));
+    json_get_double(msg, "title_outline_width", &a->title_outline_width);
     /* Carried by flag name rather than g_pages index: the wire format
      * stays readable in a socket dump, and an unknown name degrades to
      * the launcher view the same way an unknown argv flag does. */
@@ -699,14 +755,19 @@ static int send_to_running(const char *sockpath, const LaunchArgs *a)
 
     char font_esc[256];
     json_escape_str(font_esc, sizeof(font_esc), a->font);
-    char msg[832];
+    char msg[1024];
     int n = snprintf(msg, sizeof(msg),
                       "{\"anchor_x\":%d,\"anchor_y\":%d,\"anchor_w\":%d,\"anchor_h\":%d,\"edge\":\"%s\","
                       "\"output_x\":%d,\"output_y\":%d,\"output_w\":%d,\"output_h\":%d,"
-                      "\"bg\":\"%s\",\"fg\":\"%s\",\"font\":\"%s\",\"font_size\":%d,\"page\":\"%s\","
+                      "\"bg\":\"%s\",\"fg\":\"%s\",\"font\":\"%s\",\"font_size\":%d,"
+                      "\"font_weight\":%d,\"title_shadow\":\"%s\",\"title_shadow_dx\":%.2f,"
+                      "\"title_shadow_dy\":%.2f,\"title_outline\":\"%s\",\"title_outline_width\":%.2f,"
+                      "\"page\":\"%s\","
                       "\"target_window\":\"%lu\",\"target_filter\":%d,\"target_scope\":\"%s\"}\n",
                       a->anchor_x, a->anchor_y, a->anchor_w, a->anchor_h, a->edge, a->output_x, a->output_y,
                       a->output_w, a->output_h, a->bg, a->fg, font_esc, a->font_size,
+                      a->font_weight, a->title_shadow, a->title_shadow_dx, a->title_shadow_dy,
+                      a->title_outline, a->title_outline_width,
                       a->page >= 0 ? g_pages[a->page].flag : "", a->target_window, a->target_filter,
                       a->target_scope);
     if (n > 0) {
@@ -2024,6 +2085,7 @@ static void apply_theme_to_root(GtkWidget *root)
     PangoFontDescription *desc = pango_font_description_new();
     pango_font_description_set_family(desc, g_args.font[0] ? g_args.font : "sans-serif");
     if (g_args.font_size > 0) pango_font_description_set_absolute_size(desc, g_args.font_size * PANGO_SCALE);
+    if (g_args.font_weight > 0) pango_font_description_set_weight(desc, (PangoWeight)g_args.font_weight);
 
     gtk_widget_modify_bg(root, GTK_STATE_NORMAL, &bg_color);
     gtk_widget_modify_text(root, GTK_STATE_NORMAL, &fg_color);
@@ -2046,16 +2108,20 @@ static void apply_theme(void)
     gtk_widget_modify_base(g_treeview, GTK_STATE_NORMAL, &bg_color);
     gtk_widget_modify_text(g_cat_treeview, GTK_STATE_NORMAL, &fg_color);
     gtk_widget_modify_base(g_cat_treeview, GTK_STATE_NORMAL, &bg_color);
-    gtk_widget_modify_fg(g_header_title, GTK_STATE_NORMAL, &fg_color);
-
     PangoFontDescription *desc = pango_font_description_new();
     pango_font_description_set_family(desc, g_args.font[0] ? g_args.font : "sans-serif");
     if (g_args.font_size > 0) pango_font_description_set_absolute_size(desc, g_args.font_size * PANGO_SCALE);
+    if (g_args.font_weight > 0) pango_font_description_set_weight(desc, (PangoWeight)g_args.font_weight);
     gtk_widget_modify_font(g_entry, desc);
     gtk_widget_modify_font(g_treeview, desc);
     gtk_widget_modify_font(g_cat_treeview, desc);
-    gtk_widget_modify_font(g_header_title, desc);
     pango_font_description_free(desc);
+    /* The header title draws itself (shadow/outline), so a retheme is
+     * a resize (weight/size change its natural height) + redraw. */
+    if (g_header_title) {
+        gtk_widget_queue_resize(g_header_title);
+        gtk_widget_queue_draw(g_header_title);
+    }
 
     /* Only pages built so far -- see apply_theme_to_root()'s comment;
      * one not yet requested gets themed the moment ensure_page_built()
@@ -2605,10 +2671,100 @@ static const char *launcher_display_name(void)
  * otherwise says nothing about which screen is open. The user's own name
  * on the default launcher view (there's no other natural title for it),
  * or the active page's own title (g_pages[].title) on any page. */
+/* The header title is drawn by hand, not a GtkLabel: the theme's
+ * title_shadow=/title_outline= (passed by xispanel, see LaunchArgs)
+ * have no label equivalent. Same technique and draw order as
+ * xispanel's pango_show_text_boxed() and kiwm's title text: shadow,
+ * outline stroke, fill on top. */
+static char g_header_title_text[256];
+
+static PangoLayout *header_title_layout(GtkWidget *w, int max_w)
+{
+    PangoLayout *layout = gtk_widget_create_pango_layout(w, g_header_title_text);
+    PangoFontDescription *desc = pango_font_description_new();
+    pango_font_description_set_family(desc, g_args.font[0] ? g_args.font : "sans-serif");
+    if (g_args.font_size > 0) pango_font_description_set_absolute_size(desc, g_args.font_size * PANGO_SCALE);
+    if (g_args.font_weight > 0) pango_font_description_set_weight(desc, (PangoWeight)g_args.font_weight);
+    pango_layout_set_font_description(layout, desc);
+    pango_font_description_free(desc);
+    if (max_w > 0) {
+        pango_layout_set_width(layout, max_w * PANGO_SCALE);
+        pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_END);
+    }
+    return layout;
+}
+
+static void header_title_size_request(GtkWidget *w, GtkRequisition *req, gpointer data)
+{
+    (void)data;
+    PangoLayout *layout = header_title_layout(w, 0);
+    int lw, lh;
+    pango_layout_get_pixel_size(layout, &lw, &lh);
+    g_object_unref(layout);
+    /* Room for the shadow/outline outside the glyph box. */
+    int extra = 0;
+    if (g_args.title_shadow[0] && strcmp(g_args.title_shadow, "none") != 0) {
+        extra += (int)(g_args.title_shadow_dx < 0 ? -g_args.title_shadow_dx : g_args.title_shadow_dx + 0.999);
+    }
+    if (g_args.title_outline[0] && strcmp(g_args.title_outline, "none") != 0 && g_args.title_outline_width > 0) {
+        extra += (int)(g_args.title_outline_width * 2 + 0.999);
+    }
+    req->width = lw + extra;
+    req->height = lh + extra;
+}
+
+static gboolean header_title_expose(GtkWidget *w, GdkEventExpose *ev, gpointer data)
+{
+    (void)ev;
+    (void)data;
+    cairo_t *cr = gdk_cairo_create(w->window);
+    /* A drawing area has its own window, unlike the label this
+     * replaced: paint the panel bg first or GTK's theme bg shows
+     * through behind the title. */
+    double br, bgc, bb, ba;
+    hex_to_rgba(g_args.bg, &br, &bgc, &bb, &ba);
+    cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
+    cairo_set_source_rgba(cr, br, bgc, bb, ba);
+    cairo_paint(cr);
+    cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
+    PangoLayout *layout = header_title_layout(w, w->allocation.width);
+    int lw, lh;
+    pango_layout_get_pixel_size(layout, &lw, &lh);
+    double x = 0, y = (w->allocation.height - lh) / 2.0;
+    double r, g, b, a;
+    if (g_args.title_shadow[0] && strcmp(g_args.title_shadow, "none") != 0) {
+        hex_to_rgba(g_args.title_shadow, &r, &g, &b, &a);
+        cairo_set_source_rgba(cr, r, g, b, a);
+        cairo_move_to(cr, x + g_args.title_shadow_dx, y + g_args.title_shadow_dy);
+        pango_cairo_show_layout(cr, layout);
+    }
+    if (g_args.title_outline[0] && strcmp(g_args.title_outline, "none") != 0 && g_args.title_outline_width > 0) {
+        hex_to_rgba(g_args.title_outline, &r, &g, &b, &a);
+        cairo_set_source_rgba(cr, r, g, b, a);
+        cairo_set_line_width(cr, g_args.title_outline_width);
+        cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
+        cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+        cairo_move_to(cr, x, y);
+        pango_cairo_layout_path(cr, layout);
+        cairo_stroke(cr);
+    }
+    hex_to_rgba(g_args.fg, &r, &g, &b, &a);
+    cairo_set_source_rgba(cr, r, g, b, a);
+    cairo_move_to(cr, x, y);
+    pango_cairo_show_layout(cr, layout);
+    g_object_unref(layout);
+    cairo_destroy(cr);
+    return FALSE;
+}
+
 static void update_header_title(void)
 {
     const char *text = g_args.page == PAGE_LAUNCHER ? launcher_display_name() : page_title(g_args.page);
-    gtk_label_set_text(GTK_LABEL(g_header_title), text);
+    snprintf(g_header_title_text, sizeof(g_header_title_text), "%s", text);
+    if (g_header_title) {
+        gtk_widget_queue_resize(g_header_title);
+        gtk_widget_queue_draw(g_header_title);
+    }
     /* The window has no title of its own (it's a popup), so without this
      * a screen reader announces an unnamed frame. */
     xisserve_a11y(g_window, g_args.page == PAGE_LAUNCHER ? _("Menu de programas") : page_title(g_args.page), NULL);
@@ -3771,9 +3927,9 @@ static void build_ui(void)
     gtk_box_pack_start(GTK_BOX(vbox), g_header, FALSE, FALSE, 0);
     /* The empty space left of the pin button -- see update_header_title(),
      * called once apply_view_mode() knows which page (if any) is showing. */
-    g_header_title = gtk_label_new(NULL);
-    gtk_misc_set_alignment(GTK_MISC(g_header_title), 0.0f, 0.5f);
-    gtk_label_set_ellipsize(GTK_LABEL(g_header_title), PANGO_ELLIPSIZE_END);
+    g_header_title = gtk_drawing_area_new();
+    g_signal_connect(g_header_title, "size-request", G_CALLBACK(header_title_size_request), NULL);
+    g_signal_connect(g_header_title, "expose-event", G_CALLBACK(header_title_expose), NULL);
     gtk_box_pack_start(GTK_BOX(g_header), g_header_title, TRUE, TRUE, 0);
     g_pin_btn = gtk_toggle_button_new_with_label(_("Fixar"));
     gtk_widget_set_tooltip_text(g_pin_btn, _("Manter aberto ao clicar fora"));

@@ -218,6 +218,19 @@ void xisserve_spawn_for_widget(PanelWidget *w, const char *cmd_name, const char 
     char bg_hex[10], fg_hex[10];
     format_hex_color(p->bg_r, p->bg_g, p->bg_b, p->bg_a, bg_hex, sizeof(bg_hex));
     format_hex_color(p->fg_r, p->fg_g, p->fg_b, p->fg_a, fg_hex, sizeof(fg_hex));
+    /* Theme text look (font_weight=/title_shadow=/title_outline=, the
+     * same keys kiwm's titlebar reads): "none" when the theme has no
+     * shadow/outline, so a retheme from a panel without them clears a
+     * previous panel's instead of leaving it stale. */
+    char shadow_hex[10] = "none", outline_hex[10] = "none";
+    if (p->text_shadow) {
+        format_hex_color(p->text_shadow_r, p->text_shadow_g, p->text_shadow_b, p->text_shadow_a,
+                         shadow_hex, sizeof(shadow_hex));
+    }
+    if (p->text_outline) {
+        format_hex_color(p->text_outline_r, p->text_outline_g, p->text_outline_b, p->text_outline_a,
+                         outline_hex, sizeof(outline_hex));
+    }
 
     double font_size = p->font_size_px > 0 ? p->font_size_px : p->thickness * 0.4;
 
@@ -232,13 +245,17 @@ void xisserve_spawn_for_widget(PanelWidget *w, const char *cmd_name, const char 
      * child (see shared/xis_spawn.h) -- so the pid is passed explicitly.
      * getpid(), not the widget: one xisserve daemon serves every widget
      * of every panel in this process. */
-    char cmd[900];
+    char cmd[1100];
     snprintf(cmd, sizeof(cmd),
              "%s --anchor-x=%d --anchor-y=%d --anchor-w=%d --anchor-h=%d --edge=%s "
              "--output-x=%d --output-y=%d --output-w=%d --output-h=%d "
-             "--bg=%s --fg=%s --font=%s --font-size=%d --watch-pid=%d%s%s",
+             "--bg=%s --fg=%s --font=%s --font-size=%d --font-weight=%d "
+             "--title-shadow=%s --title-shadow-offset=%.2f,%.2f "
+             "--title-outline=%s --title-outline-width=%.2f --watch-pid=%d%s%s",
              cmd_q, ax, ay, aw, ah, edge_name(p->edge), p->out_x, p->out_y, p->out_w, p->out_h, bg_hex, fg_hex,
-             font_q, (int)(font_size + 0.5), (int)getpid(), extra_args ? " " : "",
+             font_q, (int)(font_size + 0.5), p->font_weight > 0 ? p->font_weight : 400,
+             shadow_hex, p->text_shadow_dx, p->text_shadow_dy,
+             outline_hex, p->text_outline_width, (int)getpid(), extra_args ? " " : "",
              extra_args ? extra_args : "");
     run_detached(cmd);
 }
