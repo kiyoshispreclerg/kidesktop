@@ -162,13 +162,17 @@ static void on_position(Panel *p, int is_sensor, Window self, Window source, int
         int axis_pos = horiz ? x : y, cross_pos = horiz ? y : x;
         panel_dnd_hover(p, axis_pos, cross_pos);
         PanelWidget *w = panel_widget_at(p, axis_pos, cross_pos);
+        int local_x = 0, local_y_unused = 0;
+        if (w) {
+            widget_local_coords(w, axis_pos, cross_pos, &local_x, &local_y_unused);
+        }
         if (w && w->ops->dnd_hover_window) {
-            target = w->ops->dnd_hover_window(w, axis_pos - w->x);
+            target = w->ops->dnd_hover_window(w, local_x);
         }
         if (w && offer_uris && offer_source == source && w->ops->dnd_accepts_files &&
-            w->ops->dnd_drop_files && w->ops->dnd_accepts_files(w, axis_pos - w->x)) {
+            w->ops->dnd_drop_files && w->ops->dnd_accepts_files(w, local_x)) {
             s.accept_w = w;
-            s.accept_local_x = axis_pos - w->x;
+            s.accept_local_x = local_x;
         }
     }
     set_target(target, now_ms());

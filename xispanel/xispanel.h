@@ -89,7 +89,9 @@ typedef struct {
      * toward their min (proportionally, never below it) when every
      * widget's desired length doesn't fit the panel. A widget that can't
      * meaningfully shrink (spacer, clock) just reports out_min_len ==
-     * out_len. */
+     * out_len. A handles_rotation widget reads w->rotate_hint here
+     * (set before measure()) to decide what length its rotated (or
+     * not) drawing wants. */
     void (*measure)(PanelWidget *w, int cross_axis, int *out_len, int *out_min_len);
     void (*paint)(PanelWidget *w, cairo_t *cr);
     int (*on_button)(PanelWidget *w, int button, int local_x, int local_y, int root_x, int root_y);
@@ -241,6 +243,24 @@ typedef struct {
     int (*drag_begin)(PanelWidget *w, int local_x);
     void (*drag_motion)(PanelWidget *w, int local_x);
     void (*drag_end)(PanelWidget *w);
+    /* Rotation opt-in. 0 (default): the panel rotates this widget's
+     * content as a rigid whole by rotate= -- paint() gets a turned
+     * cairo_t and widget_get_rect() reports the transposed shape, so
+     * the widget draws as if unrotated and comes out rotated for free.
+     * 1: the panel does NOT rotate it. paint() gets the slot's real
+     * physical rectangle (widget_get_rect() untransposed, origin at
+     * its physical top-left), and the widget itself decides what
+     * w->rotate_hint (0/90/180/270) means for its drawing: draw
+     * rotated, draw normally, or draw something else entirely.
+     * Declaring this is a promise to handle every rotate_hint value
+     * on every edge: measure() still reports main-axis length (use
+     * rotate_hint, already set before measure(), to pick the size
+     * asked for), and local coordinates (on_button, hover, tooltip,
+     * drag, dnd) arrive in the physical rect's space -- x right,
+     * y down -- instead of main/cross-axis. key_item(), the tooltip
+     * anchor span and drag_begin/drag_motion's local_x (a main-axis
+     * position by construction) stay main/cross-axis for everyone. */
+    int handles_rotation;
 } PanelWidgetOps;
 
 struct PanelWidget {
@@ -659,6 +679,10 @@ int parse_hex_color(const char *hex, double *r, double *g, double *b, double *a)
  * orientation (horizontal panels lay widgets out along x, vertical panels
  * along y). */
 void widget_get_rect(const PanelWidget *w, int *x, int *y, int *width, int *height);
+/* Widget-local coordinates for a panel-space (axis_pos, cross_pos)
+ * point, in the space that widget's callbacks expect: main/cross-axis
+ * normally, the physical rect's x/y for a handles_rotation widget. */
+void widget_local_coords(const PanelWidget *w, int axis_pos, int cross_pos, int *local_x, int *local_y);
 /* The widget under (axis_pos, cross_pos) on p, in the panel's own
  * physical window coordinates split into main/cross axis -- the one
  * hit-test every click/hover/tooltip lookup shares. cross_pos only

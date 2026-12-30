@@ -1440,7 +1440,8 @@ void tooltip_notice_motion(Panel *p, int axis_pos, int cross_pos)
         return;
     }
 
-    int local_x = axis_pos - hit->x;
+    int local_x, local_y_unused;
+    widget_local_coords(hit, axis_pos, cross_pos, &local_x, &local_y_unused);
     char buf[256];
     int ax = 0, aw = hit->len;
     int closable = 0;
@@ -1517,8 +1518,12 @@ void tooltip_show_at(Panel *p, int axis_pos, int cross_pos)
     char buf[256];
     int ax = 0, aw = 0, closable = 0;
     void *ctx = NULL;
+    int local_x = 0, local_y_unused = 0;
+    if (hit) {
+        widget_local_coords(hit, axis_pos, cross_pos, &local_x, &local_y_unused);
+    }
     if (panel_menu_is_open() || !hit || !hit->ops->get_tooltip ||
-        !hit->ops->get_tooltip(hit, axis_pos - hit->x, buf, sizeof(buf), &ax, &aw, &closable, &ctx)) {
+        !hit->ops->get_tooltip(hit, local_x, buf, sizeof(buf), &ax, &aw, &closable, &ctx)) {
         tooltip_close();
         return;
     }
@@ -1597,7 +1602,10 @@ void tooltip_tick(uint64_t now)
                     char buf[256];
                     int ax = 0, aw = hit->len, closable = 0;
                     void *ctx = NULL;
-                    int local_x = axis_pos - hit->x;
+                    int local_x, local_y_unused;
+                    widget_local_coords(hit, axis_pos,
+                                        (p->edge == EDGE_TOP || p->edge == EDGE_BOTTOM) ? win_y : win_x,
+                                        &local_x, &local_y_unused);
                     if (hit->ops->get_tooltip && hit->ops->get_tooltip(hit, local_x, buf, sizeof(buf), &ax, &aw, &closable, &ctx) &&
                         ax == g_anchor_x && aw == g_anchor_w) {
                         on_target = 1;

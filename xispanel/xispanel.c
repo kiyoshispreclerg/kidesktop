@@ -265,7 +265,9 @@ void widget_get_rect(const PanelWidget *w, int *x, int *y, int *width, int *heig
 {
     Panel *p = w->panel;
     int natural_horizontal = (p->edge == EDGE_TOP || p->edge == EDGE_BOTTOM);
-    int transposed = (p->rotate == 90 || p->rotate == 270);
+    /* A handles_rotation widget gets its slot's physical shape: the
+     * panel won't turn its drawing, so no transposition either. */
+    int transposed = !w->ops->handles_rotation && (p->rotate == 90 || p->rotate == 270);
     *x = 0;
     *y = 0;
     if (natural_horizontal != transposed) {
@@ -274,6 +276,20 @@ void widget_get_rect(const PanelWidget *w, int *x, int *y, int *width, int *heig
     } else {
         *width = w->thickness;
         *height = w->len;
+    }
+}
+
+void widget_local_coords(const PanelWidget *w, int axis_pos, int cross_pos, int *local_x, int *local_y)
+{
+    Panel *p = w->panel;
+    int horiz = (p->edge == EDGE_TOP || p->edge == EDGE_BOTTOM);
+    if (w->ops->handles_rotation && !horiz) {
+        /* Physical rect space: x is the cross axis, y the main one. */
+        *local_x = cross_pos - w->y;
+        *local_y = axis_pos - w->x;
+    } else {
+        *local_x = axis_pos - w->x;
+        *local_y = cross_pos - w->y;
     }
 }
 
@@ -2782,16 +2798,24 @@ void panel_paint_content(Panel *p, cairo_t *cr, double scale)
                 cairo_restore(cr);
                 continue;
             }
-            double cx = px + pw / 2.0;
-            double cy = py + ph / 2.0;
-            int transposed = (p->rotate == 90 || p->rotate == 270);
-            double content_w = transposed ? ph : pw;
-            double content_h = transposed ? pw : ph;
-            cairo_translate(cr, cx, cy);
-            if (p->rotate) {
-                cairo_rotate(cr, p->rotate * M_PI / 180.0);
+            if (w->ops->handles_rotation) {
+                /* Opted out of the rigid rotation: physical slot,
+                 * origin at its top-left; the widget reads
+                 * rotate_hint and draws in whatever direction it
+                 * chooses. */
+                cairo_translate(cr, px, py);
+            } else {
+                double cx = px + pw / 2.0;
+                double cy = py + ph / 2.0;
+                int transposed = (p->rotate == 90 || p->rotate == 270);
+                double content_w = transposed ? ph : pw;
+                double content_h = transposed ? pw : ph;
+                cairo_translate(cr, cx, cy);
+                if (p->rotate) {
+                    cairo_rotate(cr, p->rotate * M_PI / 180.0);
+                }
+                cairo_translate(cr, -content_w / 2.0, -content_h / 2.0);
             }
-            cairo_translate(cr, -content_w / 2.0, -content_h / 2.0);
             w->ops->paint(w, cr);
             panel_paint_focus_ring(w, cr);
             cairo_restore(cr);
@@ -2837,7 +2861,16 @@ static void panel_paint_focus_ring(PanelWidget *w, cairo_t *cr)
     int ox, oy, cw, ch;
     widget_get_rect(w, &ox, &oy, &cw, &ch);
     double rx = x, ry = y, rw = len, rh = thick;
-    if (cw != w->len) { /* content runs along y: see widget_get_rect() */
+    if (w->ops->handles_rotation) {
+        /* key_item stays main/cross-axis; the ring draws in the
+         * physical space paint() just ran in. */
+        if (w->panel->edge == EDGE_LEFT || w->panel->edge == EDGE_RIGHT) {
+            rx = y;
+            ry = x;
+            rw = thick;
+            rh = len;
+        }
+    } else if (cw != w->len) { /* content runs along y: see widget_get_rect() */
         rx = y;
         ry = x;
         rw = thick;
@@ -5781,7 +5814,9 @@ static void dispatch_button(Panel *p, int button, int x, int y, int root_x, int 
     PanelWidget *w = panel_widget_at(p, axis_pos, cross_pos);
     int handled = 0;
     if (w && w->ops->on_button) {
-        handled = w->ops->on_button(w, button, axis_pos - w->x, cross_pos - w->y, root_x, root_y);
+        int lx, ly;
+        widget_local_coords(w, axis_pos, cross_pos, &lx, &ly);
+        handled = w->ops->on_button(w, button, lx, ly, root_x, root_y);
     }
     if (!handled && button == Button3) {
         /* Nothing else claimed this right-click -- no widget under it at
@@ -5843,8 +5878,10 @@ static void panel_mark_hover_dirty(Panel *p, const PanelWidget *w)
 static void panel_update_hover(Panel *p, int axis_pos, int cross_pos)
 {
     PanelWidget *hit = panel_widget_at(p, axis_pos, cross_pos);
-    int local_x = hit ? axis_pos - hit->x : 0;
-    int local_y = hit ? cross_pos - hit->y : 0;
+    int local_x = 0, local_y = 0;
+    if (hit) {
+        widget_local_coords(hit, axis_pos, cross_pos, &local_x, &local_y);
+    }
     if (hit != p->hover_widget || (hit && (local_x != p->hover_local_x || local_y != p->hover_local_y))) {
         panel_mark_hover_dirty(p, p->hover_widget);
         panel_mark_hover_dirty(p, hit);
