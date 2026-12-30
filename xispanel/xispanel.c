@@ -160,6 +160,7 @@ static Window g_edit_close_win[MAX_PANELS];  /* per-panel remove (trash) button,
 static Window g_edit_thick_win[MAX_PANELS];  /* per-panel thickness drag button, ditto */
 static Window g_edit_pct_win[MAX_PANELS];    /* per-panel pct drag button, ditto */
 static int g_edit_removed[MAX_PANELS];       /* marked removed; only saved on apply */
+static int g_edit_created[MAX_PANELS];       /* born in edit mode (+ button); no config block yet */
 static int g_edit_entry_rotate[MAX_PANELS];  /* rotate= as saved when edit mode was entered */
 static int g_edit_entry_thickness[MAX_PANELS]; /* thickness= ditto */
 static int g_edit_entry_pct[MAX_PANELS];       /* pct= ditto */
@@ -3755,7 +3756,8 @@ static void reload_all_panels(void)
  * four-arrows handle to drag it to another screen edge, and one central
  * window applies (write config + RELOAD), cancels (RELOAD from the
  * untouched config) or opens kiconf's Paineis tab without leaving the
- * mode. Everything before apply is memory-only: widget order lives in
+ * mode. The bar's + button births an empty panel on the first free
+ * edge. Everything before apply is memory-only: widget order lives in
  * Panel::widget_order, panel position in edge/align. Containers are
  * ignored; autohide panels are held open. Esc during a drag (the drag
  * grabs pointer+keyboard) restores that drag's starting state. */
@@ -4023,16 +4025,65 @@ static void edit_place_handle(Panel *p)
     }
 }
 
+/* First edge with no panel on it, for the + button, or -1 when all
+ * four are taken. A panel occupies its edge within its output scope:
+ * an output=* panel blocks that edge everywhere, a per-output panel
+ * only on its own output (and everywhere for a new output=* panel).
+ * Removed-marked panels and containers don't block. The new panel
+ * inherits the origin panel's output, so it is born on the screen
+ * edit mode was entered from and can be dragged across monitors
+ * exactly like the origin could. */
+static int edit_free_edge(void)
+{
+    if (!g_edit_origin) {
+        return -1;
+    }
+    const char *out = g_edit_origin->output;
+    static const enum edge order[4] = {EDGE_BOTTOM, EDGE_TOP, EDGE_LEFT, EDGE_RIGHT};
+    for (int k = 0; k < 4; k++) {
+        int taken = 0;
+        for (int i = 0; i < MAX_PANELS && !taken; i++) {
+            Panel *q = &g_panels[i];
+            if (!q->in_use || q->mode == MODE_CONTAINER || g_edit_removed[i] || q->edge != order[k]) {
+                continue;
+            }
+            if (strcmp(out, "*") == 0 || strcmp(q->output, "*") == 0 || strcmp(q->output, out) == 0) {
+                taken = 1;
+            }
+        }
+        if (!taken) {
+            return order[k];
+        }
+    }
+    return -1;
+}
+
+static int edit_can_add_panel(void)
+{
+    if (edit_free_edge() < 0) {
+        return 0;
+    }
+    for (int i = 0; i < MAX_PANELS; i++) {
+        if (!g_panels[i].in_use) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+#define EDIT_BAR_NBTN 4 /* apply, add panel, kiconf, cancel */
+
 static int edit_bar_w(void)
 {
-    return EDIT_BAR_PAD * 2 + EDIT_BAR_BTN * 3 + EDIT_BAR_PAD * 2;
+    return EDIT_BAR_PAD * 2 + EDIT_BAR_BTN * EDIT_BAR_NBTN + EDIT_BAR_PAD * (EDIT_BAR_NBTN - 1);
 }
 static int edit_bar_h(void)
 {
     return EDIT_BAR_PAD * 2 + EDIT_BAR_BTN;
 }
 
-/* Central window: check (apply), wrench (kiconf), cross (cancel). */
+/* Central window: check (apply), plus (new panel), wrench (kiconf),
+ * cross (cancel). The plus dims when every edge is taken. */
 static void edit_paint_bar(void)
 {
     Panel *p = g_edit_origin;
@@ -4046,7 +4097,7 @@ static void edit_paint_bar(void)
     cairo_set_line_width(cr, 3.0);
     cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
     cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < EDIT_BAR_NBTN; i++) {
         double bx = EDIT_BAR_PAD + i * (EDIT_BAR_BTN + EDIT_BAR_PAD);
         double by = EDIT_BAR_PAD;
         double c = EDIT_BAR_BTN / 2.0;
@@ -4062,7 +4113,15 @@ static void edit_paint_bar(void)
             cairo_line_to(cr, bx + c - 3, by + c + 10);
             cairo_line_to(cr, bx + c + 12, by + c - 10);
             cairo_stroke(cr);
-        } else if (i == 1) { /* wrench: ring + handle */
+        } else if (i == 1) { /* plus: new empty panel on a free edge */
+            double alpha = edit_can_add_panel() ? 1.0 : 0.3;
+            cairo_set_source_rgba(cr, p->fg_r, p->fg_g, p->fg_b, alpha);
+            cairo_move_to(cr, bx + c - 11, by + c);
+            cairo_line_to(cr, bx + c + 11, by + c);
+            cairo_move_to(cr, bx + c, by + c - 11);
+            cairo_line_to(cr, bx + c, by + c + 11);
+            cairo_stroke(cr);
+        } else if (i == 2) { /* wrench: ring + handle */
             cairo_set_source_rgba(cr, p->fg_r, p->fg_g, p->fg_b, 1.0);
             cairo_arc(cr, bx + c - 5, by + c - 6, 8.0, 0.6, 5.6);
             cairo_stroke(cr);
@@ -4122,8 +4181,65 @@ static void edit_mode_teardown(void)
             g_edit_pct_win[i] = None;
         }
         g_edit_removed[i] = 0;
+        g_edit_created[i] = 0;
     }
     g_edit_origin = NULL;
+    XFlush(g_dpy);
+}
+
+static void edit_create_handles(int i, Panel *p)
+{
+    g_edit_handle_win[i] = edit_create_window(p, 0, 0, EDIT_HANDLE_SIZE, EDIT_HANDLE_SIZE);
+    g_edit_close_win[i] = edit_create_window(p, 0, 0, EDIT_HANDLE_SIZE, EDIT_HANDLE_SIZE);
+    g_edit_thick_win[i] = edit_create_window(p, 0, 0, edit_size_btn_w(p, 0), EDIT_SIZE_H);
+    g_edit_pct_win[i] = edit_create_window(p, 0, 0, edit_size_btn_w(p, 1), EDIT_SIZE_H);
+    edit_place_handle(p);
+    edit_paint_handle(p, g_edit_handle_win[i]);
+    edit_paint_close(p, g_edit_close_win[i]);
+}
+
+/* The bar's + button: an empty panel (alloc_panel defaults: pct=100,
+ * thickness=32, mode=dock, central theme) on the first free edge,
+ * inheriting the origin panel's output. Named like kiconf's new-panel
+ * default ("novo-painel", then -2, -3, ... without colliding). A side
+ * edge births it rotated by the same rule a drag there would apply
+ * from an unadjusted rotate= (right 90, left 270); entry_rotate stays
+ * 0 so later drags keep following that rule instead of latching.
+ * Memory-only until apply appends its PANEL line; cancel's reload
+ * deactivates it with everything else. */
+static void edit_add_panel(void)
+{
+    int edge = edit_free_edge();
+    if (edge < 0 || !g_edit_origin) {
+        return;
+    }
+    char name[32];
+    for (int n = 1;; n++) {
+        if (n == 1) {
+            snprintf(name, sizeof(name), "novo-painel");
+        } else {
+            snprintf(name, sizeof(name), "novo-painel-%d", n);
+        }
+        if (!find_panel(name)) {
+            break;
+        }
+    }
+    Panel *p = alloc_panel(name, g_edit_origin->output);
+    if (!p) {
+        return; /* MAX_PANELS reached; the + was dimmed for this too */
+    }
+    int idx = edit_panel_index(p);
+    p->edge = (enum edge)edge;
+    p->rotate = edge == EDGE_RIGHT ? 90 : edge == EDGE_LEFT ? 270 : 0;
+    g_edit_created[idx] = 1;
+    g_edit_removed[idx] = 0;
+    g_edit_entry_rotate[idx] = 0;
+    g_edit_entry_thickness[idx] = p->thickness_cfg;
+    g_edit_entry_pct[idx] = p->pct;
+    panel_activate(p);
+    edit_create_handles(idx, p);
+    p->dirty = 1;
+    edit_paint_bar(); /* the + may have just taken the last free edge */
     XFlush(g_dpy);
 }
 
@@ -4147,6 +4263,7 @@ void panel_edit_mode_enter(Panel *origin)
         g_edit_thick_win[i] = None;
         g_edit_pct_win[i] = None;
         g_edit_removed[i] = 0;
+        g_edit_created[i] = 0;
         g_edit_entry_rotate[i] = p->rotate;
         g_edit_entry_thickness[i] = p->thickness_cfg;
         g_edit_entry_pct[i] = p->pct;
@@ -4163,13 +4280,7 @@ void panel_edit_mode_enter(Panel *origin)
             }
             XMoveWindow(g_dpy, p->win, p->x, p->y);
         }
-        g_edit_handle_win[i] = edit_create_window(p, 0, 0, EDIT_HANDLE_SIZE, EDIT_HANDLE_SIZE);
-        g_edit_close_win[i] = edit_create_window(p, 0, 0, EDIT_HANDLE_SIZE, EDIT_HANDLE_SIZE);
-        g_edit_thick_win[i] = edit_create_window(p, 0, 0, edit_size_btn_w(p, 0), EDIT_SIZE_H);
-        g_edit_pct_win[i] = edit_create_window(p, 0, 0, edit_size_btn_w(p, 1), EDIT_SIZE_H);
-        edit_place_handle(p);
-        edit_paint_handle(p, g_edit_handle_win[i]);
-        edit_paint_close(p, g_edit_close_win[i]);
+        edit_create_handles(i, p);
         p->dirty = 1;
     }
     int bw = edit_bar_w(), bh = edit_bar_h();
@@ -4339,8 +4450,8 @@ static int edit_save_config(void)
     }
     for (int i = 0; i < MAX_PANELS; i++) {
         Panel *p = &g_panels[i];
-        if (!p->in_use || !g_edit_removed[i]) {
-            continue;
+        if (!p->in_use || !g_edit_removed[i] || g_edit_created[i]) {
+            continue; /* created-then-removed: never reached the file */
         }
         /* p itself, then every container it owns. */
         for (int pass = -1; pass < MAX_PANELS; pass++) {
@@ -4375,8 +4486,8 @@ static int edit_save_config(void)
 
     for (int i = 0; i < MAX_PANELS; i++) {
         Panel *p = &g_panels[i];
-        if (!p->in_use || p->mode == MODE_CONTAINER || g_edit_removed[i]) {
-            continue;
+        if (!p->in_use || p->mode == MODE_CONTAINER || g_edit_removed[i] || g_edit_created[i]) {
+            continue; /* created panels are appended below, not edited in place */
         }
         /* PANEL line: output field + edge=/align= */
         for (int li = 0; li < n_lines; li++) {
@@ -4482,6 +4593,63 @@ static int edit_save_config(void)
         for (int wi = 0; wi < n_pos; wi++) {
             lines[pos[wi]] = sorted[wi];
         }
+    }
+
+    /* Panels born in edit mode (+ button): append one PANEL line
+     * each, no widgets -- the user adds those in kiconf. Current
+     * edge/align/pct/thickness as dragged/resized; rotate= only when
+     * nonzero, like an untouched saved panel keeps no key. */
+    for (int i = 0; i < MAX_PANELS; i++) {
+        Panel *p = &g_panels[i];
+        if (!p->in_use || !g_edit_created[i] || g_edit_removed[i]) {
+            continue;
+        }
+        if (n_lines >= cap) {
+            cap = cap ? cap * 2 : 128;
+            char **grown = realloc(lines, (size_t)cap * sizeof(char *));
+            if (!grown) {
+                for (int li = 0; li < n_lines; li++) {
+                    free(lines[li]);
+                }
+                free(lines);
+                free(drop);
+                return 0;
+            }
+            lines = grown;
+            char *grown_drop = realloc(drop, (size_t)cap);
+            if (!grown_drop) {
+                for (int li = 0; li < n_lines; li++) {
+                    free(lines[li]);
+                }
+                free(lines);
+                free(drop);
+                return 0;
+            }
+            memset(grown_drop + n_lines, 0, (size_t)(cap - n_lines));
+            drop = grown_drop;
+        }
+        char line[256];
+        if (p->rotate != 0) {
+            snprintf(line, sizeof(line),
+                     "PANEL\t%s\t%s\tedge=%s\talign=%s\tpct=%d\tthickness=%d\tmode=dock\trotate=%d\n",
+                     p->name, p->output, edit_edge_name(p->edge), edit_align_name(p->align), p->pct,
+                     p->thickness_cfg, p->rotate);
+        } else {
+            snprintf(line, sizeof(line), "PANEL\t%s\t%s\tedge=%s\talign=%s\tpct=%d\tthickness=%d\tmode=dock\n",
+                     p->name, p->output, edit_edge_name(p->edge), edit_align_name(p->align), p->pct,
+                     p->thickness_cfg);
+        }
+        lines[n_lines] = strdup(line);
+        if (!lines[n_lines]) {
+            for (int li = 0; li < n_lines; li++) {
+                free(lines[li]);
+            }
+            free(lines);
+            free(drop);
+            return 0;
+        }
+        drop[n_lines] = 0;
+        n_lines++;
     }
 
     char tmppath[PATH_MAX + 8];
@@ -4628,6 +4796,7 @@ static void edit_mark_removed(Panel *p)
             q->open = 0;
         }
     }
+    edit_paint_bar(); /* a freed edge may light the + back up */
     XFlush(g_dpy);
 }
 
@@ -5028,10 +5197,12 @@ static int edit_handle_event(const XEvent *ev)
             int within = ev->xbutton.x >= EDIT_BAR_PAD &&
                          (ev->xbutton.x - EDIT_BAR_PAD) % (EDIT_BAR_BTN + EDIT_BAR_PAD) < EDIT_BAR_BTN &&
                          ev->xbutton.y >= EDIT_BAR_PAD && ev->xbutton.y < EDIT_BAR_PAD + EDIT_BAR_BTN;
-            if (within && i >= 0 && i < 3) {
+            if (within && i >= 0 && i < EDIT_BAR_NBTN) {
                 if (i == 0) {
                     edit_apply();
                 } else if (i == 1) {
+                    edit_add_panel();
+                } else if (i == 2) {
                     run_detached("kiconf --tab Paineis");
                 } else {
                     edit_cancel();
@@ -5117,6 +5288,9 @@ static int edit_handle_event(const XEvent *ev)
         (g_edit_drag_widget || g_edit_drag_panel || g_edit_size_panel)) {
         if (g_edit_drag_widget) {
             g_edit_drag_widget->panel->dirty = 1;
+        }
+        if (g_edit_drag_panel) {
+            edit_paint_bar(); /* edge occupancy may have changed */
         }
         g_edit_drag_widget = NULL;
         g_edit_drag_panel = NULL;
