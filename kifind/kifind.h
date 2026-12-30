@@ -5,7 +5,7 @@
 #include <gtk/gtk.h>
 #include <sys/types.h>
 
-#define KIFIND_VERSION "0.1.1"
+#define KIFIND_VERSION "0.1.2"
 
 /* File type categories (bits of KfdQuery.types). A file can be in several:
  * a shell script is both text and executable. */

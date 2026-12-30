@@ -1,0 +1,244 @@
+# English translations for kifind package.
+# Copyright (C) 2026 THE kifind'S COPYRIGHT HOLDER
+# This file is distributed under the same license as the kifind package.
+# Automatically generated, 2026.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: kifind\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-30 19:41+0000\n"
+"PO-Revision-Date: 2026-12-30 19:41+0000\n"
+"Last-Translator: Automatically generated\n"
+"Language-Team: none\n"
+"Language: en\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#: kfd_date.c:195
+msgid "Pick a date"
+msgstr "Pick a date"
+
+#: kfd_multi.c:144
+msgid "Others"
+msgstr "Others"
+
+#: kifind.c:85
+msgid "Nothing found."
+msgstr "Nothing found."
+
+#: kifind.c:85
+msgid "Search stopped. Nothing found."
+msgstr "Search stopped. Nothing found."
+
+#: kifind.c:87
+#, c-format
+msgid "Search stopped. %u item found."
+msgid_plural "Search stopped. %u items found."
+msgstr[0] "Search stopped. %u item found."
+msgstr[1] "Search stopped. %u items found."
+
+#: kifind.c:90
+#, c-format
+msgid "%u item found."
+msgid_plural "%u items found."
+msgstr[0] "%u item found."
+msgstr[1] "%u items found."
+
+#: kifind.c:135
+#, c-format
+msgid "%u found -- searching %s"
+msgid_plural "%u found -- searching %s"
+msgstr[0] "%u found -- searching %s"
+msgstr[1] "%u found -- searching %s"
+
+#: kifind.c:180
+msgid "Choose a folder to search."
+msgstr "Choose a folder to search."
+
+#: kifind.c:196
+msgid "That is not a date."
+msgstr "That is not a date."
+
+#: kifind.c:201
+msgid "The size must be a number."
+msgstr "The size must be a number."
+
+#: kifind.c:221
+msgid "Searching..."
+msgstr "Searching..."
+
+#: kifind.c:322
+msgid "_Open"
+msgstr "_Open"
+
+#: kifind.c:323
+msgid "Open Containing _Folder"
+msgstr "Open Containing _Folder"
+
+#: kifind.c:324
+msgid "Copy _Path"
+msgstr "Copy _Path"
+
+#: kifind.c:392
+msgid "Name"
+msgstr "Name"
+
+#: kifind.c:404
+msgid "In Folder"
+msgstr "In Folder"
+
+#: kifind.c:405
+msgid "Size"
+msgstr "Size"
+
+#: kifind.c:406
+msgid "Modified"
+msgstr "Modified"
+
+#: kifind.c:446
+msgid "System accounts"
+msgstr "System accounts"
+
+#: kifind.c:446
+msgid "System groups"
+msgstr "System groups"
+
+#: kifind.c:462
+msgid "From"
+msgstr "From"
+
+#: kifind.c:466
+msgid "To"
+msgstr "To"
+
+#: kifind.c:477
+msgid "bytes"
+msgstr "bytes"
+
+#: kifind.c:514
+msgid "Any type"
+msgstr "Any type"
+
+#: kifind.c:516
+msgid "Audio"
+msgstr "Audio"
+
+#: kifind.c:516
+msgid "Folders"
+msgstr "Folders"
+
+#: kifind.c:516
+msgid "Images"
+msgstr "Images"
+
+#: kifind.c:517
+msgid "Documents"
+msgstr "Documents"
+
+#: kifind.c:517
+msgid "Text files"
+msgstr "Text files"
+
+#: kifind.c:517
+msgid "Video"
+msgstr "Video"
+
+#: kifind.c:518
+msgid "Archives"
+msgstr "Archives"
+
+#: kifind.c:518
+msgid "Executables"
+msgstr "Executables"
+
+#: kifind.c:518
+msgid "Other files"
+msgstr "Other files"
+
+#: kifind.c:522
+msgid "Type:"
+msgstr "Type:"
+
+#: kifind.c:531
+msgid "Created:"
+msgstr "Created:"
+
+#: kifind.c:532
+msgid "Modified:"
+msgstr "Modified:"
+
+#: kifind.c:533
+msgid "Size:"
+msgstr "Size:"
+
+#: kifind.c:535
+msgid "Anyone"
+msgstr "Anyone"
+
+#: kifind.c:537
+msgid "Owner:"
+msgstr "Owner:"
+
+#: kifind.c:538
+msgid "Any group"
+msgstr "Any group"
+
+#: kifind.c:540
+msgid "Group:"
+msgstr "Group:"
+
+#: kifind.c:542
+msgid "_Reset"
+msgstr "_Reset"
+
+#: kifind.c:543
+msgid "Clear the advanced options"
+msgstr "Clear the advanced options"
+
+#: kifind.c:599
+#, c-format
+msgid "Usage: kifind [FOLDER]\n"
+msgstr "Usage: kifind [FOLDER]\n"
+
+#: kifind.c:611
+msgid "Find Files"
+msgstr "Find Files"
+
+#: kifind.c:626
+msgid ""
+"Part of the name, or a pattern where * stands for any characters (*.txt, "
+"report*2024*). Empty finds everything."
+msgstr ""
+"Part of the name, or a pattern where * stands for any characters (*.txt, "
+"report*2024*). Empty finds everything."
+
+#: kifind.c:628
+msgid "_Named:"
+msgstr "_Named:"
+
+#: kifind.c:630
+msgid "Look In"
+msgstr "Look In"
+
+#: kifind.c:633
+msgid "_Look in:"
+msgstr "_Look in:"
+
+#: kifind.c:638
+msgid "Include _subfolders"
+msgstr "Include _subfolders"
+
+#: kifind.c:640
+msgid "_Match case"
+msgstr "_Match case"
+
+#: kifind.c:641
+msgid "Include _hidden files and folders"
+msgstr "Include _hidden files and folders"
+
+#: kifind.c:647
+msgid "_Advanced"
+msgstr "_Advanced"
