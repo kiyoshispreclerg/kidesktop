@@ -1369,6 +1369,48 @@ static void keep_unlisted_panel_keys(char *opts, size_t optssz, const char *old)
     }
 }
 
+/* Auto-rotate on edge change, same rule as xispanel's edit mode:
+ * top/bottom always 0; a side edge gets 90 (right) / 270 (left) only
+ * when the reference rotate (the saved value, or the last one the
+ * user picked by hand here) was 0/180; a reference of 90/270 is kept
+ * on either side. Deciding from the reference, never from the
+ * combo's intermediate value, keeps repeated edge changes from
+ * latching (loaded 90 -> top 0 -> side back to 90). */
+typedef struct {
+    GtkWidget *edge_combo;
+    GtkWidget *rotate_combo;
+    int ref_rotate;
+    int applying; /* our own set_active, not a manual pick */
+} PanelRotateAuto;
+
+static void panel_edge_changed_cb(GtkComboBox *combo, gpointer data)
+{
+    PanelRotateAuto *ra = data;
+    const char *edge = combo_text(GTK_WIDGET(combo), PANEL_EDGE_OPTS);
+    int rotate;
+    if (!strcmp(edge, "top") || !strcmp(edge, "bottom")) {
+        rotate = 0;
+    } else if (ra->ref_rotate == 90 || ra->ref_rotate == 270) {
+        rotate = ra->ref_rotate;
+    } else {
+        rotate = !strcmp(edge, "right") ? 90 : 270;
+    }
+    ra->applying = 1;
+    /* PANEL_ROTATE_OPTS is 0/90/180/270 in order. */
+    gtk_combo_box_set_active(GTK_COMBO_BOX(ra->rotate_combo), rotate / 90);
+    ra->applying = 0;
+}
+
+static void panel_rotate_changed_cb(GtkComboBox *combo, gpointer data)
+{
+    PanelRotateAuto *ra = data;
+    if (!ra->applying) {
+        /* A manual pick is the user's own adjustment: it becomes the
+         * reference the edge rule respects from here on. */
+        ra->ref_rotate = atoi(combo_text(GTK_WIDGET(combo), PANEL_ROTATE_OPTS));
+    }
+}
+
 /* Shared by "Adicionar painel" (iter == NULL, appends a new row on OK)
  * and double-clicking/activating an existing row (iter != NULL, updates
  * that row in place) -- see add_panel_cb()/panel_row_activated(). */
@@ -1416,6 +1458,24 @@ static void open_panel_dialog(GtkTreeIter *iter)
         labeled_row(fields_table, i, _(PANEL_FIELDS[i].label), field_widgets[i]);
     }
     gtk_box_pack_start(GTK_BOX(fields_box), fields_table, FALSE, FALSE, 0);
+
+    /* Edge -> rotate auto-adjust (see PanelRotateAuto above). The
+     * reference starts at the rotate loaded from the config (the
+     * field default for a new panel). Stack struct: the dialog runs
+     * modal right below, callbacks only fire while it is up. */
+    PanelRotateAuto rotate_auto = {NULL, NULL, 0, 0};
+    for (int i = 0; i < N_PANEL_FIELDS; i++) {
+        if (!strcmp(PANEL_FIELDS[i].key, "edge")) {
+            rotate_auto.edge_combo = field_widgets[i];
+        } else if (!strcmp(PANEL_FIELDS[i].key, "rotate")) {
+            rotate_auto.rotate_combo = field_widgets[i];
+            rotate_auto.ref_rotate = atoi(combo_text(field_widgets[i], PANEL_ROTATE_OPTS));
+        }
+    }
+    if (rotate_auto.edge_combo && rotate_auto.rotate_combo) {
+        g_signal_connect(rotate_auto.edge_combo, "changed", G_CALLBACK(panel_edge_changed_cb), &rotate_auto);
+        g_signal_connect(rotate_auto.rotate_combo, "changed", G_CALLBACK(panel_rotate_changed_cb), &rotate_auto);
+    }
 
     gtk_widget_show_all(dialog);
     gint resp = gtk_dialog_run(GTK_DIALOG(dialog));
