@@ -8,28 +8,36 @@ msgid ""
 msgstr ""
 "Project-Id-Version: kisession\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-01 15:02-0300\n"
+"POT-Creation-Date: 2026-12-30 19:38+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
 "Language: \n"
 "MIME-Version: 1.0\n"
-"Content-Type: text/plain; charset=CHARSET\n"
+"Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-#: kisession.c:1708
+#: kisession.c:1616
+msgid "Encerrando a sessão"
+msgstr ""
+
+#: kisession.c:1617
+msgid "Salve ou feche os documentos abertos para concluir."
+msgstr ""
+
+#: kisession.c:2401
 msgid "session leader and service supervisor for KiDesktop"
 msgstr ""
 
-#: kisession.c:1709
+#: kisession.c:2402
 msgid "Usage: kisession"
 msgstr ""
 
-#: kisession.c:1710
+#: kisession.c:2403
 msgid ""
 "Config: $XDG_CONFIG_HOME/kisession.conf (fallback ~/.config/kisession.conf)"
 msgstr ""
 
-#: kisession.c:1711
+#: kisession.c:2404
 msgid "SIGHUP reloads the config and applies the difference."
 msgstr ""

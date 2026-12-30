@@ -80,7 +80,7 @@
 #include <unistd.h>
 #include "../shared/xis_safefile.h"
 
-#define KISESSION_VERSION "0.1.27"
+#define KISESSION_VERSION "0.1.28"
 
 #define MAX_ARGS 16
 #define MAX_PIDS_PER_SVC 4

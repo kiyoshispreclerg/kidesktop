@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: kisession\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-01 15:02-0300\n"
+"POT-Creation-Date: 2026-12-30 19:38+0000\n"
 "PO-Revision-Date: 2026-10-01 15:02-0300\n"
 "Last-Translator: Automatically generated\n"
 "Language-Team: none\n"
@@ -17,19 +17,28 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-#: kisession.c:1708
+#: kisession.c:1616
+msgid "Encerrando a sessão"
+msgstr "Logging out"
+
+#: kisession.c:1617
+msgid "Salve ou feche os documentos abertos para concluir."
+msgstr "Save or close your open documents to finish."
+
+#: kisession.c:2401
 msgid "session leader and service supervisor for KiDesktop"
 msgstr "session leader and service supervisor for KiDesktop"
 
-#: kisession.c:1709
+#: kisession.c:2402
 msgid "Usage: kisession"
 msgstr "Usage: kisession"
 
-#: kisession.c:1710
+#: kisession.c:2403
 msgid ""
 "Config: $XDG_CONFIG_HOME/kisession.conf (fallback ~/.config/kisession.conf)"
-msgstr "Config: $XDG_CONFIG_HOME/kisession.conf (fallback ~/.config/kisession.conf)"
+msgstr ""
+"Config: $XDG_CONFIG_HOME/kisession.conf (fallback ~/.config/kisession.conf)"
 
-#: kisession.c:1711
+#: kisession.c:2404
 msgid "SIGHUP reloads the config and applies the difference."
 msgstr "SIGHUP reloads the config and applies the difference."
