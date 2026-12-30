@@ -1,0 +1,387 @@
+# English translations for kipad package.
+# Copyright (C) 2026 THE kipad'S COPYRIGHT HOLDER
+# This file is distributed under the same license as the kipad package.
+# Automatically generated, 2026.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: kipad\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-30 19:38+0000\n"
+"PO-Revision-Date: 2026-12-30 19:39+0000\n"
+"Last-Translator: Automatically generated\n"
+"Language-Team: none\n"
+"Language: en\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#: kipad.c:254
+msgid "Untitled"
+msgstr "Untitled"
+
+#: kipad.c:254
+#, c-format
+msgid "Untitled %d"
+msgstr "Untitled %d"
+
+#: kipad.c:443
+#, c-format
+msgid "Owned by %s"
+msgstr "Owned by %s"
+
+#: kipad.c:444
+#, c-format
+msgid "Owned by uid %d"
+msgstr "Owned by uid %d"
+
+#: kipad.c:458
+#, c-format
+msgid "Line %d, Column %d"
+msgstr "Line %d, Column %d"
+
+#: kipad.c:685
+msgid "Font"
+msgstr "Font"
+
+#: kipad.c:1264
+msgid "Close tab"
+msgstr "Close tab"
+
+#: kipad.c:1357
+#, c-format
+msgid ""
+"Could not open the file:\n"
+"%s"
+msgstr ""
+"Could not open the file:\n"
+"%s"
+
+#: kipad.c:1367
+#, c-format
+msgid ""
+"Could not read the file:\n"
+"%s"
+msgstr ""
+"Could not read the file:\n"
+"%s"
+
+#: kipad.c:1425
+#, c-format
+msgid "A backup with unsaved changes of \"%s\" was found."
+msgstr "A backup with unsaved changes of \"%s\" was found."
+
+#: kipad.c:1428
+#, c-format
+msgid ""
+"Saved file: %s\n"
+"Backup: %s\n"
+"\n"
+"Opening the saved file discards the backup."
+msgstr ""
+"Saved file: %s\n"
+"Backup: %s\n"
+"\n"
+"Opening the saved file discards the backup."
+
+#: kipad.c:1429
+msgid "Open saved file"
+msgstr "Open saved file"
+
+#: kipad.c:1430
+msgid "Open backup"
+msgstr "Open backup"
+
+#: kipad.c:1507
+msgid "(none)"
+msgstr "(none)"
+
+#: kipad.c:1609
+#, c-format
+msgid ""
+"Could not save the file:\n"
+"%s"
+msgstr ""
+"Could not save the file:\n"
+"%s"
+
+#: kipad.c:1610
+msgid "The administrator command failed."
+msgstr "The administrator command failed."
+
+#: kipad.c:1623
+msgid "Save as"
+msgstr "Save as"
+
+#: kipad.c:1657
+#, c-format
+msgid "Save changes to \"%s\" before closing?"
+msgstr "Save changes to \"%s\" before closing?"
+
+#: kipad.c:1658
+msgid "Close without saving"
+msgstr "Close without saving"
+
+#: kipad.c:1751
+#, c-format
+msgid "\"%s\" has unsaved changes."
+msgstr "\"%s\" has unsaved changes."
+
+#: kipad.c:1753
+msgid "Discard changes"
+msgstr "Discard changes"
+
+#: kipad.c:1802
+#, c-format
+msgid "\"%s\" was changed on disk."
+msgstr "\"%s\" was changed on disk."
+
+#: kipad.c:1804
+msgid ""
+"Reloading discards your unsaved changes. Keeping the open copy overwrites "
+"the file on disk when you save."
+msgstr ""
+"Reloading discards your unsaved changes. Keeping the open copy overwrites "
+"the file on disk when you save."
+
+#: kipad.c:1806
+msgid "Reload it, or keep the open copy? Saving overwrites the file on disk."
+msgstr "Reload it, or keep the open copy? Saving overwrites the file on disk."
+
+#: kipad.c:1808
+msgid "Keep open copy"
+msgstr "Keep open copy"
+
+#: kipad.c:1809
+msgid "Reload"
+msgstr "Reload"
+
+#: kipad.c:1833
+msgid "Reopening reloads the file from disk and the changes will be lost."
+msgstr "Reopening reloads the file from disk and the changes will be lost."
+
+#: kipad.c:1844
+msgid ""
+"The file is reopened from disk in another window and the changes will be "
+"lost."
+msgstr ""
+"The file is reopened from disk in another window and the changes will be "
+"lost."
+
+#: kipad.c:1850
+#, c-format
+msgid ""
+"Could not open a new window:\n"
+"%s"
+msgstr ""
+"Could not open a new window:\n"
+"%s"
+
+#: kipad.c:1879
+msgid "Close"
+msgstr "Close"
+
+#: kipad.c:1880
+msgid "Reopen"
+msgstr "Reopen"
+
+#: kipad.c:1881
+msgid "Detach"
+msgstr "Detach"
+
+#: kipad.c:1882
+msgid "Copy path"
+msgstr "Copy path"
+
+#: kipad.c:2015
+msgid "Autosave"
+msgstr "Autosave"
+
+#: kipad.c:2023
+msgid "Back up unsaved files every (seconds, 0 = off):"
+msgstr "Back up unsaved files every (seconds, 0 = off):"
+
+#: kipad.c:2038
+msgid "Tab key"
+msgstr "Tab key"
+
+#: kipad.c:2043
+msgid "Type spaces instead of a tab character"
+msgstr "Type spaces instead of a tab character"
+
+#: kipad.c:2048
+msgid "Spaces per tab:"
+msgstr "Spaces per tab:"
+
+#: kipad.c:2091
+msgid "Open"
+msgstr "Open"
+
+#: kipad.c:2193
+msgid "A simple tabbed text editor"
+msgstr "A simple tabbed text editor"
+
+#: kipad.c:2444
+msgid "Not found"
+msgstr "Not found"
+
+#: kipad.c:2652
+msgid "Find"
+msgstr "Find"
+
+#: kipad.c:2666
+msgid "Next occurrence"
+msgstr "Next occurrence"
+
+#: kipad.c:2666
+msgid "Previous occurrence"
+msgstr "Previous occurrence"
+
+#: kipad.c:2676
+msgid "_Match case"
+msgstr "_Match case"
+
+#: kipad.c:2678
+msgid "Search in _all open files"
+msgstr "Search in _all open files"
+
+#: kipad.c:2683
+msgid "Occurrences"
+msgstr "Occurrences"
+
+#: kipad.c:2733
+msgid "Next occurrence (Enter)"
+msgstr "Next occurrence (Enter)"
+
+#: kipad.c:2736
+msgid "Previous occurrence (Ctrl+Enter)"
+msgstr "Previous occurrence (Ctrl+Enter)"
+
+#: kipad.c:2738
+msgid "Close search (Esc)"
+msgstr "Close search (Esc)"
+
+#: kipad.c:2740
+msgid "More options..."
+msgstr "More options..."
+
+#: kipad.c:2780
+msgid "_File"
+msgstr "_File"
+
+#: kipad.c:2781
+msgid "_New"
+msgstr "_New"
+
+#: kipad.c:2782
+msgid "_Open..."
+msgstr "_Open..."
+
+#: kipad.c:2784
+msgid "_Save"
+msgstr "_Save"
+
+#: kipad.c:2785
+msgid "Save _as..."
+msgstr "Save _as..."
+
+#: kipad.c:2786
+msgid "Recent _files"
+msgstr "Recent _files"
+
+#: kipad.c:2792
+msgid "_Reopen file"
+msgstr "_Reopen file"
+
+#: kipad.c:2793
+msgid "_Close tab"
+msgstr "_Close tab"
+
+#: kipad.c:2794
+msgid "_Quit"
+msgstr "_Quit"
+
+#: kipad.c:2796
+msgid "_Edit"
+msgstr "_Edit"
+
+#: kipad.c:2797
+msgid "_Undo"
+msgstr "_Undo"
+
+#: kipad.c:2798
+msgid "_Redo"
+msgstr "_Redo"
+
+#: kipad.c:2800
+msgid "Cu_t"
+msgstr "Cu_t"
+
+#: kipad.c:2801
+msgid "_Copy"
+msgstr "_Copy"
+
+#: kipad.c:2802
+msgid "_Paste"
+msgstr "_Paste"
+
+#: kipad.c:2804
+msgid "Select _all"
+msgstr "Select _all"
+
+#: kipad.c:2806
+msgid "_Find..."
+msgstr "_Find..."
+
+#: kipad.c:2808
+msgid "_View"
+msgstr "_View"
+
+#: kipad.c:2809
+msgid "_Line numbers"
+msgstr "_Line numbers"
+
+#: kipad.c:2813
+msgid "_Word wrap"
+msgstr "_Word wrap"
+
+#: kipad.c:2817
+msgid "S_yntax highlighting"
+msgstr "S_yntax highlighting"
+
+#: kipad.c:2821
+msgid "Open files in the _same window"
+msgstr "Open files in the _same window"
+
+#: kipad.c:2826
+msgid "_Font..."
+msgstr "_Font..."
+
+#: kipad.c:2827
+msgid "_Tab key..."
+msgstr "_Tab key..."
+
+#: kipad.c:2828
+msgid "_Autosave..."
+msgstr "_Autosave..."
+
+#: kipad.c:2829
+msgid "Zoom _in"
+msgstr "Zoom _in"
+
+#: kipad.c:2830
+msgid "Zoom _out"
+msgstr "Zoom _out"
+
+#: kipad.c:2831
+msgid "_Reset zoom"
+msgstr "_Reset zoom"
+
+#: kipad.c:2833
+msgid "_Help"
+msgstr "_Help"
+
+#: kipad.c:2834
+msgid "_About"
+msgstr "_About"
