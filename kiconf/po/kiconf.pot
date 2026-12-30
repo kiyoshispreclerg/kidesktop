@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: kiconf\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-10 00:37-0300\n"
+"POT-Creation-Date: 2026-12-30 19:36+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -18,7 +18,7 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 
 #: common.c:347 common.c:353 tabs/associations.c:315 tabs/autostart.c:359
-#: tabs/effects.c:852 tabs/menu.c:430 tabs/panels.c:1170 tabs/panels.c:1367
+#: tabs/effects.c:1247 tabs/menu.c:430 tabs/panels.c:1191 tabs/panels.c:1430
 #: tabs/users.c:407 xiskeycapture.c:284
 msgid "_OK"
 msgstr ""
@@ -27,10 +27,10 @@ msgstr ""
 msgid "_Fechar"
 msgstr ""
 
-#: common.c:353 tabs/associations.c:315 tabs/autostart.c:359 tabs/effects.c:851
-#: tabs/kitheme.c:292 tabs/menu.c:429 tabs/panels.c:1169 tabs/panels.c:1366
-#: tabs/sounds.c:222 tabs/users.c:339 tabs/users.c:407 tabs/users.c:468
-#: tabs/wallpaper.c:984 xiskeycapture.c:283
+#: common.c:353 tabs/associations.c:315 tabs/autostart.c:359 tabs/effects.c:645
+#: tabs/effects.c:1246 tabs/kitheme.c:292 tabs/menu.c:429 tabs/panels.c:1190
+#: tabs/panels.c:1429 tabs/sounds.c:222 tabs/users.c:339 tabs/users.c:407
+#: tabs/users.c:468 tabs/wallpaper.c:984 tabs/xisdesk.c:360 xiskeycapture.c:283
 msgid "_Cancelar"
 msgstr ""
 
@@ -62,7 +62,9 @@ msgid "%s (sem EDID)"
 msgstr ""
 
 #: common.c:755
-msgid "Barramento de sessao (D-Bus) + ambiente de ativacao"
+msgid ""
+"Barramento de sessao (D-Bus) + ambiente de ativacao (vale a partir do "
+"proximo login)"
 msgstr ""
 
 #: common.c:756
@@ -89,47 +91,51 @@ msgstr ""
 msgid "Painel/barra de tarefas"
 msgstr ""
 
-#: common.c:762
-msgid "Atalhos globais de teclado"
+#: common.c:762 tabs/xisdesk.c:754
+msgid "Icones da area de trabalho"
 msgstr ""
 
 #: common.c:763
-msgid "Historico da area de transferencia"
+msgid "Atalhos globais de teclado"
 msgstr ""
 
 #: common.c:764
-msgid "Historico de atividade da area de trabalho"
+msgid "Historico da area de transferencia"
 msgstr ""
 
 #: common.c:765
-msgid "Montagem automatica dos discos marcados na aba Discos"
+msgid "Historico de atividade da area de trabalho"
 msgstr ""
 
 #: common.c:766
-msgid "pipewire/pulseaudio (so se nada mais ja tiver iniciado um)"
+msgid "Montagem automatica dos discos marcados na aba Discos"
 msgstr ""
 
 #: common.c:767
-msgid "Bloqueio de tela (xss-lock + i3lock)"
+msgid "pipewire/pulseaudio (so se nada mais ja tiver iniciado um)"
 msgstr ""
 
 #: common.c:768
-msgid "Agente de autenticacao polkit"
+msgid "Bloqueio de tela (xss-lock + i3lock)"
 msgstr ""
 
 #: common.c:769
-msgid "Gerenciador de janelas"
+msgid "Agente de autenticacao polkit"
 msgstr ""
 
 #: common.c:770
-msgid "Compositor (opcional)"
+msgid "Gerenciador de janelas"
 msgstr ""
 
 #: common.c:771
-msgid "Leitor de tela orca (precisa de Acessibilidade)"
+msgid "Compositor (opcional)"
 msgstr ""
 
 #: common.c:772
+msgid "Leitor de tela orca (precisa de Acessibilidade)"
+msgstr ""
+
+#: common.c:773
 msgid "Entradas de inicio automatico XDG (aplicativos instalados)"
 msgstr ""
 
@@ -153,11 +159,11 @@ msgstr ""
 msgid "Entrada"
 msgstr ""
 
-#: kiconf.c:171 tabs/wallpaper.c:1435
+#: kiconf.c:171 tabs/wallpaper.c:1437
 msgid "Wallpaper"
 msgstr ""
 
-#: kiconf.c:172 tabs/panels.c:1875
+#: kiconf.c:172 tabs/panels.c:2237
 msgid "Paineis"
 msgstr ""
 
@@ -213,10 +219,10 @@ msgstr ""
 msgid "Iniciar automaticamente"
 msgstr ""
 
-#: kiconf.c:186 tabs/effects.c:411 tabs/effects.c:416 tabs/effects.c:421
-#: tabs/effects.c:426 tabs/effects.c:433 tabs/effects.c:440 tabs/effects.c:447
-#: tabs/effects.c:454 tabs/effects.c:459 tabs/effects.c:465 tabs/effects.c:473
-#: tabs/effects.c:482 tabs/effects.c:492 tabs/effects.c:498 tabs/effects.c:532
+#: kiconf.c:186 tabs/effects.c:805 tabs/effects.c:811 tabs/effects.c:816
+#: tabs/effects.c:821 tabs/effects.c:828 tabs/effects.c:835 tabs/effects.c:842
+#: tabs/effects.c:849 tabs/effects.c:854 tabs/effects.c:860 tabs/effects.c:868
+#: tabs/effects.c:877 tabs/effects.c:887 tabs/effects.c:893 tabs/effects.c:927
 #: tabs/events.c:286
 msgid "Eventos"
 msgstr ""
@@ -253,16 +259,17 @@ msgstr ""
 msgid "_Voltar"
 msgstr ""
 
-#: kiconf.c:279 tabs/accessibility.c:511 tabs/appearance.c:785
+#: kiconf.c:279 tabs/accessibility.c:511 tabs/appearance.c:853
 #: tabs/autostart.c:511 tabs/autostart.c:549 tabs/disks.c:358 tabs/energy.c:452
-#: tabs/history.c:382 tabs/history.c:449 tabs/input.c:646 tabs/kitheme.c:610
-#: tabs/launcher.c:197 tabs/lock.c:195 tabs/login.c:701 tabs/permissions.c:787
-#: tabs/programs.c:305 tabs/screens.c:2248 tabs/shortcuts.c:1471
-#: tabs/system.c:819 tabs/users.c:566
+#: tabs/history.c:382 tabs/history.c:449 tabs/input.c:889 tabs/kitheme.c:610
+#: tabs/launcher.c:197 tabs/lock.c:195 tabs/login.c:701 tabs/permissions.c:1201
+#: tabs/permissions.c:1314 tabs/programs.c:305 tabs/screens.c:2440
+#: tabs/shortcuts.c:1471 tabs/system.c:819 tabs/users.c:566
 msgid "Aplicar"
 msgstr ""
 
-#: kiconf.c:279 tabs/events.c:323 tabs/sounds.c:382 tabs/system.c:805
+#: kiconf.c:279 tabs/effects.c:1733 tabs/events.c:323 tabs/sounds.c:382
+#: tabs/system.c:805
 msgid "Salvar"
 msgstr ""
 
@@ -411,36 +418,36 @@ msgstr ""
 msgid "Tecnologias assistivas"
 msgstr ""
 
-#: tabs/appearance.c:211 tabs/appearance.c:232 tabs/associations.c:192
-#: tabs/screens.c:1566 tabs/screens.c:1734
+#: tabs/appearance.c:212 tabs/appearance.c:233 tabs/associations.c:192
+#: tabs/screens.c:1626 tabs/screens.c:1797
 msgid "(nenhum)"
 msgstr ""
 
-#: tabs/appearance.c:345
+#: tabs/appearance.c:361
 msgid "Sem cores personalizadas"
 msgstr ""
 
-#: tabs/appearance.c:689
+#: tabs/appearance.c:718
 msgid "Tema de cursor:"
 msgstr ""
 
-#: tabs/appearance.c:692
+#: tabs/appearance.c:721
 msgid "Tamanho:"
 msgstr ""
 
-#: tabs/appearance.c:693
+#: tabs/appearance.c:722
 msgid "Cursor"
 msgstr ""
 
-#: tabs/appearance.c:699
+#: tabs/appearance.c:728
 msgid "Tema do KiDesktop:"
 msgstr ""
 
-#: tabs/appearance.c:700
+#: tabs/appearance.c:729
 msgid "Tema do KiDesktop (kiwm, xispanel)"
 msgstr ""
 
-#: tabs/appearance.c:702
+#: tabs/appearance.c:731
 msgid ""
 "kiwm e xispanel leem primeiro seu proprio tema (kiwm.conf/xispanel.conf); "
 "qualquer\n"
@@ -452,76 +459,110 @@ msgid ""
 "~/.local/share/kidesktop/themes e na pasta themes/ do codigo-fonte."
 msgstr ""
 
-#: tabs/appearance.c:713
+#: tabs/appearance.c:742
 msgid "Tema GTK2:"
 msgstr ""
 
-#: tabs/appearance.c:716
+#: tabs/appearance.c:745
 msgid "Tema GTK3:"
 msgstr ""
 
-#: tabs/appearance.c:719
+#: tabs/appearance.c:748
 msgid "Tema GTK4:"
 msgstr ""
 
-#: tabs/appearance.c:722
+#: tabs/appearance.c:751 tabs/xisdesk.c:677
 msgid "Tema de icones:"
 msgstr ""
 
-#: tabs/appearance.c:739
+#: tabs/appearance.c:768
 msgid "Estilo Qt (aprox.):"
 msgstr ""
 
-#: tabs/appearance.c:740
+#: tabs/appearance.c:769
 msgid "Usar KiTheme em tudo"
 msgstr ""
 
-#: tabs/appearance.c:741
+#: tabs/appearance.c:770
 msgid ""
 "Escolhe KiTheme para GTK2, GTK3, GTK4 e Qt (depois clique em Aplicar).\n"
 "A aparencia do KiTheme se ajusta na aba KiTheme."
 msgstr ""
 
-#: tabs/appearance.c:749
+#: tabs/appearance.c:778
 msgid "Temas dos toolkits"
 msgstr ""
 
-#: tabs/appearance.c:757
+#: tabs/appearance.c:786
 msgid ""
 "Recolore os temas GTK e Qt que nao sejam o KiTheme. \"Sem cores "
 "personalizadas\" deixa cada tema com as proprias cores. Para criar, editar "
 "ou excluir esquemas, use a aba KiTheme."
 msgstr ""
 
-#: tabs/appearance.c:759 tabs/kitheme.c:483
+#: tabs/appearance.c:788 tabs/kitheme.c:483
 msgid "Esquema de cores"
 msgstr ""
 
-#: tabs/appearance.c:760 tabs/kitheme.c:488
+#: tabs/appearance.c:789 tabs/kitheme.c:488
 msgid "Esquema:"
 msgstr ""
 
-#: tabs/appearance.c:761 tabs/kitheme.c:541
+#: tabs/appearance.c:790 tabs/kitheme.c:541
 msgid "Cores"
 msgstr ""
 
-#: tabs/appearance.c:767
+#: tabs/appearance.c:798
 msgid "Fonte geral:"
 msgstr ""
 
-#: tabs/appearance.c:769
+#: tabs/appearance.c:800
 msgid "Fonte monoespacada:"
 msgstr ""
 
-#: tabs/appearance.c:770
+#: tabs/appearance.c:802 tabs/energy.c:50 tabs/energy.c:56
+msgid "Padrao do sistema"
+msgstr ""
+
+#: tabs/appearance.c:803 tabs/services.c:272
+msgid "Ativado"
+msgstr ""
+
+#: tabs/appearance.c:804 tabs/services.c:272
+msgid "Desativado"
+msgstr ""
+
+#: tabs/appearance.c:807
+msgid "Anti-aliasing:"
+msgstr ""
+
+#: tabs/appearance.c:821
+msgid ""
+"Ajuste das letras a grade de pixels: mais nitidez, forma um pouco deformada."
+msgstr ""
+
+#: tabs/appearance.c:822
+msgid "Hinting:"
+msgstr ""
+
+#: tabs/appearance.c:836
+msgid ""
+"Renderizacao subpixel (ordem das faixas do LCD). Nenhum = so tons de cinza."
+msgstr ""
+
+#: tabs/appearance.c:837
+msgid "Subpixel:"
+msgstr ""
+
+#: tabs/appearance.c:838
 msgid "Fontes"
 msgstr ""
 
-#: tabs/appearance.c:773
+#: tabs/appearance.c:841
 msgid "Exportar temas/cores/icones/cursor para outros desktops (GTK/Qt)"
 msgstr ""
 
-#: tabs/appearance.c:776
+#: tabs/appearance.c:844
 msgid ""
 "Quando desligado (padrao), essa aparencia so vale para a sessao KiDesktop.\n"
 "Quando ligado, kiconfd tambem escreve em ~/.gtkrc-2.0, ~/.config/gtk-3.0 e "
@@ -530,7 +571,7 @@ msgid ""
 "visual la."
 msgstr ""
 
-#: tabs/appearance.c:783
+#: tabs/appearance.c:851
 msgid "Importar da sessao atual"
 msgstr ""
 
@@ -585,7 +626,8 @@ msgstr ""
 msgid "Adicionar programa de inicio automatico"
 msgstr ""
 
-#: tabs/autostart.c:364 tabs/menu.c:458 tabs/panels.c:1377
+#: tabs/autostart.c:364 tabs/menu.c:458 tabs/panels.c:1440
+#: tabs/permissions.c:1177
 msgid "Nome:"
 msgstr ""
 
@@ -609,7 +651,7 @@ msgstr ""
 msgid "Agente SSH (~/.xsessionrc)"
 msgstr ""
 
-#: tabs/autostart.c:532 tabs/effects.c:984
+#: tabs/autostart.c:532 tabs/effects.c:1379
 msgid "Ativo"
 msgstr ""
 
@@ -621,8 +663,8 @@ msgstr ""
 msgid "Adicionar..."
 msgstr ""
 
-#: tabs/autostart.c:548 tabs/events.c:322 tabs/panels.c:1617
-#: tabs/shortcuts.c:1430 tabs/system.c:804
+#: tabs/autostart.c:548 tabs/events.c:322 tabs/panels.c:1698
+#: tabs/permissions.c:1199 tabs/shortcuts.c:1430 tabs/system.c:804
 msgid "Remover"
 msgstr ""
 
@@ -630,43 +672,43 @@ msgstr ""
 msgid "Inicio automatico (XDG autostart)"
 msgstr ""
 
-#: tabs/corners.c:177
+#: tabs/corners.c:206
 msgid "Todas as telas"
 msgstr ""
 
-#: tabs/corners.c:200
+#: tabs/corners.c:229
 msgid "Tela"
 msgstr ""
 
-#: tabs/corners.c:211
+#: tabs/corners.c:240
 msgid "Cantos ativos por tela"
 msgstr ""
 
-#: tabs/corners.c:214
+#: tabs/corners.c:243
 msgid ""
 "Encostar o mouse no canto da tela dispara o efeito. \"(padrao)\" segue a "
 "linha \"Todas as telas\"."
 msgstr ""
 
-#: tabs/corners.c:224
+#: tabs/corners.c:253
 msgid "Atraso (ms):"
 msgstr ""
 
-#: tabs/corners.c:226
+#: tabs/corners.c:255
 msgid "Tempo que o mouse precisa ficar no canto. Passar de raspao nao dispara."
 msgstr ""
 
-#: tabs/corners.c:229
+#: tabs/corners.c:258
 msgid "Tamanho do canto (px):"
 msgstr ""
 
-#: tabs/corners.c:231
+#: tabs/corners.c:260
 msgid ""
 "O pixel do canto deixa de chegar a janela embaixo (botao fechar de janela "
 "maximizada)."
 msgstr ""
 
-#: tabs/corners.c:234
+#: tabs/corners.c:263
 msgid "Cantos ativos"
 msgstr ""
 
@@ -737,12 +779,12 @@ msgstr ""
 msgid "Disco"
 msgstr ""
 
-#: tabs/disks.c:328 tabs/events.c:299 tabs/panels.c:1719
+#: tabs/disks.c:328 tabs/events.c:299 tabs/panels.c:1800
 msgid "Nome"
 msgstr ""
 
-#: tabs/disks.c:328 tabs/panels.c:1759 tabs/permissions.c:801
-#: tabs/permissions.c:865
+#: tabs/disks.c:328 tabs/panels.c:1840 tabs/permissions.c:1169
+#: tabs/permissions.c:1330 tabs/permissions.c:1399
 msgid "Tipo"
 msgstr ""
 
@@ -773,468 +815,526 @@ msgstr ""
 msgid "Tira o disco selecionado da lista; ele volta se for conectado de novo."
 msgstr ""
 
-#: tabs/effects.c:410 tabs/effects.c:415 tabs/effects.c:420 tabs/effects.c:425
-#: tabs/effects.c:432 tabs/effects.c:439 tabs/effects.c:446 tabs/effects.c:453
-#: tabs/effects.c:458 tabs/effects.c:464 tabs/effects.c:471 tabs/effects.c:481
-#: tabs/effects.c:508 tabs/effects.c:528 tabs/effects.c:531 tabs/effects.c:538
-#: tabs/effects.c:542 tabs/effects.c:557 tabs/effects.c:579
+#: tabs/effects.c:524
+#, c-format
+msgid "Aplicar o modelo \"%s\"?"
+msgstr ""
+
+#: tabs/effects.c:527
+msgid ""
+"Ele substitui o efeito da lista e tambem as configuracoes gerais, a sombra e "
+"os cantos ativos. Nada e gravado ate clicar em Aplicar."
+msgstr ""
+
+#: tabs/effects.c:532
+#, c-format
+msgid ""
+"Ele substitui os %d efeitos da lista e tambem as configuracoes gerais, a "
+"sombra e os cantos ativos. Nada e gravado ate clicar em Aplicar."
+msgstr ""
+
+#: tabs/effects.c:537
+msgid ""
+"Ele substitui as configuracoes gerais, a sombra e os cantos ativos. Nada e "
+"gravado ate clicar em Aplicar."
+msgstr ""
+
+#: tabs/effects.c:624
+msgid "(nenhum modelo encontrado)"
+msgstr ""
+
+#: tabs/effects.c:644
+msgid "Salvar modelo"
+msgstr ""
+
+#: tabs/effects.c:646 tabs/kitheme.c:292
+msgid "_Salvar"
+msgstr ""
+
+#: tabs/effects.c:651
+msgid "Nome do modelo (a configuracao atual desta tela):"
+msgstr ""
+
+#: tabs/effects.c:676
+msgid "Nome invalido: use um nome sem barras, que nao comece com ponto."
+msgstr ""
+
+#: tabs/effects.c:707
+#, c-format
+msgid "Ja existe um modelo \"%s\". Substituir?"
+msgstr ""
+
+#: tabs/effects.c:708
+#, c-format
+msgid "Ja existe um modelo instalado \"%s\". Salvar o seu por cima dele?"
+msgstr ""
+
+#: tabs/effects.c:804 tabs/effects.c:810 tabs/effects.c:815 tabs/effects.c:820
+#: tabs/effects.c:827 tabs/effects.c:834 tabs/effects.c:841 tabs/effects.c:848
+#: tabs/effects.c:853 tabs/effects.c:859 tabs/effects.c:866 tabs/effects.c:876
+#: tabs/effects.c:903 tabs/effects.c:923 tabs/effects.c:926 tabs/effects.c:933
+#: tabs/effects.c:937 tabs/effects.c:952 tabs/effects.c:974
 msgid "Duracao (x base)"
 msgstr ""
 
-#: tabs/effects.c:412 tabs/effects.c:417 tabs/effects.c:422 tabs/effects.c:427
-#: tabs/effects.c:434 tabs/effects.c:441 tabs/effects.c:448 tabs/effects.c:455
-#: tabs/effects.c:460 tabs/effects.c:474 tabs/effects.c:483 tabs/effects.c:493
-#: tabs/effects.c:499 tabs/effects.c:544
+#: tabs/effects.c:806 tabs/effects.c:812 tabs/effects.c:817 tabs/effects.c:822
+#: tabs/effects.c:829 tabs/effects.c:836 tabs/effects.c:843 tabs/effects.c:850
+#: tabs/effects.c:855 tabs/effects.c:869 tabs/effects.c:878 tabs/effects.c:888
+#: tabs/effects.c:894 tabs/effects.c:939
 msgid "Janelas"
 msgstr ""
 
-#: tabs/effects.c:428
+#: tabs/effects.c:807
+msgid "Delta minimo (px)"
+msgstr ""
+
+#: tabs/effects.c:823
 msgid "Tamanho inicial (fracao)"
 msgstr ""
 
-#: tabs/effects.c:429 tabs/effects.c:436 tabs/effects.c:535
+#: tabs/effects.c:824 tabs/effects.c:831 tabs/effects.c:930
 msgid "Origem"
 msgstr ""
 
-#: tabs/effects.c:435
+#: tabs/effects.c:830
 msgid "Tamanho final (fracao)"
 msgstr ""
 
-#: tabs/effects.c:442
+#: tabs/effects.c:837
 msgid "Deslocamento inicial (fracao)"
 msgstr ""
 
-#: tabs/effects.c:443 tabs/effects.c:450
+#: tabs/effects.c:838 tabs/effects.c:845
 msgid "Direcao"
 msgstr ""
 
-#: tabs/effects.c:449
+#: tabs/effects.c:844
 msgid "Deslocamento final (fracao)"
 msgstr ""
 
-#: tabs/effects.c:461 tabs/effects.c:476
+#: tabs/effects.c:856 tabs/effects.c:871
 msgid "Tambem esmaecer"
 msgstr ""
 
-#: tabs/effects.c:466
+#: tabs/effects.c:861
 msgid "Resolucao da grade"
 msgstr ""
 
-#: tabs/effects.c:467
+#: tabs/effects.c:862
 msgid "Ondulacoes"
 msgstr ""
 
-#: tabs/effects.c:468
+#: tabs/effects.c:863
 msgid "Amplitude da ondulacao"
 msgstr ""
 
-#: tabs/effects.c:472 tabs/effects.c:484 tabs/effects.c:509 tabs/effects.c:543
-#: tabs/effects.c:558 tabs/effects.c:580
+#: tabs/effects.c:867 tabs/effects.c:879 tabs/effects.c:904 tabs/effects.c:938
+#: tabs/effects.c:953 tabs/effects.c:975
 msgid "Suavizacao"
 msgstr ""
 
-#: tabs/effects.c:475
+#: tabs/effects.c:870
 msgid "Distancia (fracao da tela)"
 msgstr ""
 
-#: tabs/effects.c:477
+#: tabs/effects.c:872
 msgid "Atraso de paralaxe (ms)"
 msgstr ""
 
-#: tabs/effects.c:478
+#: tabs/effects.c:873
 msgid "Ao cruzar para outra saida"
 msgstr ""
 
-#: tabs/effects.c:485
+#: tabs/effects.c:880
 msgid "Forca (fracao)"
 msgstr ""
 
-#: tabs/effects.c:486
+#: tabs/effects.c:881
 msgid "Folga (px)"
 msgstr ""
 
-#: tabs/effects.c:487
+#: tabs/effects.c:882
 msgid "Distancia maxima (px, 0=sem limite)"
 msgstr ""
 
-#: tabs/effects.c:488
+#: tabs/effects.c:883
 msgid "Ponto do avanco (fracao)"
 msgstr ""
 
-#: tabs/effects.c:491
+#: tabs/effects.c:886
 msgid "Constante de tempo (x base)"
 msgstr ""
 
-#: tabs/effects.c:494
+#: tabs/effects.c:889
 msgid "Atraso maximo (px)"
 msgstr ""
 
-#: tabs/effects.c:495
+#: tabs/effects.c:890
 msgid "Tambem suavizar redimensionamento"
 msgstr ""
 
-#: tabs/effects.c:500
+#: tabs/effects.c:895
 msgid "Rigidez"
 msgstr ""
 
-#: tabs/effects.c:501
+#: tabs/effects.c:896
 msgid "Arrasto (inercia)"
 msgstr ""
 
-#: tabs/effects.c:502
+#: tabs/effects.c:897
 msgid "Fator de movimento"
 msgstr ""
 
-#: tabs/effects.c:503
+#: tabs/effects.c:898
 msgid "Celulas da malha"
 msgstr ""
 
-#: tabs/effects.c:504
+#: tabs/effects.c:899
 msgid "Tambem no redimensionamento"
 msgstr ""
 
-#: tabs/effects.c:507 tabs/effects.c:518 tabs/effects.c:556
+#: tabs/effects.c:902 tabs/effects.c:913 tabs/effects.c:951
 #: tabs/shortcuts.c:1285 tabs/shortcuts.c:1403
 msgid "Atalho"
 msgstr ""
 
-#: tabs/effects.c:510 tabs/effects.c:521 tabs/effects.c:546
+#: tabs/effects.c:905 tabs/effects.c:916 tabs/effects.c:941
 msgid "Margem (px)"
 msgstr ""
 
-#: tabs/effects.c:511 tabs/effects.c:547
+#: tabs/effects.c:906 tabs/effects.c:942
 msgid "Espacamento (px)"
 msgstr ""
 
-#: tabs/effects.c:512 tabs/effects.c:545
+#: tabs/effects.c:907 tabs/effects.c:940
 msgid "Escurecimento dos nao selecionados"
 msgstr ""
 
-#: tabs/effects.c:513
+#: tabs/effects.c:908
 msgid "Arranjo"
 msgstr ""
 
-#: tabs/effects.c:514 tabs/effects.c:589
+#: tabs/effects.c:909 tabs/effects.c:984
 msgid "Cor de fundo"
 msgstr ""
 
-#: tabs/effects.c:515 tabs/effects.c:553 tabs/effects.c:572 tabs/effects.c:597
+#: tabs/effects.c:910 tabs/effects.c:948 tabs/effects.c:967 tabs/effects.c:992
 msgid "Janelas ao vivo"
 msgstr ""
 
-#: tabs/effects.c:519
+#: tabs/effects.c:914
 msgid "Largura do painel (px)"
 msgstr ""
 
-#: tabs/effects.c:520
+#: tabs/effects.c:915
 msgid "Canto"
 msgstr ""
 
-#: tabs/effects.c:524
+#: tabs/effects.c:919
 msgid "Atalho (ampliar)"
 msgstr ""
 
-#: tabs/effects.c:525
+#: tabs/effects.c:920
 msgid "Atalho (reduzir)"
 msgstr ""
 
-#: tabs/effects.c:526
+#: tabs/effects.c:921
 msgid "Passo por clique"
 msgstr ""
 
-#: tabs/effects.c:527
+#: tabs/effects.c:922
 msgid "Ampliacao maxima"
 msgstr ""
 
-#: tabs/effects.c:533
+#: tabs/effects.c:928
 msgid "Intensidade (fracao)"
 msgstr ""
 
-#: tabs/effects.c:534
+#: tabs/effects.c:929
 msgid "Pulsos"
 msgstr ""
 
-#: tabs/effects.c:541
+#: tabs/effects.c:936
 msgid "Atalho(s)"
 msgstr ""
 
-#: tabs/effects.c:548
+#: tabs/effects.c:943
 msgid "Ordem"
 msgstr ""
 
-#: tabs/effects.c:549
+#: tabs/effects.c:944
 msgid "Mostrar nomes"
 msgstr ""
 
-#: tabs/effects.c:550
+#: tabs/effects.c:945
 msgid "Incluir outras telas"
 msgstr ""
 
-#: tabs/effects.c:551
+#: tabs/effects.c:946
 msgid "Esconder paineis"
 msgstr ""
 
-#: tabs/effects.c:552
+#: tabs/effects.c:947
 msgid "Atraso do filtro (ms)"
 msgstr ""
 
-#: tabs/effects.c:559
+#: tabs/effects.c:954
 msgid "Angulo (graus)"
 msgstr ""
 
-#: tabs/effects.c:560 tabs/effects.c:583
+#: tabs/effects.c:955 tabs/effects.c:978
 msgid "Perspectiva"
 msgstr ""
 
-#: tabs/effects.c:561
+#: tabs/effects.c:956
 msgid "Tamanho da capa frontal"
 msgstr ""
 
-#: tabs/effects.c:562
+#: tabs/effects.c:957
 msgid "Distancia ate a primeira capa lateral"
 msgstr ""
 
-#: tabs/effects.c:563
+#: tabs/effects.c:958
 msgid "Distancia entre as demais"
 msgstr ""
 
-#: tabs/effects.c:564
+#: tabs/effects.c:959
 msgid "Profundidade (px)"
 msgstr ""
 
-#: tabs/effects.c:565
+#: tabs/effects.c:960
 msgid "Capas visiveis de cada lado"
 msgstr ""
 
-#: tabs/effects.c:566 tabs/effects.c:590
+#: tabs/effects.c:961 tabs/effects.c:985
 msgid "Opacidade do fundo"
 msgstr ""
 
-#: tabs/effects.c:567
+#: tabs/effects.c:962
 msgid "Mostrar titulo selecionado"
 msgstr ""
 
-#: tabs/effects.c:568
+#: tabs/effects.c:963
 msgid "Posicao vertical do titulo"
 msgstr ""
 
-#: tabs/effects.c:569
+#: tabs/effects.c:964
 msgid "Largura maxima do titulo (px)"
 msgstr ""
 
-#: tabs/effects.c:570
+#: tabs/effects.c:965
 msgid "Dar a volta nas pontas"
 msgstr ""
 
-#: tabs/effects.c:571
+#: tabs/effects.c:966
 msgid "Incluir janelas de outras areas"
 msgstr ""
 
-#: tabs/effects.c:573
+#: tabs/effects.c:968
 msgid "Trocar wallpaper ao alcancar outra area"
 msgstr ""
 
-#: tabs/effects.c:576
+#: tabs/effects.c:971
 msgid "Atalho (girar arrastando)"
 msgstr ""
 
-#: tabs/effects.c:577
+#: tabs/effects.c:972
 msgid "Atalho (face seguinte)"
 msgstr ""
 
-#: tabs/effects.c:578
+#: tabs/effects.c:973
 msgid "Atalho (face anterior)"
 msgstr ""
 
-#: tabs/effects.c:581
+#: tabs/effects.c:976
 msgid "Afastamento do cubo"
 msgstr ""
 
-#: tabs/effects.c:582
+#: tabs/effects.c:977
 msgid "Afastamento (giro por atalho)"
 msgstr ""
 
-#: tabs/effects.c:584
+#: tabs/effects.c:979
 msgid "Voltas por arrasto completo"
 msgstr ""
 
-#: tabs/effects.c:585
+#: tabs/effects.c:980
 msgid "Inclinacao maxima (graus)"
 msgstr ""
 
-#: tabs/effects.c:586
+#: tabs/effects.c:981
 msgid "Distancia da 1a janela a face (px)"
 msgstr ""
 
-#: tabs/effects.c:587
+#: tabs/effects.c:982
 msgid "Distancia entre as demais (px)"
 msgstr ""
 
-#: tabs/effects.c:588
+#: tabs/effects.c:983
 msgid "Cor das tampas"
 msgstr ""
 
-#: tabs/effects.c:591
+#: tabs/effects.c:986
 msgid "Paineis fixos na face"
 msgstr ""
 
-#: tabs/effects.c:592
+#: tabs/effects.c:987
 msgid "Transparencia ao girar (mouse)"
 msgstr ""
 
-#: tabs/effects.c:593
+#: tabs/effects.c:988
 msgid "Desenhar as tampas/lados"
 msgstr ""
 
-#: tabs/effects.c:594
+#: tabs/effects.c:989
 msgid "Skybox (imagem PNG panoramica)"
 msgstr ""
 
-#: tabs/effects.c:595
+#: tabs/effects.c:990
 msgid "Opacidade do skybox"
 msgstr ""
 
-#: tabs/effects.c:596
+#: tabs/effects.c:991
 msgid "Skybox: giros da imagem por volta do cubo"
 msgstr ""
 
-#: tabs/effects.c:742 tabs/panels.c:952 tabs/services.c:267
+#: tabs/effects.c:1137 tabs/panels.c:973 tabs/services.c:267
 msgid "?"
 msgstr ""
 
-#: tabs/effects.c:850 tabs/effects.c:1312
+#: tabs/effects.c:1245 tabs/effects.c:1728
 msgid "Adicionar efeito"
 msgstr ""
 
-#: tabs/effects.c:850
+#: tabs/effects.c:1245
 msgid "Editar efeito"
 msgstr ""
 
-#: tabs/effects.c:861
+#: tabs/effects.c:1256
 msgid "Efeito:"
 msgstr ""
 
-#: tabs/effects.c:866
+#: tabs/effects.c:1261
 msgid "Instancia (opcional):"
 msgstr ""
 
-#: tabs/effects.c:869
+#: tabs/effects.c:1264
 msgid "Ativo:"
 msgstr ""
 
-#: tabs/effects.c:975
+#: tabs/effects.c:1370
 msgid "Efeito"
 msgstr ""
 
-#: tabs/effects.c:979
+#: tabs/effects.c:1374
 msgid "Instancia"
 msgstr ""
 
-#: tabs/effects.c:987 tabs/panels.c:1763
+#: tabs/effects.c:1382 tabs/panels.c:1844
 msgid "Opcoes"
 msgstr ""
 
-#: tabs/effects.c:1121
+#: tabs/effects.c:1527
 msgid ""
 "kicomp nao esta em execucao -- estas configuracoes valem para a proxima vez "
 "que ele iniciar."
 msgstr ""
 
-#: tabs/effects.c:1144
+#: tabs/effects.c:1550
 msgid "Efeitos habilitados:"
 msgstr ""
 
-#: tabs/effects.c:1147
+#: tabs/effects.c:1553
 msgid "Duracao animacoes (ms):"
 msgstr ""
 
-#: tabs/effects.c:1148
+#: tabs/effects.c:1554
 msgid "Duracao base das animacoes"
 msgstr ""
 
-#: tabs/effects.c:1150
+#: tabs/effects.c:1556
 msgid "Renderizador:"
 msgstr ""
 
-#: tabs/effects.c:1155
+#: tabs/effects.c:1561
 msgid "Apresentador:"
 msgstr ""
 
-#: tabs/effects.c:1156
+#: tabs/effects.c:1562
 msgid "present/copy"
 msgstr ""
 
-#: tabs/effects.c:1159
+#: tabs/effects.c:1565
 msgid "Unico drawable"
 msgstr ""
 
-#: tabs/effects.c:1162
+#: tabs/effects.c:1568
 msgid ""
 "Com mais de uma tela, todas sao atualizadas juntas: uma tela mais rapida "
 "fica limitada ao ritmo da mais lenta."
 msgstr ""
 
-#: tabs/effects.c:1175
+#: tabs/effects.c:1581
 msgid "Unico drawable:"
 msgstr ""
 
-#: tabs/effects.c:1176
+#: tabs/effects.c:1582
 msgid "Compor tudo em um unico drawable"
 msgstr ""
 
-#: tabs/effects.c:1181
+#: tabs/effects.c:1587
 msgid "Ignorar decoracao WM:"
 msgstr ""
 
-#: tabs/effects.c:1182
+#: tabs/effects.c:1588
 msgid "Ignorar camadas de decoracao do WM"
 msgstr ""
 
-#: tabs/effects.c:1185
+#: tabs/effects.c:1591
 msgid "Unredirect tela cheia:"
 msgstr ""
 
-#: tabs/effects.c:1186
+#: tabs/effects.c:1592
 msgid "Desviar (unredirect) janela em tela cheia"
 msgstr ""
 
-#: tabs/effects.c:1189
+#: tabs/effects.c:1595
 msgid "Reivindicar janelas (ms):"
 msgstr ""
 
-#: tabs/effects.c:1190
+#: tabs/effects.c:1596
 msgid "Tempo para reivindicar janelas ja abertas"
 msgstr ""
 
-#: tabs/effects.c:1193
+#: tabs/effects.c:1599
 msgid "Manter janelas ocultas:"
 msgstr ""
 
-#: tabs/effects.c:1194
+#: tabs/effects.c:1600
 msgid "Manter conteudo de janelas ocultas (expo/wall)"
 msgstr ""
 
-#: tabs/effects.c:1196
+#: tabs/effects.c:1602
 msgid "Janelas ao vivo:"
 msgstr ""
 
-#: tabs/effects.c:1197
+#: tabs/effects.c:1603
 msgid "Janelas ao vivo em efeitos (expo/wall/cube)"
 msgstr ""
 
-#: tabs/effects.c:1200
+#: tabs/effects.c:1606
 msgid "X-DENSITY:"
 msgstr ""
 
-#: tabs/effects.c:1201
+#: tabs/effects.c:1607
 msgid "Decoracao/conteudo nitidos sob zoom"
 msgstr ""
 
-#: tabs/effects.c:1203
+#: tabs/effects.c:1609
 msgid "Captura censurada:"
 msgstr ""
 
-#: tabs/effects.c:1205
+#: tabs/effects.c:1611
 msgid ""
 "Oferece a gravadores de tela (kishot) uma imagem em que as janelas marcadas "
 "com \"Ocultar da captura de tela\" aparecem como uma cor chapada (fill) ou "
@@ -1242,122 +1342,148 @@ msgid ""
 "conta propria."
 msgstr ""
 
-#: tabs/effects.c:1207
+#: tabs/effects.c:1613
 msgid "Cor da censura:"
 msgstr ""
 
-#: tabs/effects.c:1208
+#: tabs/effects.c:1614
 msgid "Cor das janelas censuradas no modo fill"
 msgstr ""
 
-#: tabs/effects.c:1211
+#: tabs/effects.c:1617
 msgid "Gravadores simultaneos:"
 msgstr ""
 
-#: tabs/effects.c:1212
+#: tabs/effects.c:1618
 msgid "Quantos gravadores a captura censurada atende ao mesmo tempo"
 msgstr ""
 
-#: tabs/effects.c:1215
+#: tabs/effects.c:1623
+msgid "Atalho unredirect:"
+msgstr ""
+
+#: tabs/effects.c:1625
+msgid "Liga/desliga o unredirect de tela cheia na hora. Vazio = sem atalho."
+msgstr ""
+
+#: tabs/effects.c:1628
+msgid "Ao redimensionar:"
+msgstr ""
+
+#: tabs/effects.c:1630
+msgid ""
+"Enquanto o cliente nao redesenha no tamanho novo: manter a janela no tamanho "
+"antigo (padrao) ou esticar a imagem antiga pro tamanho novo."
+msgstr ""
+
+#: tabs/effects.c:1631
 msgid "Geral"
 msgstr ""
 
-#: tabs/effects.c:1225
+#: tabs/effects.c:1641
 msgid "Sombra habilitada:"
 msgstr ""
 
-#: tabs/effects.c:1228
+#: tabs/effects.c:1644
 msgid "Tipos de janela:"
 msgstr ""
 
-#: tabs/effects.c:1229
+#: tabs/effects.c:1645
 msgid "ex.: windows,menus"
 msgstr ""
 
-#: tabs/effects.c:1232 tabs/effects.c:1269
+#: tabs/effects.c:1648 tabs/effects.c:1685
 msgid "Raio do desfoque (px):"
 msgstr ""
 
-#: tabs/effects.c:1236 tabs/effects.c:1273
+#: tabs/effects.c:1652 tabs/effects.c:1689
 msgid "Opacidade:"
 msgstr ""
 
-#: tabs/effects.c:1240 tabs/effects.c:1277
+#: tabs/effects.c:1656 tabs/effects.c:1693
 msgid "Deslocamento X"
 msgstr ""
 
-#: tabs/effects.c:1243 tabs/effects.c:1280
+#: tabs/effects.c:1659 tabs/effects.c:1696
 msgid "Deslocamento Y"
 msgstr ""
 
-#: tabs/effects.c:1244 tabs/effects.c:1281
+#: tabs/effects.c:1660 tabs/effects.c:1697
 msgid "X:"
 msgstr ""
 
-#: tabs/effects.c:1246 tabs/effects.c:1283
+#: tabs/effects.c:1662 tabs/effects.c:1699
 msgid "Y:"
 msgstr ""
 
-#: tabs/effects.c:1248 tabs/effects.c:1285
+#: tabs/effects.c:1664 tabs/effects.c:1701
 msgid "Deslocamento (px):"
 msgstr ""
 
-#: tabs/effects.c:1249 tabs/effects.c:1286
+#: tabs/effects.c:1665 tabs/effects.c:1702
 msgid "Cor:"
 msgstr ""
 
-#: tabs/effects.c:1252
+#: tabs/effects.c:1668
 msgid "Sempre sem foco:"
 msgstr ""
 
-#: tabs/effects.c:1254
+#: tabs/effects.c:1670
 msgid ""
 "Tipos que tambem recebem sombra, sempre com o estilo de janela sem foco "
 "(ex.: dock,tooltip,notification). Vazio = desligado. Paineis junto a outra "
 "saida projetam sombra nela."
 msgstr ""
 
-#: tabs/effects.c:1257
+#: tabs/effects.c:1673
 msgid "Sem sombra sobre maximizada:"
 msgstr ""
 
-#: tabs/effects.c:1259
+#: tabs/effects.c:1675
 msgid ""
 "Janelas que perdem a sombra enquanto outra janela maximizada (nos dois "
 "eixos) ou em tela cheia estiver na mesma saida (ex.: dock ou class:xispanel; "
 "aceita ! para excluir). Vazio = desligado."
 msgstr ""
 
-#: tabs/effects.c:1263
+#: tabs/effects.c:1679
 msgid "Usar valores proprios para janelas sem foco"
 msgstr ""
 
-#: tabs/effects.c:1287
+#: tabs/effects.c:1703
 msgid "Janelas sem foco"
 msgstr ""
 
-#: tabs/effects.c:1293
+#: tabs/effects.c:1709
 msgid "Sombra"
 msgstr ""
 
-#: tabs/effects.c:1313
+#: tabs/effects.c:1729
 msgid "Remover efeito"
 msgstr ""
 
-#: tabs/effects.c:1319
+#: tabs/effects.c:1730
+msgid "Modelos"
+msgstr ""
+
+#: tabs/effects.c:1732
+msgid "Substitui os efeitos (e o resto desta tela) por um modelo pronto"
+msgstr ""
+
+#: tabs/effects.c:1735
+msgid "Salva a configuracao atual desta tela como um modelo seu"
+msgstr ""
+
+#: tabs/effects.c:1745
 msgid "Efeitos"
 msgstr ""
 
-#: tabs/effects.c:1324
+#: tabs/effects.c:1750
 msgid "Reiniciar kicomp agora"
 msgstr ""
 
-#: tabs/effects.c:1325
+#: tabs/effects.c:1751
 msgid "Aplicar (grava kicomp.conf)"
-msgstr ""
-
-#: tabs/energy.c:50 tabs/energy.c:56
-msgid "Padrao do sistema"
 msgstr ""
 
 #: tabs/energy.c:51 tabs/energy.c:59
@@ -1538,7 +1664,7 @@ msgstr ""
 msgid "Descricao"
 msgstr ""
 
-#: tabs/events.c:321 tabs/permissions.c:925 tabs/permissions.c:961
+#: tabs/events.c:321 tabs/permissions.c:1461 tabs/permissions.c:1496
 #: tabs/shortcuts.c:1429 tabs/system.c:803
 msgid "Adicionar"
 msgstr ""
@@ -1632,7 +1758,7 @@ msgstr ""
 msgid "Titulo privado (regex):"
 msgstr ""
 
-#: tabs/history.c:388 tabs/history.c:455 tabs/permissions.c:881
+#: tabs/history.c:388 tabs/history.c:455 tabs/permissions.c:1417
 msgid "-"
 msgstr ""
 
@@ -1720,91 +1846,135 @@ msgstr ""
 msgid "kimemory (area de transferencia)"
 msgstr ""
 
-#: tabs/input.c:569
+#: tabs/input.c:762
 msgid "Dispositivo:"
 msgstr ""
 
-#: tabs/input.c:572
+#: tabs/input.c:765
 msgid "Velocidade (Accel Speed):"
 msgstr ""
 
-#: tabs/input.c:573
+#: tabs/input.c:766
 msgid "Rolagem natural"
 msgstr ""
 
-#: tabs/input.c:575
+#: tabs/input.c:768
 msgid "Canhoto (inverter botoes)"
 msgstr ""
 
-#: tabs/input.c:577
+#: tabs/input.c:770
 msgid "Tocar para clicar (touchpad)"
 msgstr ""
 
-#: tabs/input.c:580
+#: tabs/input.c:773
 msgid "Emular clique do meio com clique direito e esquerdo simultaneos"
 msgstr ""
 
-#: tabs/input.c:583
+#: tabs/input.c:780
+msgid ""
+"Tempo maximo entre dois cliques para contar como duplo clique, para todo o "
+"KiDesktop e aplicativos GTK."
+msgstr ""
+
+#: tabs/input.c:782
+msgid "Tempo do duplo clique (ms):"
+msgstr ""
+
+#: tabs/input.c:783
 msgid "Ponteiro/touchpad"
 msgstr ""
 
-#: tabs/input.c:596
+#: tabs/input.c:796
 msgid "Repeticao automatica"
 msgstr ""
 
-#: tabs/input.c:601
+#: tabs/input.c:801
 msgid "Atraso inicial (ms):"
 msgstr ""
 
-#: tabs/input.c:604
+#: tabs/input.c:804
 msgid "Taxa (rep/s):"
 msgstr ""
 
-#: tabs/input.c:605
+#: tabs/input.c:805
 msgid "Repeticao de tecla"
 msgstr ""
 
-#: tabs/input.c:610
+#: tabs/input.c:810
 msgid "Volume (%):"
 msgstr ""
 
-#: tabs/input.c:613
+#: tabs/input.c:813
 msgid "Tom (Hz):"
 msgstr ""
 
-#: tabs/input.c:616 tabs/launchfx.c:79
+#: tabs/input.c:816 tabs/launchfx.c:79
 msgid "Duracao (ms):"
 msgstr ""
 
-#: tabs/input.c:617
+#: tabs/input.c:817
 msgid "Campainha"
 msgstr ""
 
-#: tabs/input.c:621
+#: tabs/input.c:821
 msgid "Alternar a trava de modificador ao pressionar"
 msgstr ""
 
-#: tabs/input.c:626
+#: tabs/input.c:826
 msgid "Ativar atalhos de varias teclas ao soltar"
 msgstr ""
 
-#: tabs/input.c:630
+#: tabs/input.c:830
 msgid "Opcoes especiais de teclado"
 msgstr ""
 
-#: tabs/input.c:634
+#: tabs/input.c:834
 msgid "Desativar colar com o botao do meio"
 msgstr ""
 
-#: tabs/input.c:638
+#: tabs/input.c:838
 msgid "Selecao primaria"
 msgstr ""
 
-#: tabs/input.c:641
+#: tabs/input.c:845
+msgid "Gerenciar o layout de teclado (sobrescreve o do sistema)"
+msgstr ""
+
+#: tabs/input.c:848
+msgid ""
+"Desmarcado: vale o layout com que o servidor X iniciou. Marcado: o kiconfd "
+"reaplica este layout no inicio de cada sessao."
+msgstr ""
+
+#: tabs/input.c:855
+msgid "Modelo:"
+msgstr ""
+
+#: tabs/input.c:859
+msgid "Layout:"
+msgstr ""
+
+#: tabs/input.c:870
+msgid "Variante:"
+msgstr ""
+
+#: tabs/input.c:874
+msgid "Opcoes XKB separadas por virgula, ex.: grp:alt_shift_toggle,ctrl:nocaps"
+msgstr ""
+
+#: tabs/input.c:875
+msgid "Opcoes:"
+msgstr ""
+
+#: tabs/input.c:877
+msgid "Layout de teclado"
+msgstr ""
+
+#: tabs/input.c:884
 msgid "Ativar NumLock ao iniciar a sessao"
 msgstr ""
 
-#: tabs/input.c:644
+#: tabs/input.c:887
 msgid "Inicio de sessao"
 msgstr ""
 
@@ -1900,10 +2070,6 @@ msgstr ""
 msgid "Salvar esquema de cores"
 msgstr ""
 
-#: tabs/kitheme.c:292
-msgid "_Salvar"
-msgstr ""
-
 #: tabs/kitheme.c:299
 msgid "Nome do esquema:"
 msgstr ""
@@ -1976,7 +2142,7 @@ msgstr ""
 msgid "Gera a selecao, o destaque, a barra de progresso e o texto das dicas."
 msgstr ""
 
-#: tabs/kitheme.c:505 tabs/lock.c:155 tabs/panels.c:1939 tabs/windows.c:414
+#: tabs/kitheme.c:505 tabs/lock.c:155 tabs/panels.c:2301 tabs/windows.c:428
 msgid "Cor de fundo:"
 msgstr ""
 
@@ -1985,7 +2151,7 @@ msgid ""
 "Gera o fundo das janelas, campos, botoes e menus, e as dicas no tom oposto."
 msgstr ""
 
-#: tabs/kitheme.c:532 tabs/screens.c:2240
+#: tabs/kitheme.c:532 tabs/screens.c:2432
 msgid "Avancado"
 msgstr ""
 
@@ -2068,7 +2234,7 @@ msgstr ""
 msgid "Programas Qt e GTK2. GTK3 e GTK4 nao permitem que o tema faca isso."
 msgstr ""
 
-#: tabs/kitheme.c:584 tabs/lock.c:191 tabs/windows.c:527
+#: tabs/kitheme.c:584 tabs/lock.c:191 tabs/windows.c:564
 msgid "Comportamento"
 msgstr ""
 
@@ -2279,7 +2445,7 @@ msgstr ""
 msgid "Salva e bloqueia a tela agora; volte com a sua senha."
 msgstr ""
 
-#: tabs/login.c:46 tabs/login.c:48 tabs/windows.c:421
+#: tabs/login.c:46 tabs/login.c:48 tabs/windows.c:444
 msgid "Tema:"
 msgstr ""
 
@@ -2465,7 +2631,7 @@ msgstr ""
 msgid "Filtrar:"
 msgstr ""
 
-#: tabs/menu.c:695
+#: tabs/menu.c:695 tabs/panels.c:2149
 msgid "Visivel"
 msgstr ""
 
@@ -2477,672 +2643,800 @@ msgstr ""
 msgid "Editar..."
 msgstr ""
 
-#: tabs/panels.c:463 tabs/panels.c:464 tabs/panels.c:929
+#: tabs/panels.c:484 tabs/panels.c:485 tabs/panels.c:950 tabs/windows.c:421
+#: tabs/windows.c:430 tabs/windows.c:471
 msgid "Definir:"
 msgstr ""
 
-#: tabs/panels.c:465
+#: tabs/panels.c:486
 msgid "Espacamento entre widgets (px)"
 msgstr ""
 
-#: tabs/panels.c:475
+#: tabs/panels.c:496
 msgid "Fonte (global)"
 msgstr ""
 
-#: tabs/panels.c:476
+#: tabs/panels.c:497
 msgid "Tamanho da fonte (px)"
 msgstr ""
 
-#: tabs/panels.c:477
+#: tabs/panels.c:498
 msgid "Tema de icones (global)"
 msgstr ""
 
-#: tabs/panels.c:478
+#: tabs/panels.c:499
 msgid "Cor de destaque"
 msgstr ""
 
-#: tabs/panels.c:479
+#: tabs/panels.c:500
 msgid "Pasta de tema bitmap"
 msgstr ""
 
-#: tabs/panels.c:480
+#: tabs/panels.c:501
 msgid "Cantos via XShape (global)"
 msgstr ""
 
-#: tabs/panels.c:484
+#: tabs/panels.c:505
 msgid ""
 "Familia da fonte, ex: Noto Sans. Vazio = sans-serif do Fontconfig. Vale pro "
 "xispanel inteiro: o primeiro painel que definir ganha."
 msgstr ""
 
-#: tabs/panels.c:485
+#: tabs/panels.c:506
 msgid "Tamanho do texto em pixels. Vazio = cada widget usa o seu."
 msgstr ""
 
-#: tabs/panels.c:486
+#: tabs/panels.c:507
 msgid ""
 "Nome do tema de icones, ex: breeze. Vale pro xispanel inteiro: o primeiro "
 "painel que definir ganha."
 msgstr ""
 
-#: tabs/panels.c:487
+#: tabs/panels.c:508
 msgid "Cor do destaque ao passar o mouse. Vazio = cor do texto translucida."
 msgstr ""
 
-#: tabs/panels.c:488
+#: tabs/panels.c:509
 msgid ""
 "Pasta com bg.png/btns.png (mesmo formato dos temas do kiwm). Vazio = so "
 "cores."
 msgstr ""
 
-#: tabs/panels.c:489
+#: tabs/panels.c:510
 msgid ""
 "Arredondar cantos com XShape mesmo com compositor. Vale pro xispanel "
 "inteiro: o primeiro painel que definir ganha."
 msgstr ""
 
-#: tabs/panels.c:496
+#: tabs/panels.c:517
 msgid "Tamanho fixo (px, 0 = elastico)"
 msgstr ""
 
-#: tabs/panels.c:499
+#: tabs/panels.c:520
 msgid "Formato (strftime)"
 msgstr ""
 
-#: tabs/panels.c:500
+#: tabs/panels.c:521
 msgid "Iniciar linhas com maiuscula"
 msgstr ""
 
-#: tabs/panels.c:501 tabs/panels.c:556
+#: tabs/panels.c:522 tabs/panels.c:577
 msgid "Tamanho da fonte (px, 0 = automatico)"
 msgstr ""
 
-#: tabs/panels.c:502
+#: tabs/panels.c:523
 msgid "Fuso horario (vazio = do sistema)"
 msgstr ""
 
-#: tabs/panels.c:503
+#: tabs/panels.c:524
 msgid "Fusos extras na dica (separados por virgula)"
 msgstr ""
 
-#: tabs/panels.c:504 tabs/panels.c:618
+#: tabs/panels.c:525 tabs/panels.c:639
 msgid "Comando ao clicar"
 msgstr ""
 
-#: tabs/panels.c:507 tabs/panels.c:621 tabs/wallpaper.c:1450
+#: tabs/panels.c:528 tabs/panels.c:642 tabs/wallpaper.c:1452
 msgid "Modo"
 msgstr ""
 
-#: tabs/panels.c:508
+#: tabs/panels.c:529
 msgid "Emblema de area de trabalho"
 msgstr ""
 
-#: tabs/panels.c:509
+#: tabs/panels.c:530
 msgid "Indicador de janela aberta"
 msgstr ""
 
-#: tabs/panels.c:510
+#: tabs/panels.c:531
 msgid "Espessura/diametro do indicador (px)"
 msgstr ""
 
-#: tabs/panels.c:511
+#: tabs/panels.c:532
 msgid "Lado do indicador"
 msgstr ""
 
-#: tabs/panels.c:512 tabs/panels.c:563 tabs/panels.c:623
+#: tabs/panels.c:533 tabs/panels.c:584 tabs/panels.c:644
 msgid "So a area de trabalho atual"
 msgstr ""
 
-#: tabs/panels.c:513 tabs/panels.c:564 tabs/panels.c:624
+#: tabs/panels.c:534 tabs/panels.c:585 tabs/panels.c:645
 msgid "So esta tela"
 msgstr ""
 
-#: tabs/panels.c:514
+#: tabs/panels.c:535
 msgid "So janelas minimizadas"
 msgstr ""
 
-#: tabs/panels.c:515
+#: tabs/panels.c:536
 msgid "Espacamento do icone (px)"
 msgstr ""
 
-#: tabs/panels.c:516
+#: tabs/panels.c:537
 msgid "Miniaturas na dica"
 msgstr ""
 
-#: tabs/panels.c:520
+#: tabs/panels.c:541
 msgid "Largura maxima da miniatura (px; vazio = 200)"
 msgstr ""
 
-#: tabs/panels.c:521
+#: tabs/panels.c:542
 msgid "Altura maxima da miniatura (px; vazio = 130)"
 msgstr ""
 
-#: tabs/panels.c:527
+#: tabs/panels.c:548
 msgid "Miniatura ao vivo de janela fora da tela"
 msgstr ""
 
-#: tabs/panels.c:528
+#: tabs/panels.c:549
 msgid "Agrupar por aplicativo"
 msgstr ""
 
-#: tabs/panels.c:529
+#: tabs/panels.c:550
 msgid "Apps fixados no inicio (wm_class1,wm_class2,...)"
 msgstr ""
 
-#: tabs/panels.c:530
+#: tabs/panels.c:551
 msgid "Bloco de fixados antes das janelas normais"
 msgstr ""
 
-#: tabs/panels.c:531
+#: tabs/panels.c:552
 msgid "Animar icone fixado ao lancar"
 msgstr ""
 
-#: tabs/panels.c:532
+#: tabs/panels.c:553
 msgid "Itens recentes na lista do app (0 = ocultar)"
 msgstr ""
 
-#: tabs/panels.c:538
+#: tabs/panels.c:559
 msgid "Arquivo de apps fixados (gerado ao fixar o primeiro)"
 msgstr ""
 
-#: tabs/panels.c:541
+#: tabs/panels.c:562
 msgid "So as areas de trabalho desta tela"
 msgstr ""
 
-#: tabs/panels.c:542
+#: tabs/panels.c:563
 msgid "Desenhar contorno das janelas"
 msgstr ""
 
-#: tabs/panels.c:545
+#: tabs/panels.c:566
 msgid "Metrica"
 msgstr ""
 
-#: tabs/panels.c:546
+#: tabs/panels.c:567
 msgid "Indice (nucleo/placa/sensor; vazio = padrao)"
 msgstr ""
 
-#: tabs/panels.c:547
+#: tabs/panels.c:568
 msgid "Estilo"
 msgstr ""
 
-#: tabs/panels.c:548
+#: tabs/panels.c:569
 msgid "Orientacao da barra"
 msgstr ""
 
-#: tabs/panels.c:549
+#: tabs/panels.c:570
 msgid "Largura (px, 0 = automatico)"
 msgstr ""
 
-#: tabs/panels.c:550
+#: tabs/panels.c:571
 msgid "Intervalo de atualizacao (ms)"
 msgstr ""
 
-#: tabs/panels.c:551
+#: tabs/panels.c:572
 msgid "Cor da barra"
 msgstr ""
 
-#: tabs/panels.c:552
+#: tabs/panels.c:573
 msgid "Cor do fundo da barra"
 msgstr ""
 
-#: tabs/panels.c:553
+#: tabs/panels.c:574
 msgid "Cor de alerta"
 msgstr ""
 
-#: tabs/panels.c:554
+#: tabs/panels.c:575
 msgid "Limiar de alerta (vazio = nunca muda de cor)"
 msgstr ""
 
-#: tabs/panels.c:555
+#: tabs/panels.c:576
 msgid "Rotulo"
 msgstr ""
 
-#: tabs/panels.c:557
+#: tabs/panels.c:578
 msgid "Chip hwmon (vazio = automatico)"
 msgstr ""
 
-#: tabs/panels.c:560
+#: tabs/panels.c:581
 msgid "Botoes (lista separada por virgula)"
 msgstr ""
 
-#: tabs/panels.c:561
+#: tabs/panels.c:582
 msgid "Mostrar botoes"
 msgstr ""
 
-#: tabs/panels.c:562
+#: tabs/panels.c:583
 msgid "Lado dos botoes"
 msgstr ""
 
-#: tabs/panels.c:565
+#: tabs/panels.c:586
 msgid "Largura fixa (px ou NN%; vazio = automatica)"
 msgstr ""
 
-#: tabs/panels.c:566
+#: tabs/panels.c:587
 msgid "Conteudo quando nao aplicavel"
 msgstr ""
 
-#: tabs/panels.c:567
+#: tabs/panels.c:588
 msgid "Formato do relogio (se fallback=clock)"
 msgstr ""
 
-#: tabs/panels.c:568
+#: tabs/panels.c:589
 msgid "Texto (se fallback=text)"
 msgstr ""
 
-#: tabs/panels.c:569
+#: tabs/panels.c:590
 msgid "Recolher botoes ate passar o mouse"
 msgstr ""
 
-#: tabs/panels.c:572
+#: tabs/panels.c:593
 msgid "Espacamento dos icones (px)"
 msgstr ""
 
-#: tabs/panels.c:573
+#: tabs/panels.c:594
 msgid "Linhas da grade de icones"
 msgstr ""
 
-#: tabs/panels.c:576 tabs/panels.c:636
+#: tabs/panels.c:597 tabs/panels.c:657
 msgid "Icone (caminho)"
 msgstr ""
 
-#: tabs/panels.c:577 tabs/panels.c:631 tabs/panels.c:637
+#: tabs/panels.c:598 tabs/panels.c:652 tabs/panels.c:658
 msgid "Nome (dica)"
 msgstr ""
 
-#: tabs/panels.c:578
+#: tabs/panels.c:599
 msgid "Comando (clique esquerdo)"
 msgstr ""
 
-#: tabs/panels.c:579
+#: tabs/panels.c:600
 msgid "Comando (clique do meio)"
 msgstr ""
 
-#: tabs/panels.c:580 tabs/panels.c:591
+#: tabs/panels.c:601 tabs/panels.c:612
 msgid "Comando (clique direito)"
 msgstr ""
 
-#: tabs/panels.c:581
+#: tabs/panels.c:602
 msgid "Comando (rolar para cima)"
 msgstr ""
 
-#: tabs/panels.c:582
+#: tabs/panels.c:603
 msgid "Comando (rolar para baixo)"
 msgstr ""
 
-#: tabs/panels.c:583
+#: tabs/panels.c:604
 msgid "Comando que informa o icone (nome ou caminho)"
 msgstr ""
 
-#: tabs/panels.c:584
+#: tabs/panels.c:605
 msgid "Comando que informa o texto ao lado do icone"
 msgstr ""
 
-#: tabs/panels.c:585
+#: tabs/panels.c:606
 msgid "Comando que informa a dica"
 msgstr ""
 
-#: tabs/panels.c:586
+#: tabs/panels.c:607
 msgid "Intervalo dos comandos acima (ms)"
 msgstr ""
 
-#: tabs/panels.c:589
+#: tabs/panels.c:610
 msgid "Passo do volume (%)"
 msgstr ""
 
-#: tabs/panels.c:590 tabs/panels.c:594 tabs/panels.c:598 tabs/panels.c:601
-#: tabs/panels.c:604 tabs/panels.c:607
+#: tabs/panels.c:611 tabs/panels.c:615 tabs/panels.c:619 tabs/panels.c:622
+#: tabs/panels.c:625 tabs/panels.c:628
 msgid "Comando ao clicar (xisserve)"
 msgstr ""
 
-#: tabs/panels.c:595
+#: tabs/panels.c:616
 msgid "Intervalo de leitura da bateria (ms)"
 msgstr ""
 
-#: tabs/panels.c:608
+#: tabs/panels.c:629
 msgid "Abrir filtrado pelo app da janela ativa"
 msgstr ""
 
-#: tabs/panels.c:611
+#: tabs/panels.c:632
 msgid "Teclas mostradas (caps,num)"
 msgstr ""
 
-#: tabs/panels.c:612
+#: tabs/panels.c:633
 msgid "Teclas que sobem pra barra via inline=urgent (caps,num ou none)"
 msgstr ""
 
-#: tabs/panels.c:613
+#: tabs/panels.c:634
 msgid "Intervalo de leitura (ms)"
 msgstr ""
 
-#: tabs/panels.c:616
+#: tabs/panels.c:637
 msgid "Canto dos alertas (toast)"
 msgstr ""
 
-#: tabs/panels.c:617
+#: tabs/panels.c:638
 msgid "Duracao do alerta (ms)"
 msgstr ""
 
-#: tabs/panels.c:622
+#: tabs/panels.c:643
 msgid "Manter o icone/espaco sem menu"
 msgstr ""
 
-#: tabs/panels.c:625
+#: tabs/panels.c:646
 msgid "So com foco real do teclado"
 msgstr ""
 
-#: tabs/panels.c:626 tabs/panels.c:632 tabs/panels.c:638 tabs/panels.c:646
+#: tabs/panels.c:647 tabs/panels.c:653 tabs/panels.c:659 tabs/panels.c:667
 msgid "Atalho global (opcional)"
 msgstr ""
 
-#: tabs/panels.c:629
+#: tabs/panels.c:650
 msgid "Pasta"
 msgstr ""
 
-#: tabs/panels.c:630
+#: tabs/panels.c:651
 msgid "Icone (caminho; vazio = tema)"
 msgstr ""
 
-#: tabs/panels.c:635
+#: tabs/panels.c:656
 msgid "Comando (binario)"
 msgstr ""
 
-#: tabs/panels.c:644
+#: tabs/panels.c:665
 msgid "Painel container que abre (nome)"
 msgstr ""
 
-#: tabs/panels.c:645
+#: tabs/panels.c:666
 msgid "Icone (caminho; vazio = setinha)"
 msgstr ""
 
-#: tabs/panels.c:652
+#: tabs/panels.c:673
 msgid "Espacamento entre widgets dentro (px; vazio = espacamento do painel)"
 msgstr ""
 
-#: tabs/panels.c:662
+#: tabs/panels.c:683
 msgid "Mostrar no painel dono (inline)"
 msgstr ""
 
-#: tabs/panels.c:1168 tabs/panels.c:1921
+#: tabs/panels.c:1189 tabs/panels.c:2283
 msgid "Adicionar widget"
 msgstr ""
 
-#: tabs/panels.c:1168
+#: tabs/panels.c:1189
 msgid "Editar widget"
 msgstr ""
 
-#: tabs/panels.c:1179
+#: tabs/panels.c:1200
 msgid "Tipo de widget:"
 msgstr ""
 
-#: tabs/panels.c:1296
+#: tabs/panels.c:1317
 msgid "Borda"
 msgstr ""
 
-#: tabs/panels.c:1297
+#: tabs/panels.c:1318
 msgid "Percentual da borda ocupado (1-100)"
 msgstr ""
 
-#: tabs/panels.c:1298
+#: tabs/panels.c:1319
 msgid ""
 "Percentual minimo (0 = tamanho fixo; abaixo de pct = autoredimensionavel)"
 msgstr ""
 
-#: tabs/panels.c:1299
+#: tabs/panels.c:1320
 msgid "Manter no tamanho maximo com janela maximizada (so com min_pct)"
 msgstr ""
 
-#: tabs/panels.c:1300
+#: tabs/panels.c:1321
 msgid "Alinhamento na borda (start = esquerda/topo)"
 msgstr ""
 
-#: tabs/panels.c:1301
+#: tabs/panels.c:1322
 msgid "Espessura (px)"
 msgstr ""
 
-#: tabs/panels.c:1302
+#: tabs/panels.c:1323
 msgid "Flutuar com o espacamento do kiwm"
 msgstr ""
 
-#: tabs/panels.c:1303
+#: tabs/panels.c:1324
 msgid "Modo (container = popup de um widget container)"
 msgstr ""
 
-#: tabs/panels.c:1304
+#: tabs/panels.c:1325
 msgid "Disposicao (so mode=container)"
 msgstr ""
 
-#: tabs/panels.c:1305
+#: tabs/panels.c:1326
 msgid "Rotacao do conteudo (graus)"
 msgstr ""
 
-#: tabs/panels.c:1306
+#: tabs/panels.c:1327
 msgid "Atraso pra abrir dica (ms)"
 msgstr ""
 
-#: tabs/panels.c:1307
+#: tabs/panels.c:1328
 msgid "Atraso pra fechar dica (ms)"
 msgstr ""
 
-#: tabs/panels.c:1308
+#: tabs/panels.c:1329
 msgid "Reaproveitar janela da dica entre widgets"
 msgstr ""
 
-#: tabs/panels.c:1309
+#: tabs/panels.c:1330
 msgid "Espacamento extra da dica (px)"
 msgstr ""
 
-#: tabs/panels.c:1365 tabs/panels.c:1868
+#: tabs/panels.c:1428 tabs/panels.c:2230
 msgid "Adicionar painel"
 msgstr ""
 
-#: tabs/panels.c:1365
+#: tabs/panels.c:1428
 msgid "Editar painel"
 msgstr ""
 
-#: tabs/panels.c:1379
+#: tabs/panels.c:1442
 msgid "Output:"
 msgstr ""
 
-#: tabs/panels.c:1419 tabs/panels.c:1811 tabs/panels.c:1958
+#: tabs/panels.c:1500 tabs/panels.c:1892 tabs/panels.c:2320
 #, c-format
 msgid "Tema de '%s':"
 msgstr ""
 
-#: tabs/panels.c:1563
+#: tabs/panels.c:1644
 #, c-format
 msgid "%s (container)"
 msgstr ""
 
-#: tabs/panels.c:1572
+#: tabs/panels.c:1653
 msgid ""
 "Um container so aceita monitor, tray, launcher, volume, energy, network, "
 "storage, clipboard, lockkeys, notif, folder e xisguard"
 msgstr ""
 
-#: tabs/panels.c:1582
+#: tabs/panels.c:1663
 msgid "(nenhum outro painel)"
 msgstr ""
 
-#: tabs/panels.c:1610
+#: tabs/panels.c:1691
 msgid "Copiar para..."
 msgstr ""
 
-#: tabs/panels.c:1613
+#: tabs/panels.c:1694
 msgid "Enviar para..."
 msgstr ""
 
-#: tabs/panels.c:1719
+#: tabs/panels.c:1800
 msgid "Output"
 msgstr ""
 
-#: tabs/panels.c:1869
+#: tabs/panels.c:2156
+msgid "Icone"
+msgstr ""
+
+#: tabs/panels.c:2159
+msgid ""
+"Arraste pra reordenar; desmarque pra ocultar. Icones cinzentos sao de "
+"programas fechados: o lugar deles fica guardado."
+msgstr ""
+
+#: tabs/panels.c:2167
+msgid "Atualizar icones"
+msgstr ""
+
+#: tabs/panels.c:2175
+msgid "Bandeja do sistema (ordem e visibilidade)"
+msgstr ""
+
+#: tabs/panels.c:2231
 msgid "Remover painel"
 msgstr ""
 
-#: tabs/panels.c:1922
+#: tabs/panels.c:2284
 msgid "Remover widget"
 msgstr ""
 
-#: tabs/panels.c:1928
+#: tabs/panels.c:2290
 msgid ""
 "Ctrl+clique seleciona varios; clique direito copia ou envia os selecionados "
 "pra outro painel"
 msgstr ""
 
-#: tabs/panels.c:1930
+#: tabs/panels.c:2292
 msgid "Widgets do painel selecionado"
 msgstr ""
 
-#: tabs/panels.c:1945 tabs/windows.c:415
+#: tabs/panels.c:2307 tabs/windows.c:437
 msgid "Cor do texto:"
 msgstr ""
 
-#: tabs/panels.c:1952
+#: tabs/panels.c:2314
 msgid "Espacamento (px):"
 msgstr ""
 
-#: tabs/panels.c:1982
+#: tabs/panels.c:2346
 msgid "Tema (cores/fonte do painel selecionado)"
 msgstr ""
 
-#: tabs/panels.c:1994
+#: tabs/panels.c:2364
 msgid "Salvar e recarregar xispanel"
 msgstr ""
 
-#: tabs/permissions.c:61
+#: tabs/permissions.c:187
 msgid "Todas as acoes"
 msgstr ""
 
-#: tabs/permissions.c:62
+#: tabs/permissions.c:188
 msgid "Usar memoria compartilhada"
 msgstr ""
 
-#: tabs/permissions.c:63
+#: tabs/permissions.c:189
 msgid "Acessar area de transferencia"
 msgstr ""
 
-#: tabs/permissions.c:64
+#: tabs/permissions.c:190
 msgid "Acessar outras janelas"
 msgstr ""
 
-#: tabs/permissions.c:65
+#: tabs/permissions.c:191
 msgid "Capturar e desenhar na tela"
 msgstr ""
 
-#: tabs/permissions.c:66
+#: tabs/permissions.c:192
 msgid "Gravar eventos - como teclas"
 msgstr ""
 
-#: tabs/permissions.c:67
+#: tabs/permissions.c:193
 msgid "Acessar imagem/posicao do cursor"
 msgstr ""
 
-#: tabs/permissions.c:68
+#: tabs/permissions.c:194
 msgid "Capturar mouse ou teclado"
 msgstr ""
 
-#: tabs/permissions.c:69
+#: tabs/permissions.c:195
 msgid "Inserir eventos de teclado"
 msgstr ""
 
-#: tabs/permissions.c:70
+#: tabs/permissions.c:196
 msgid "Registrar atalhos globais"
 msgstr ""
 
-#: tabs/permissions.c:71
+#: tabs/permissions.c:197
 msgid "Capturar entrada mesmo sem foco"
 msgstr ""
 
-#: tabs/permissions.c:72
+#: tabs/permissions.c:198
 msgid "Listar/ler propriedades de outras janelas"
 msgstr ""
 
-#: tabs/permissions.c:73
+#: tabs/permissions.c:199
 msgid "Permitir roubar um grab (telas de bloqueio)"
 msgstr ""
 
-#: tabs/permissions.c:74
+#: tabs/permissions.c:200
 msgid "Mover o cursor do mouse"
 msgstr ""
 
-#: tabs/permissions.c:75
+#: tabs/permissions.c:201
 msgid "Roubar o foco de entrada"
 msgstr ""
 
-#: tabs/permissions.c:76
+#: tabs/permissions.c:202
 msgid "Mudar configuracao de tela"
 msgstr ""
 
-#: tabs/permissions.c:77
+#: tabs/permissions.c:203
 msgid "Criar janela overlay (transparente)"
 msgstr ""
 
-#: tabs/permissions.c:452
+#: tabs/permissions.c:581
 #, c-format
 msgid "xisguard inacessivel."
 msgstr ""
 
-#: tabs/permissions.c:454
+#: tabs/permissions.c:583
 #, c-format
 msgid ""
 "Nao foi possivel descobrir o diretorio de regras de sistema (timeout do X "
 "server)."
 msgstr ""
 
-#: tabs/permissions.c:456
+#: tabs/permissions.c:585
 #, c-format
 msgid "%d regra(s) carregada(s) de %d arquivo(s)."
 msgstr ""
 
-#: tabs/permissions.c:510
+#: tabs/permissions.c:639
 msgid ""
 "Esta alteracao zera as autorizacoes ja concedidas: o xisguard recarrega as "
 "regras no servidor, e programas abertos que dependiam delas perdem o acesso "
 "e podem ser fechados."
 msgstr ""
 
-#: tabs/permissions.c:643
+#: tabs/permissions.c:762
+msgid ""
+"O xisguard nao informou as regras duplicadas. Ele esta rodando e atualizado?"
+msgstr ""
+
+#: tabs/permissions.c:766
+msgid "Nao ha regras duplicadas no perms.conf."
+msgstr ""
+
+#: tabs/permissions.c:771
+#, c-format
+msgid ""
+"Remover %d linha(s) duplicada(s) do perms.conf?\n"
+"\n"
+"A primeira ocorrencia de cada regra fica, e comentarios e as demais linhas "
+"nao mudam. As regras em vigor nao mudam."
+msgstr ""
+
+#: tabs/permissions.c:784
+msgid "O xisguard nao conseguiu remover as duplicadas do perms.conf."
+msgstr ""
+
+#: tabs/permissions.c:846
 msgid "Salvo, mas o xisguard nao respondeu ao RELOAD."
 msgstr ""
 
-#: tabs/permissions.c:708
+#: tabs/permissions.c:911
 msgid "Diretorio de regras de sistema desconhecido."
 msgstr ""
 
-#: tabs/permissions.c:732
+#: tabs/permissions.c:946
+msgid "Movimento do mouse"
+msgstr ""
+
+#: tabs/permissions.c:947
+msgid "Forma da janela (shape)"
+msgstr ""
+
+#: tabs/permissions.c:948
+msgid "Transparencia"
+msgstr ""
+
+#: tabs/permissions.c:949
+msgid "Entrada (xinput)"
+msgstr ""
+
+#: tabs/permissions.c:950
+msgid "Teclado (xkeyboard)"
+msgstr ""
+
+#: tabs/permissions.c:951
+msgid "Admin (gerenciar namespaces)"
+msgstr ""
+
+#: tabs/permissions.c:952
+msgid ""
+"Um container com admin pode gerenciar namespaces e sair do proprio "
+"isolamento."
+msgstr ""
+
+#: tabs/permissions.c:977
+msgid "(nenhuma)"
+msgstr ""
+
+#: tabs/permissions.c:1062
+msgid "Novo tipo"
+msgstr ""
+
+#: tabs/permissions.c:1098
+msgid "Tipos salvos."
+msgstr ""
+
+#: tabs/permissions.c:1101
+msgid "Nao foi possivel salvar os tipos."
+msgstr ""
+
+#: tabs/permissions.c:1112
+msgid "Servidor sem X-NAMESPACE (ou kiconf fora do root)."
+msgstr ""
+
+#: tabs/permissions.c:1119
+msgid "Nao foi possivel listar os namespaces."
+msgstr ""
+
+#: tabs/permissions.c:1133
+#, c-format
+msgid "%d namespace(s) no servidor."
+msgstr ""
+
+#: tabs/permissions.c:1169 tabs/permissions.c:1216
+msgid "Capacidades"
+msgstr ""
+
+#: tabs/permissions.c:1197
+msgid "Novo"
+msgstr ""
+
+#: tabs/permissions.c:1210
+msgid "Tipos de namespace"
+msgstr ""
+
+#: tabs/permissions.c:1216
+msgid "Clientes"
+msgstr ""
+
+#: tabs/permissions.c:1216
+msgid "Namespace"
+msgstr ""
+
+#: tabs/permissions.c:1223 tabs/wallpaper.c:1469
+msgid "Atualizar"
+msgstr ""
+
+#: tabs/permissions.c:1227
+msgid "Namespaces existentes"
+msgstr ""
+
+#: tabs/permissions.c:1259
 msgid ""
 "xisguard inacessivel (daemon parado, ou socket de controle ainda nao existe)."
 msgstr ""
 
-#: tabs/permissions.c:737
+#: tabs/permissions.c:1264
 msgid "Nao pausar programas"
 msgstr ""
 
-#: tabs/permissions.c:741
+#: tabs/permissions.c:1268
 msgid "Sem notificacoes"
 msgstr ""
 
-#: tabs/permissions.c:745
+#: tabs/permissions.c:1272
 msgid "Sempre encerrar o programa ao negar"
 msgstr ""
 
-#: tabs/permissions.c:749
+#: tabs/permissions.c:1276
 msgid "Modo seguro"
 msgstr ""
 
-#: tabs/permissions.c:750
+#: tabs/permissions.c:1277
 msgid "Regras de usuario desligadas; novas regras permanentes pedem senha root"
 msgstr ""
 
-#: tabs/permissions.c:755
+#: tabs/permissions.c:1282
 msgid "Nivel de log:"
 msgstr ""
 
-#: tabs/permissions.c:756
+#: tabs/permissions.c:1283
 msgid "Modo permissivo (libera tudo, so registra)"
 msgstr ""
 
-#: tabs/permissions.c:758
+#: tabs/permissions.c:1285
 msgid ""
 "O XisGuard libera todas as acoes mas os programas continuam sendo "
 "registrados. Fica salvo e vale tambem nas proximas sessoes (padrao em "
@@ -3150,93 +3444,97 @@ msgid ""
 "reconectar."
 msgstr ""
 
-#: tabs/permissions.c:783
+#: tabs/permissions.c:1310 tabs/permissions.c:1323
 msgid "Modo de execucao"
 msgstr ""
 
-#: tabs/permissions.c:784
+#: tabs/permissions.c:1311
 msgid "Avisos"
 msgstr ""
 
-#: tabs/permissions.c:801 tabs/permissions.c:865 tabs/permissions.c:898
+#: tabs/permissions.c:1330 tabs/permissions.c:1399 tabs/permissions.c:1434
 #: tabs/shortcuts.c:1275 tabs/shortcuts.c:1403
 msgid "Acao"
 msgstr ""
 
-#: tabs/permissions.c:801 tabs/permissions.c:837 tabs/permissions.c:865
-#: tabs/permissions.c:901
+#: tabs/permissions.c:1330 tabs/permissions.c:1368 tabs/permissions.c:1399
+#: tabs/permissions.c:1437
 msgid "Padrao"
 msgstr ""
 
-#: tabs/permissions.c:842
+#: tabs/permissions.c:1373
 msgid "Adicionar regra"
 msgstr ""
 
-#: tabs/permissions.c:843 tabs/permissions.c:927
+#: tabs/permissions.c:1374 tabs/permissions.c:1463
 msgid "Remover selecionada"
 msgstr ""
 
-#: tabs/permissions.c:844
+#: tabs/permissions.c:1375
 msgid "Recarregar (RELOAD)"
 msgstr ""
 
-#: tabs/permissions.c:854
+#: tabs/permissions.c:1376
+msgid "Remover duplicados"
+msgstr ""
+
+#: tabs/permissions.c:1388
 msgid "Regras de usuario"
 msgstr ""
 
-#: tabs/permissions.c:865 tabs/sounds.c:144
+#: tabs/permissions.c:1399 tabs/sounds.c:144
 msgid "Arquivo"
 msgstr ""
 
-#: tabs/permissions.c:865
+#: tabs/permissions.c:1399
 msgid "Linha"
 msgstr ""
 
-#: tabs/permissions.c:912
+#: tabs/permissions.c:1448
 msgid "Prioridade"
 msgstr ""
 
-#: tabs/permissions.c:915
+#: tabs/permissions.c:1451
 msgid "Nome do arquivo"
 msgstr ""
 
-#: tabs/permissions.c:916
+#: tabs/permissions.c:1452
 msgid "Nova regra em:"
 msgstr ""
 
-#: tabs/permissions.c:920
+#: tabs/permissions.c:1456
 msgid ".conf"
 msgstr ""
 
-#: tabs/permissions.c:926
+#: tabs/permissions.c:1462
 msgid "Alterar selecionada"
 msgstr ""
 
-#: tabs/permissions.c:931
+#: tabs/permissions.c:1467
 msgid "Recarregar"
 msgstr ""
 
-#: tabs/permissions.c:941
+#: tabs/permissions.c:1477
 msgid "Regras de sistema"
 msgstr ""
 
-#: tabs/permissions.c:948
+#: tabs/permissions.c:1484
 msgid "Programa (caminho ou padrao)"
 msgstr ""
 
-#: tabs/permissions.c:959
+#: tabs/permissions.c:1494
 msgid "Programa ignorado"
 msgstr ""
 
-#: tabs/permissions.c:962
+#: tabs/permissions.c:1497
 msgid "Remover selecionado"
 msgstr ""
 
-#: tabs/permissions.c:970
+#: tabs/permissions.c:1505
 msgid "Ignorados"
 msgstr ""
 
-#: tabs/permissions.c:972
+#: tabs/permissions.c:1507
 msgid "Regras XNOTIFY"
 msgstr ""
 
@@ -3260,95 +3558,122 @@ msgstr ""
 msgid "Sessao"
 msgstr ""
 
-#: tabs/screens.c:1975 tabs/screens.c:1997
+#: tabs/screens.c:2067
+#, c-format
+msgid "Manter esta configuracao de tela? Revertendo em %d s."
+msgstr ""
+
+#: tabs/screens.c:2089
+msgid "Confirmar alteracao de tela"
+msgstr ""
+
+#: tabs/screens.c:2090
+msgid "Manter"
+msgstr ""
+
+#: tabs/screens.c:2091
+msgid "Reverter"
+msgstr ""
+
+#: tabs/screens.c:2110 tabs/screens.c:2185
 #, c-format
 msgid "%d saida(s) detectada(s)."
 msgstr ""
 
-#: tabs/screens.c:2109 tabs/wallpaper.c:1450
+#: tabs/screens.c:2300 tabs/wallpaper.c:1452
 msgid "Saida"
 msgstr ""
 
-#: tabs/screens.c:2113
+#: tabs/screens.c:2304
 msgid "Clique pra configurar; duplo clique liga a saida"
 msgstr ""
 
-#: tabs/screens.c:2124
+#: tabs/screens.c:2315
 msgid "Layout (arraste pra mover)"
 msgstr ""
 
-#: tabs/screens.c:2125
+#: tabs/screens.c:2316
 msgid "Desativadas"
 msgstr ""
 
-#: tabs/screens.c:2136
+#: tabs/screens.c:2327
 msgid "Resolucao:"
 msgstr ""
 
-#: tabs/screens.c:2139
+#: tabs/screens.c:2330
 msgid "Taxa de atualizacao:"
 msgstr ""
 
-#: tabs/screens.c:2146
+#: tabs/screens.c:2337
 msgid "Rotacao:"
 msgstr ""
 
-#: tabs/screens.c:2149
+#: tabs/screens.c:2340
 msgid "Espelhar (mirror):"
 msgstr ""
 
-#: tabs/screens.c:2150
+#: tabs/screens.c:2341
 msgid "Saida ligada"
 msgstr ""
 
-#: tabs/screens.c:2153
+#: tabs/screens.c:2344
 msgid "Saida primaria"
 msgstr ""
 
-#: tabs/screens.c:2171
+#: tabs/screens.c:2354
 msgid ""
 "Densidade da tela, informada aos programas. Com \"Seguir DPI\", a escala "
 "acompanha: acima de 96 a tela fica maior (HiDPI); abaixo de 96 cabe mais "
 "area de trabalho nela."
 msgstr ""
 
-#: tabs/screens.c:2174
+#: tabs/screens.c:2357
+msgid "Auto DPI"
+msgstr ""
+
+#: tabs/screens.c:2360
+msgid ""
+"O servidor calcula o DPI pelo tamanho fisico da tela e pelo modo. "
+"Desmarcado, volta a 96."
+msgstr ""
+
+#: tabs/screens.c:2364
 msgid "DPI:"
 msgstr ""
 
-#: tabs/screens.c:2182
+#: tabs/screens.c:2372
 msgid ""
 "--scale do xrandr: abaixo de 1 a tela fica maior; acima de 1 cabe mais area "
 "de trabalho nela."
 msgstr ""
 
-#: tabs/screens.c:2184
+#: tabs/screens.c:2374
 msgid "Seguir DPI"
 msgstr ""
 
-#: tabs/screens.c:2186
+#: tabs/screens.c:2376
 msgid "A escala acompanha o DPI (96/DPI)."
 msgstr ""
 
-#: tabs/screens.c:2190
+#: tabs/screens.c:2380
 msgid "Escala:"
 msgstr ""
 
-#: tabs/screens.c:2202
+#: tabs/screens.c:2394
 msgid ""
 "Sem um compositor com X-DENSITY, telas ampliadas (escala abaixo de 1) ficam "
 "borradas."
 msgstr ""
 
-#: tabs/screens.c:2220
+#: tabs/screens.c:2412
 msgid "Saida selecionada"
 msgstr ""
 
-#: tabs/screens.c:2241
+#: tabs/screens.c:2433
 msgid "Propriedades avancadas"
 msgstr ""
 
-#: tabs/screens.c:2247
+#: tabs/screens.c:2439
 msgid "Detectar novamente"
 msgstr ""
 
@@ -3358,14 +3683,6 @@ msgstr ""
 
 #: tabs/services.c:267
 msgid "Parado"
-msgstr ""
-
-#: tabs/services.c:272
-msgid "Ativado"
-msgstr ""
-
-#: tabs/services.c:272
-msgid "Desativado"
 msgstr ""
 
 #: tabs/services.c:272
@@ -3623,7 +3940,7 @@ msgstr ""
 msgid "Escolher som"
 msgstr ""
 
-#: tabs/sounds.c:222 tabs/wallpaper.c:985
+#: tabs/sounds.c:222 tabs/wallpaper.c:985 tabs/xisdesk.c:360
 msgid "_Abrir"
 msgstr ""
 
@@ -4038,395 +4355,511 @@ msgid ""
 "atual. Continuar?"
 msgstr ""
 
-#: tabs/wallpaper.c:1166
+#: tabs/wallpaper.c:1168
 msgid "nao"
 msgstr ""
 
-#: tabs/wallpaper.c:1166
+#: tabs/wallpaper.c:1168
 msgid "sim"
 msgstr ""
 
-#: tabs/wallpaper.c:1172
+#: tabs/wallpaper.c:1174
 #, c-format
 msgid "%d camada(s) ativa(s)."
 msgstr ""
 
-#: tabs/wallpaper.c:1359
+#: tabs/wallpaper.c:1361
 msgid "Cada tela com o seu"
 msgstr ""
 
-#: tabs/wallpaper.c:1359
+#: tabs/wallpaper.c:1361
 msgid "Telas:"
 msgstr ""
 
-#: tabs/wallpaper.c:1360
+#: tabs/wallpaper.c:1362
 msgid "Uma imagem esticada por todas as telas"
 msgstr ""
 
-#: tabs/wallpaper.c:1362
+#: tabs/wallpaper.c:1364
 msgid "Desktops:"
 msgstr ""
 
-#: tabs/wallpaper.c:1363
+#: tabs/wallpaper.c:1365
 msgid "Mesmo em todos os desktops"
 msgstr ""
 
-#: tabs/wallpaper.c:1363
+#: tabs/wallpaper.c:1365
 msgid "Um por desktop"
 msgstr ""
 
-#: tabs/wallpaper.c:1396
+#: tabs/wallpaper.c:1398
 msgid "Imagem..."
 msgstr ""
 
-#: tabs/wallpaper.c:1397
+#: tabs/wallpaper.c:1399
 msgid "Pasta (slideshow)..."
 msgstr ""
 
-#: tabs/wallpaper.c:1398
+#: tabs/wallpaper.c:1400
 msgid "Cor solida..."
 msgstr ""
 
-#: tabs/wallpaper.c:1409
+#: tabs/wallpaper.c:1411
 msgid "Preencher"
 msgstr ""
 
-#: tabs/wallpaper.c:1410
+#: tabs/wallpaper.c:1412
 msgid "Esticar"
 msgstr ""
 
-#: tabs/wallpaper.c:1414 tabs/wallpaper.c:1450
+#: tabs/wallpaper.c:1416 tabs/wallpaper.c:1452
 msgid "Aleatorio"
 msgstr ""
 
-#: tabs/wallpaper.c:1418
+#: tabs/wallpaper.c:1420
 msgid "Proxima"
 msgstr ""
 
-#: tabs/wallpaper.c:1419
+#: tabs/wallpaper.c:1421
 msgid "Ajuste da imagem"
 msgstr ""
 
-#: tabs/wallpaper.c:1420
+#: tabs/wallpaper.c:1422
 msgid "Intervalo do slideshow em segundos"
 msgstr ""
 
-#: tabs/wallpaper.c:1421
+#: tabs/wallpaper.c:1423
 msgid "Crossfade em segundos"
 msgstr ""
 
-#: tabs/wallpaper.c:1423
+#: tabs/wallpaper.c:1425
 msgid "Trocar a cada (s):"
 msgstr ""
 
-#: tabs/wallpaper.c:1426
+#: tabs/wallpaper.c:1428
 msgid "Fade (s):"
 msgstr ""
 
-#: tabs/wallpaper.c:1436
+#: tabs/wallpaper.c:1438
 msgid ""
 "Clique numa tela pra escolher qual editar; arraste uma imagem ou pasta pra "
 "cima dela pra defini-la"
 msgstr ""
 
-#: tabs/wallpaper.c:1440
+#: tabs/wallpaper.c:1442
 msgid "Carregar apenas o wallpaper atual (economiza memoria)"
 msgstr ""
 
-#: tabs/wallpaper.c:1441
+#: tabs/wallpaper.c:1443
 msgid ""
 "Wallpapers de desktops ocultos nao ficam na memoria; sao recarregados ao "
 "trocar de desktop. Salvo e aplicado ao iniciar o xisback."
 msgstr ""
 
-#: tabs/wallpaper.c:1450
+#: tabs/wallpaper.c:1452
 msgid "Caminho"
 msgstr ""
 
-#: tabs/wallpaper.c:1450
+#: tabs/wallpaper.c:1452
 msgid "Desktop"
 msgstr ""
 
-#: tabs/wallpaper.c:1450
+#: tabs/wallpaper.c:1452
 msgid "Fade"
 msgstr ""
 
-#: tabs/wallpaper.c:1450
+#: tabs/wallpaper.c:1452
 msgid "Intervalo"
 msgstr ""
 
-#: tabs/wallpaper.c:1465
+#: tabs/wallpaper.c:1467
 msgid "Limpar selecionada"
 msgstr ""
 
-#: tabs/wallpaper.c:1466
+#: tabs/wallpaper.c:1468
 msgid "Limpar todas"
 msgstr ""
 
-#: tabs/wallpaper.c:1467
-msgid "Atualizar"
-msgstr ""
-
-#: tabs/wallpaper.c:1475
+#: tabs/wallpaper.c:1477
 msgid "Avancado: camadas do xisback"
 msgstr ""
 
-#: tabs/wallpaper.c:1481
+#: tabs/wallpaper.c:1483
 msgid "Clique esquerdo:"
 msgstr ""
 
-#: tabs/wallpaper.c:1483
+#: tabs/wallpaper.c:1485
 msgid "Clique direito:"
 msgstr ""
 
-#: tabs/wallpaper.c:1485
+#: tabs/wallpaper.c:1487
 msgid "Clique do meio:"
 msgstr ""
 
-#: tabs/wallpaper.c:1487
+#: tabs/wallpaper.c:1489
 msgid "Clique duplo:"
 msgstr ""
 
-#: tabs/wallpaper.c:1489
+#: tabs/wallpaper.c:1491
 msgid "Rolar pra cima:"
 msgstr ""
 
-#: tabs/wallpaper.c:1491
+#: tabs/wallpaper.c:1493
 msgid "Rolar pra baixo:"
 msgstr ""
 
-#: tabs/wallpaper.c:1494
+#: tabs/wallpaper.c:1496
 msgid "Salvar acoes de clique"
 msgstr ""
 
-#: tabs/wallpaper.c:1497
+#: tabs/wallpaper.c:1499
 msgid "Acoes de clique"
 msgstr ""
 
-#: tabs/windows.c:405
+#: tabs/windows.c:412
 msgid ""
 "kiwm nao esta em execucao -- estas configuracoes valem para a proxima vez "
 "que ele iniciar."
 msgstr ""
 
-#: tabs/windows.c:418
+#: tabs/windows.c:441
 msgid "Ocultar decoracao ao maximizar:"
 msgstr ""
 
-#: tabs/windows.c:422
+#: tabs/windows.c:445
 msgid "Decoracao"
 msgstr ""
 
-#: tabs/windows.c:428
+#: tabs/windows.c:451
 msgid "Elementos da barra de titulo:"
 msgstr ""
 
-#: tabs/windows.c:433
+#: tabs/windows.c:456
 msgid ""
 "Lista separada por virgulas: icon, title, shade, minimize, maximize, close, "
 "keep_above, keep_all_desktops, appmenu, clipboard"
 msgstr ""
 
-#: tabs/windows.c:441
+#: tabs/windows.c:464
 msgid "Barra de titulo"
 msgstr ""
 
-#: tabs/windows.c:447
+#: tabs/windows.c:470
 msgid "Espessura da borda:"
 msgstr ""
 
-#: tabs/windows.c:448
+#: tabs/windows.c:478
 msgid "Cor da borda:"
 msgstr ""
 
-#: tabs/windows.c:451
+#: tabs/windows.c:482
 msgid "Faixa de redimensionamento (px):"
 msgstr ""
 
-#: tabs/windows.c:454
+#: tabs/windows.c:485
 msgid "Redimensionar ao vivo:"
 msgstr ""
 
-#: tabs/windows.c:455
+#: tabs/windows.c:486
 msgid "Borda e redimensionamento"
 msgstr ""
 
-#: tabs/windows.c:461
+#: tabs/windows.c:492
 msgid "Distancia para encaixar na borda da tela (px):"
 msgstr ""
 
-#: tabs/windows.c:464
+#: tabs/windows.c:495
 msgid "Linhas empilhadas ao encaixar nas laterais:"
 msgstr ""
 
-#: tabs/windows.c:467
+#: tabs/windows.c:498
 msgid "Divisor de largura ao encaixar nas laterais (2 = metade):"
 msgstr ""
 
-#: tabs/windows.c:469
+#: tabs/windows.c:500
 msgid "Modificador para uma segunda grade de encaixe:"
 msgstr ""
 
-#: tabs/windows.c:472
+#: tabs/windows.c:503
 msgid "Linhas empilhadas com o modificador segurado:"
 msgstr ""
 
-#: tabs/windows.c:475
+#: tabs/windows.c:506
 msgid "Divisor de largura com o modificador segurado:"
 msgstr ""
 
-#: tabs/windows.c:478
+#: tabs/windows.c:509
 msgid "Redimensionar ao vivo durante o encaixe:"
 msgstr ""
 
-#: tabs/windows.c:481
+#: tabs/windows.c:512
 msgid "Espessura do contorno de pre-visualizacao (px):"
 msgstr ""
 
-#: tabs/windows.c:485
+#: tabs/windows.c:516
 msgid "Opacidade do contorno (com compositor):"
 msgstr ""
 
-#: tabs/windows.c:488
+#: tabs/windows.c:519
 msgid "Distancia para encaixar em outra janela (px):"
 msgstr ""
 
-#: tabs/windows.c:491
+#: tabs/windows.c:522
 msgid "Redimensionar vizinhas junto:"
 msgstr ""
 
-#: tabs/windows.c:494
+#: tabs/windows.c:525
 msgid "Espacamento em janelas maximizadas/lado a lado (px):"
 msgstr ""
 
-#: tabs/windows.c:497
+#: tabs/windows.c:528
 msgid "Desligar o espacamento com janela maximizada:"
 msgstr ""
 
-#: tabs/windows.c:498
+#: tabs/windows.c:529
 msgid "Encaixe (snap)"
 msgstr ""
 
-#: tabs/windows.c:503
+#: tabs/windows.c:534
 msgid "Modificador (mover/redimensionar):"
 msgstr ""
 
-#: tabs/windows.c:506
+#: tabs/windows.c:537
 msgid "Foco segue o mouse:"
 msgstr ""
 
+#: tabs/windows.c:540
+msgid ""
+"Ao fechar ou minimizar a janela com foco, o foco volta para a janela usada "
+"antes dela, mesmo que seja em outra tela. Desmarcado, o foco fica na mesma "
+"tela."
+msgstr ""
+
+#: tabs/windows.c:543
 msgid "Foco volta para a janela anterior, em qualquer tela:"
 msgstr ""
 
-msgid "Ao fechar ou minimizar a janela com foco, o foco volta para a janela usada antes dela, mesmo que seja em outra tela. Desmarcado, o foco fica na mesma tela."
-msgstr ""
-
-#: tabs/windows.c:509
+#: tabs/windows.c:546
 msgid ""
 "Uma janela enrolada desenrola enquanto o mouse esta sobre a barra de titulo "
 "e enrola de novo assim que o mouse sai da janela."
 msgstr ""
 
-#: tabs/windows.c:511
+#: tabs/windows.c:548
 msgid "Janela enrolada desenrola sob o mouse:"
 msgstr ""
 
-#: tabs/windows.c:514
+#: tabs/windows.c:551
 msgid "Atraso para desenrolar (ms):"
 msgstr ""
 
-#: tabs/windows.c:516
+#: tabs/windows.c:553
 msgid "Prevencao de roubo de foco:"
 msgstr ""
 
-#: tabs/windows.c:518
+#: tabs/windows.c:555
 msgid "Repintar apos tela cheia:"
 msgstr ""
 
-#: tabs/windows.c:521
+#: tabs/windows.c:558
 msgid "Trocar para ARGB automaticamente com compositor:"
 msgstr ""
 
-#: tabs/windows.c:523
+#: tabs/windows.c:560
 msgid "Saida para novas janelas:"
 msgstr ""
 
-#: tabs/windows.c:526
+#: tabs/windows.c:563
 msgid "Comando do botao de menu (appmenu):"
 msgstr ""
 
-#: tabs/windows.c:533
+#: tabs/windows.c:570
 msgid "Numero de areas de trabalho (por saida):"
 msgstr ""
 
-#: tabs/windows.c:536
+#: tabs/windows.c:573
 msgid "Colunas na grade (0 = automatico):"
 msgstr ""
 
-#: tabs/windows.c:539
+#: tabs/windows.c:576
 msgid "Linhas na grade (0 = automatico):"
 msgstr ""
 
-#: tabs/windows.c:540
+#: tabs/windows.c:577
 msgid "Areas de trabalho"
 msgstr ""
 
-#: tabs/windows.c:546
+#: tabs/windows.c:583
 msgid "Mostrar sobreposicao ao segurar o atalho:"
 msgstr ""
 
-#: tabs/windows.c:549
+#: tabs/windows.c:586
 msgid "Pre-visualizar janela ao vivo:"
 msgstr ""
 
-#: tabs/windows.c:552
+#: tabs/windows.c:589
 msgid "Pre-visualizar area de trabalho ao vivo:"
 msgstr ""
 
-#: tabs/windows.c:555
+#: tabs/windows.c:592
 msgid "Abrir sempre na saida do ponteiro:"
 msgstr ""
 
-#: tabs/windows.c:559
+#: tabs/windows.c:596
 msgid "Ordem de abertura das janelas"
 msgstr ""
 
-#: tabs/windows.c:560
+#: tabs/windows.c:597
 msgid "Usadas mais recentemente primeiro"
 msgstr ""
 
-#: tabs/windows.c:562
+#: tabs/windows.c:599
 msgid ""
 "Com \"usadas mais recentemente primeiro\", um unico Tab volta pra janela "
 "anterior"
 msgstr ""
 
-#: tabs/windows.c:564
+#: tabs/windows.c:601
 msgid "Ordem da lista de janelas:"
 msgstr ""
 
-#: tabs/windows.c:567
+#: tabs/windows.c:604
 msgid "Desenhar janelas dentro de cada area de trabalho:"
 msgstr ""
 
-#: tabs/windows.c:570
+#: tabs/windows.c:607
 msgid "Usar efeito cover-switch do compositor, se houver:"
 msgstr ""
 
-#: tabs/windows.c:573
+#: tabs/windows.c:610
 msgid "Listar janelas de outras areas de trabalho:"
 msgstr ""
 
-#: tabs/windows.c:574
+#: tabs/windows.c:611
 msgid "Alternador (Alt+Tab / ModKey+Tab)"
 msgstr ""
 
-#: tabs/windows.c:577
+#: tabs/windows.c:614
 msgid "Reiniciar kiwm agora"
 msgstr ""
 
-#: tabs/windows.c:578
+#: tabs/windows.c:615
 msgid "Aplicar (grava kiwm.conf)"
+msgstr ""
+
+#: tabs/xisdesk.c:224 tabs/xisdesk.c:242
+msgid "(tema da sessao)"
+msgstr ""
+
+#: tabs/xisdesk.c:359
+msgid "Escolher pasta"
+msgstr ""
+
+#: tabs/xisdesk.c:553
+msgid "Nada mudou."
+msgstr ""
+
+#: tabs/xisdesk.c:569
+msgid "Nao foi possivel gravar xisdesk.conf."
+msgstr ""
+
+#: tabs/xisdesk.c:583
+msgid "Salvo -- o xisdesk ja aplicou."
+msgstr ""
+
+#: tabs/xisdesk.c:606
+msgid "Pasta..."
+msgstr ""
+
+#: tabs/xisdesk.c:607
+msgid "Limpar"
+msgstr ""
+
+#: tabs/xisdesk.c:623 tabs/xisdesk.c:680 tabs/xisdesk.c:722
+msgid "Personalizar"
+msgstr ""
+
+#: tabs/xisdesk.c:643
+msgid ""
+"Icones sobre o papel de parede (xisdesk). Salvar grava xisdesk.conf e o "
+"xisdesk aplica na hora, sem reiniciar."
+msgstr ""
+
+#: tabs/xisdesk.c:652
+msgid "Somente o monitor principal"
+msgstr ""
+
+#: tabs/xisdesk.c:654
+msgid "Todos os monitores"
+msgstr ""
+
+#: tabs/xisdesk.c:660
+#, c-format
+msgid "Lista personalizada: %s"
+msgstr ""
+
+#: tabs/xisdesk.c:666
+msgid "Monitores:"
+msgstr ""
+
+#: tabs/xisdesk.c:667 tabs/xisdesk.c:713
+msgid "Tamanho dos icones:"
+msgstr ""
+
+#: tabs/xisdesk.c:669 tabs/xisdesk.c:715
+msgid "Espacamento horizontal:"
+msgstr ""
+
+#: tabs/xisdesk.c:671 tabs/xisdesk.c:717
+msgid "Espacamento vertical:"
+msgstr ""
+
+#: tabs/xisdesk.c:673 tabs/xisdesk.c:719
+msgid "Margem:"
+msgstr ""
+
+#: tabs/xisdesk.c:674 tabs/xisdesk.c:711
+msgid "Pasta:"
+msgstr ""
+
+#: tabs/xisdesk.c:675
+msgid "Vazio = pasta da area de trabalho do sistema"
+msgstr ""
+
+#: tabs/xisdesk.c:690 tabs/xisdesk.c:728
+msgid "Fonte:"
+msgstr ""
+
+#: tabs/xisdesk.c:703
+msgid "Monitor:"
+msgstr ""
+
+#: tabs/xisdesk.c:706
+msgid "Padrao (segue Monitores)"
+msgstr ""
+
+#: tabs/xisdesk.c:707
+msgid "Ligado"
+msgstr ""
+
+#: tabs/xisdesk.c:709
+msgid "Desligado"
+msgstr ""
+
+#: tabs/xisdesk.c:710
+msgid "Mostrar icones:"
+msgstr ""
+
+#: tabs/xisdesk.c:712
+msgid "Vazio = mesma pasta dos outros monitores"
+msgstr ""
+
+#: tabs/xisdesk.c:730
+msgid "Por monitor"
+msgstr ""
+
+#: tabs/xisdesk.c:746
+msgid "Salvar icones da area de trabalho"
 msgstr ""
 
 #: xiskeycapture.c:125
@@ -4474,116 +4907,4 @@ msgstr ""
 
 #: xiskeycapture.c:303
 msgid "Esc cancela. Uma tecla sozinha tambem vale: aperte-a e depois Enter."
-msgstr ""
-
-#: tabs/xisdesk.c
-msgid "(tema da sessao)"
-msgstr ""
-
-#: tabs/xisdesk.c
-msgid "Desligado"
-msgstr ""
-
-#: tabs/xisdesk.c
-msgid "Escolher pasta"
-msgstr ""
-
-#: tabs/xisdesk.c
-msgid "Espacamento horizontal:"
-msgstr ""
-
-#: tabs/xisdesk.c
-msgid "Espacamento vertical:"
-msgstr ""
-
-#: tabs/xisdesk.c
-msgid "Fonte:"
-msgstr ""
-
-#: tabs/xisdesk.c
-msgid "Icones sobre o papel de parede (xisdesk). Salvar grava xisdesk.conf e o xisdesk aplica na hora, sem reiniciar."
-msgstr ""
-
-#: tabs/xisdesk.c
-msgid "Ligado"
-msgstr ""
-
-#: tabs/xisdesk.c
-msgid "Limpar"
-msgstr ""
-
-#: tabs/xisdesk.c
-msgid "Lista personalizada: %s"
-msgstr ""
-
-#: tabs/xisdesk.c
-msgid "Margem:"
-msgstr ""
-
-#: tabs/xisdesk.c
-msgid "Monitor:"
-msgstr ""
-
-#: tabs/xisdesk.c
-msgid "Monitores:"
-msgstr ""
-
-#: tabs/xisdesk.c
-msgid "Mostrar icones:"
-msgstr ""
-
-#: tabs/xisdesk.c
-msgid "Nada mudou."
-msgstr ""
-
-#: tabs/xisdesk.c
-msgid "Nao foi possivel gravar xisdesk.conf."
-msgstr ""
-
-#: tabs/xisdesk.c
-msgid "Padrao (segue Monitores)"
-msgstr ""
-
-#: tabs/xisdesk.c
-msgid "Pasta..."
-msgstr ""
-
-#: tabs/xisdesk.c
-msgid "Pasta:"
-msgstr ""
-
-#: tabs/xisdesk.c
-msgid "Personalizar"
-msgstr ""
-
-#: tabs/xisdesk.c
-msgid "Por monitor"
-msgstr ""
-
-#: tabs/xisdesk.c
-msgid "Salvar icones da area de trabalho"
-msgstr ""
-
-#: tabs/xisdesk.c
-msgid "Salvo -- o xisdesk ja aplicou."
-msgstr ""
-
-#: tabs/xisdesk.c
-msgid "Somente o monitor principal"
-msgstr ""
-
-#: tabs/xisdesk.c
-msgid "Tamanho dos icones:"
-msgstr ""
-
-#: tabs/xisdesk.c
-msgid "Todos os monitores"
-msgstr ""
-
-#: tabs/xisdesk.c
-msgid "Vazio = mesma pasta dos outros monitores"
-msgstr ""
-
-#: tabs/xisdesk.c
-msgid "Vazio = pasta da area de trabalho do sistema"
 msgstr ""
