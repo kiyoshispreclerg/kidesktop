@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: xisserve\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-06 09:57-0300\n"
+"POT-Creation-Date: 2026-12-30 19:35+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -16,6 +16,19 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
+
+#: applications.c:98 pages/notifications.c:564
+msgid "Abrir"
+msgstr ""
+
+#: applications.c:128 xisserve.c:3736
+msgid "Anônimo (anon)"
+msgstr ""
+
+#: applications.c:136 xisserve.c:3744
+#, c-format
+msgid "Novo container: %s"
+msgstr ""
 
 #: keyboard.c:838
 msgid "Buscar emoji (em inglês)..."
@@ -37,7 +50,7 @@ msgstr ""
 msgid "×"
 msgstr ""
 
-#: keyboard.c:1393 session.c:114 xisserve.c:2247
+#: keyboard.c:1393 session.c:114 xisserve.c:2372
 msgid "Fechar"
 msgstr ""
 
@@ -54,7 +67,7 @@ msgid "Anterior"
 msgstr ""
 
 #: pages/audio.c:425 pages/clock.c:417 pages/clock.c:529
-#: pages/notifications.c:753
+#: pages/notifications.c:745
 msgid "Pausar"
 msgstr ""
 
@@ -100,11 +113,11 @@ msgid ""
 "tela."
 msgstr ""
 
-#: pages/audio.c:632 pages/audio.c:670 pages/network.c:644 pages/xisguard.c:513
+#: pages/audio.c:632 pages/audio.c:670 pages/network.c:821 pages/xisguard.c:630
 msgid "Mostrar mais"
 msgstr ""
 
-#: pages/audio.c:632 pages/audio.c:670 pages/network.c:644 pages/xisguard.c:513
+#: pages/audio.c:632 pages/audio.c:670 pages/network.c:821 pages/xisguard.c:630
 msgid "Mostrar menos"
 msgstr ""
 
@@ -156,7 +169,7 @@ msgstr ""
 msgid "Abrir eventos..."
 msgstr ""
 
-#: pages/calendar.c:465 pages/calendar.c:486 xisserve.c:96
+#: pages/calendar.c:465 pages/calendar.c:486 xisserve.c:97
 msgid "Calendário"
 msgstr ""
 
@@ -320,7 +333,7 @@ msgstr ""
 msgid "Ativado"
 msgstr ""
 
-#: pages/clock.c:290 xisserve.c:3678
+#: pages/clock.c:290 xisserve.c:4183
 msgid "Editar"
 msgstr ""
 
@@ -348,8 +361,8 @@ msgstr ""
 msgid "Nome do alarme (opcional)"
 msgstr ""
 
-#: pages/clock.c:393 pages/notifications.c:702 pages/xisguard.c:327
-#: session.c:133
+#: pages/clock.c:393 pages/network.c:717 pages/notifications.c:694
+#: pages/xisguard.c:426 session.c:133
 msgid "Cancelar"
 msgstr ""
 
@@ -429,190 +442,218 @@ msgstr ""
 msgid "Completa"
 msgstr ""
 
-#: pages/energy.c:346 xisserve.c:98
-msgid "Energia"
-msgstr ""
-
-#: pages/energy.c:349
+#: pages/energy.c:347
 msgid "Na bateria"
 msgstr ""
 
-#: pages/energy.c:349
+#: pages/energy.c:347
 msgid "Na tomada"
 msgstr ""
 
-#: pages/energy.c:357
+#: pages/energy.c:355
 #, c-format
 msgid "Bateria: %d%% (%s, %s restante)"
 msgstr ""
 
-#: pages/energy.c:359
+#: pages/energy.c:357
 #, c-format
 msgid "Bateria: %d%% (%s)"
 msgstr ""
 
-#: pages/energy.c:363
+#: pages/energy.c:361
 msgid "Este computador nao tem bateria."
 msgstr ""
 
-#: pages/energy.c:369
+#: pages/energy.c:367
 msgid "Outros dispositivos"
 msgstr ""
 
-#: pages/energy.c:386 pages/energy.c:393
+#: pages/energy.c:384 pages/energy.c:391
 msgid "Brilho da tela"
 msgstr ""
 
-#: pages/energy.c:414
+#: pages/energy.c:412
 msgid "Luz noturna"
 msgstr ""
 
-#: pages/energy.c:419
+#: pages/energy.c:417
 msgid "Automatica (horarios definidos em kiconf > Energia)"
 msgstr ""
 
-#: pages/energy.c:428
+#: pages/energy.c:426
 msgid "Temperatura da luz noturna"
 msgstr ""
 
-#: pages/energy.c:463
+#: pages/energy.c:461
 msgid "upower nao encontrado -- instale-o para ver bateria/energia aqui."
 msgstr ""
 
-#: pages/network.c:288
-msgid "Senha da rede"
-msgstr ""
-
-#: pages/network.c:439
+#: pages/network.c:515
 msgid "Escaneie para conectar outro aparelho a esta rede"
 msgstr ""
 
-#: pages/network.c:439
+#: pages/network.c:515
 msgid "QR code da rede"
 msgstr ""
 
-#: pages/network.c:451
+#: pages/network.c:536
 msgid "Interface"
 msgstr ""
 
-#: pages/network.c:453 xisserve.c:101
+#: pages/network.c:538 xisserve.c:102
 msgid "Rede"
 msgstr ""
 
-#: pages/network.c:455
+#: pages/network.c:540
 msgid "Sinal"
 msgstr ""
 
-#: pages/network.c:456
+#: pages/network.c:541
 msgid "Frequência"
 msgstr ""
 
-#: pages/network.c:457
+#: pages/network.c:542
 msgid "Velocidade"
 msgstr ""
 
-#: pages/network.c:458
+#: pages/network.c:543
 msgid "Aberta"
 msgstr ""
 
-#: pages/network.c:458
+#: pages/network.c:543
 msgid "Segurança"
 msgstr ""
 
-#: pages/network.c:460
+#: pages/network.c:545
 msgid "Endereço IP"
 msgstr ""
 
-#: pages/network.c:461
+#: pages/network.c:546
 msgid "Gateway"
 msgstr ""
 
-#: pages/network.c:463
+#: pages/network.c:548
 msgid "MAC"
 msgstr ""
 
-#: pages/network.c:511
+#: pages/network.c:558
+msgid "Exibir QRCode"
+msgstr ""
+
+#: pages/network.c:558
+msgid "Ocultar QRCode"
+msgstr ""
+
+#: pages/network.c:611
 msgid "mostrar detalhes"
 msgstr ""
 
-#: pages/network.c:511
+#: pages/network.c:611
 msgid "ocultar detalhes"
 msgstr ""
 
-#: pages/network.c:518
+#: pages/network.c:618
 msgid "Ativar"
 msgstr ""
 
-#: pages/network.c:518
+#: pages/network.c:618
 msgid "Desativar"
 msgstr ""
 
-#: pages/network.c:552
+#: pages/network.c:654
 msgid "conectada, "
 msgstr ""
 
-#: pages/network.c:553
+#: pages/network.c:655
 msgid "aberta"
 msgstr ""
 
-#: pages/network.c:553
+#: pages/network.c:655
 msgid "protegida"
 msgstr ""
 
-#: pages/network.c:576
+#: pages/network.c:677
+msgid "Rede oculta"
+msgstr ""
+
+#: pages/network.c:691 pages/network.c:699
+msgid "Nome da rede (SSID)"
+msgstr ""
+
+#: pages/network.c:703
+msgid "Senha (vazio se a rede for aberta)"
+msgstr ""
+
+#: pages/network.c:703 pages/network.c:712
+msgid "Senha da rede"
+msgstr ""
+
+#: pages/network.c:720
+msgid "Conectar"
+msgstr ""
+
+#: pages/network.c:737
+msgid "Wi-Fi"
+msgstr ""
+
+#: pages/network.c:741
+msgid "Ativar ou desativar o Wi-Fi"
+msgstr ""
+
+#: pages/network.c:747
 msgid "Atualizar"
 msgstr ""
 
-#: pages/network.c:590
+#: pages/network.c:750
+msgid "Rede oculta..."
+msgstr ""
+
+#: pages/network.c:764
 msgid "Buscando redes…"
 msgstr ""
 
-#: pages/network.c:637
+#: pages/network.c:814
 msgid "Nenhuma rede conectada."
 msgstr ""
 
-#: pages/network.c:654
+#: pages/network.c:831
 msgid "<b>Redes Wi-Fi disponíveis</b>"
 msgstr ""
 
-#: pages/network.c:656
+#: pages/network.c:833
 msgid "Nenhuma rede encontrada."
 msgstr ""
 
-#: pages/network.c:668
+#: pages/network.c:845
 msgid "<b>Dispositivos inativos</b>"
 msgstr ""
 
-#: pages/notifications.c:563
-msgid "Abrir"
-msgstr ""
-
-#: pages/notifications.c:585
+#: pages/notifications.c:586
 msgid "Remover"
 msgstr ""
 
-#: pages/notifications.c:612
-msgid "Limpar tudo"
-msgstr ""
-
-#: pages/notifications.c:620
+#: pages/notifications.c:613
 msgid "Nenhuma notificação."
 msgstr ""
 
-#: pages/notifications.c:723
+#: pages/notifications.c:715
 msgid "Pausado"
 msgstr ""
 
-#: pages/notifications.c:728
+#: pages/notifications.c:720
 #, c-format
 msgid "%s de %s"
 msgstr ""
 
-#: pages/notifications.c:753
+#: pages/notifications.c:745
 msgid "Retomar"
 msgstr ""
 
-#: pages/notifications.c:826
+#: pages/notifications.c:812
+msgid "Limpar tudo"
+msgstr ""
+
+#: pages/notifications.c:821
 msgid "Em andamento"
 msgstr ""
 
@@ -628,154 +669,150 @@ msgstr ""
 msgid "Montar"
 msgstr ""
 
-#: pages/storage.c:234
+#: pages/storage.c:227
 msgid "Nenhum dispositivo removível conectado."
 msgstr ""
 
-#: pages/storage.c:252
+#: pages/storage.c:245
 msgid "Remover com segurança"
 msgstr ""
 
-#: pages/xisguard.c:167
+#: pages/xisguard.c:168
 msgid "usa memória compartilhada"
 msgstr ""
 
-#: pages/xisguard.c:168
+#: pages/xisguard.c:169
 msgid "acessa a área de transferência"
 msgstr ""
 
-#: pages/xisguard.c:169
+#: pages/xisguard.c:170
 msgid "acessa outras janelas"
 msgstr ""
 
-#: pages/xisguard.c:170
+#: pages/xisguard.c:171
 msgid "captura a tela"
 msgstr ""
 
-#: pages/xisguard.c:171
+#: pages/xisguard.c:172
 msgid "grava eventos (teclas)"
 msgstr ""
 
-#: pages/xisguard.c:172
+#: pages/xisguard.c:173
 msgid "lê o cursor do mouse"
 msgstr ""
 
-#: pages/xisguard.c:173
+#: pages/xisguard.c:174
 msgid "captura mouse/teclado"
 msgstr ""
 
-#: pages/xisguard.c:174
+#: pages/xisguard.c:175
 msgid "insere teclas"
 msgstr ""
 
-#: pages/xisguard.c:175
+#: pages/xisguard.c:176
 msgid "registra atalhos globais"
 msgstr ""
 
-#: pages/xisguard.c:176
+#: pages/xisguard.c:177
 msgid "captura entrada sem foco"
 msgstr ""
 
-#: pages/xisguard.c:177
+#: pages/xisguard.c:178
 msgid "lista outras janelas"
 msgstr ""
 
-#: pages/xisguard.c:178
+#: pages/xisguard.c:179
 msgid "toma o controle de entrada"
 msgstr ""
 
-#: pages/xisguard.c:179
+#: pages/xisguard.c:180
 msgid "move o cursor do mouse"
 msgstr ""
 
-#: pages/xisguard.c:180
+#: pages/xisguard.c:181
 msgid "rouba o foco"
 msgstr ""
 
-#: pages/xisguard.c:181
+#: pages/xisguard.c:182
 msgid "altera a configuração das telas"
 msgstr ""
 
-#: pages/xisguard.c:182
+#: pages/xisguard.c:183
 msgid "cria janela sobreposta"
 msgstr ""
 
-#: pages/xisguard.c:228
+#: pages/xisguard.c:327
 msgid "agora"
 msgstr ""
 
-#: pages/xisguard.c:230
+#: pages/xisguard.c:329
 #, c-format
 msgid "%ld segundos atrás"
 msgstr ""
 
-#: pages/xisguard.c:232
+#: pages/xisguard.c:331
 #, c-format
 msgid "%ld minuto atrás"
 msgstr ""
 
-#: pages/xisguard.c:232
+#: pages/xisguard.c:331
 #, c-format
 msgid "%ld minutos atrás"
 msgstr ""
 
-#: pages/xisguard.c:234
+#: pages/xisguard.c:333
 #, c-format
 msgid "%ld hora atrás"
 msgstr ""
 
-#: pages/xisguard.c:234
+#: pages/xisguard.c:333
 #, c-format
 msgid "%ld horas atrás"
 msgstr ""
 
-#: pages/xisguard.c:265 pages/xisguard.c:391
+#: pages/xisguard.c:364 pages/xisguard.c:490
 msgid "Acesso removido"
 msgstr ""
 
-#: pages/xisguard.c:324
+#: pages/xisguard.c:423
 #, c-format
 msgid ""
 "%s não fechou. Deseja encerrá-lo à força? Dados não salvos serão perdidos."
 msgstr ""
 
-#: pages/xisguard.c:326
+#: pages/xisguard.c:425
 msgid "Encerrar à força"
 msgstr ""
 
-#: pages/xisguard.c:381
+#: pages/xisguard.c:480
 msgid "Fechar programa"
 msgstr ""
 
-#: pages/xisguard.c:391
+#: pages/xisguard.c:490
 msgid "Remover acesso"
 msgstr ""
 
-#: pages/xisguard.c:420
+#: pages/xisguard.c:519
 msgid "<small>Ignorados (ignore.conf)</small>"
 msgstr ""
 
-#: pages/xisguard.c:478
-msgid "<b>XisGuard</b>"
-msgstr ""
-
-#: pages/xisguard.c:483
+#: pages/xisguard.c:600
 msgid "O XisGuard não está em execução."
 msgstr ""
 
-#: pages/xisguard.c:490
+#: pages/xisguard.c:607
 msgid "<b>Proteção DESLIGADA</b>"
 msgstr ""
 
-#: pages/xisguard.c:490
+#: pages/xisguard.c:607
 msgid "Proteção ativa"
 msgstr ""
 
-#: pages/xisguard.c:491
+#: pages/xisguard.c:608
 msgid "Modo permissivo (libera tudo, mas continua registrando)"
 msgstr ""
 
-#: pages/xisguard.c:505
+#: pages/xisguard.c:622
 msgid "Nenhum programa usou recursos protegidos desde que o XisGuard iniciou."
 msgstr ""
 
@@ -871,32 +908,36 @@ msgstr ""
 msgid "O que voce deseja fazer?"
 msgstr ""
 
-#: xisserve.c:97
+#: xisserve.c:98
 msgid "Áudio"
 msgstr ""
 
 #: xisserve.c:99
+msgid "Energia"
+msgstr ""
+
+#: xisserve.c:100
 msgid "Notificações"
 msgstr ""
 
-#: xisserve.c:102
+#: xisserve.c:103
 msgid "Armazenamento"
 msgstr ""
 
-#: xisserve.c:103
+#: xisserve.c:104
 msgid "Área de transferência"
 msgstr ""
 
-#: xisserve.c:105
+#: xisserve.c:106
 msgid "XisGuard"
 msgstr ""
 
-#: xisserve.c:419
+#: xisserve.c:441
 #, c-format
 msgid "interface incompatível (esperado ABI %d)"
 msgstr ""
 
-#: xisserve.c:426
+#: xisserve.c:448
 #, c-format
 msgid ""
 "Não foi possível carregar esta página.\n"
@@ -904,170 +945,174 @@ msgid ""
 "%s"
 msgstr ""
 
-#: xisserve.c:883 xisserve.c:884 xisserve.c:885
+#: xisserve.c:948 xisserve.c:949 xisserve.c:950
 msgid "Áudio e Vídeo"
 msgstr ""
 
-#: xisserve.c:886
+#: xisserve.c:951
 msgid "Desenvolvimento"
 msgstr ""
 
-#: xisserve.c:887
+#: xisserve.c:952
 msgid "Educação"
 msgstr ""
 
-#: xisserve.c:888
+#: xisserve.c:953
 msgid "Jogos"
 msgstr ""
 
-#: xisserve.c:889
+#: xisserve.c:954
 msgid "Gráficos"
 msgstr ""
 
-#: xisserve.c:890
+#: xisserve.c:955
 msgid "Internet"
 msgstr ""
 
-#: xisserve.c:891
+#: xisserve.c:956
 msgid "Escritório"
 msgstr ""
 
-#: xisserve.c:892
+#: xisserve.c:957
 msgid "Ciência"
 msgstr ""
 
-#: xisserve.c:893
+#: xisserve.c:958
 msgid "Configurações"
 msgstr ""
 
-#: xisserve.c:894
+#: xisserve.c:959
 msgid "Sistema"
 msgstr ""
 
-#: xisserve.c:895
+#: xisserve.c:960
 msgid "Acessórios"
 msgstr ""
 
-#: xisserve.c:901
+#: xisserve.c:966
 msgid "Favoritos"
 msgstr ""
 
-#: xisserve.c:902
+#: xisserve.c:967
 msgid "Todos os Programas"
 msgstr ""
 
-#: xisserve.c:906
+#: xisserve.c:971
 msgid "Outros"
 msgstr ""
 
-#: xisserve.c:2219 xisserve.c:3663
-msgid "Manter aberto ao clicar fora"
-msgstr ""
-
-#: xisserve.c:2248
+#: xisserve.c:2371 xisserve.c:2372
 msgid "Fechar o xisserve"
 msgstr ""
 
-#: xisserve.c:2612
-msgid "Menu de programas"
+#: xisserve.c:2374 xisserve.c:2375
+msgid "Manter aberto ao clicar fora"
 msgstr ""
 
-#: xisserve.c:2978
-msgid "Desligar"
-msgstr ""
-
-#: xisserve.c:2978
-msgid "Desligar o computador agora?"
-msgstr ""
-
-#: xisserve.c:2979
-msgid "Reiniciar"
-msgstr ""
-
-#: xisserve.c:2979
-msgid "Reiniciar o computador agora?"
-msgstr ""
-
-#: xisserve.c:2980
-msgid "Suspender"
-msgstr ""
-
-#: xisserve.c:2980
-msgid "Suspender o computador agora?"
-msgstr ""
-
-#: xisserve.c:2981
-msgid "Sair"
-msgstr ""
-
-#: xisserve.c:2983
-msgid "Encerrar a sessao atual?"
-msgstr ""
-
-#: xisserve.c:2984
-msgid "Trocar de usuario agora?"
-msgstr ""
-
-#: xisserve.c:2984
-msgid "Trocar usuario"
-msgstr ""
-
-#: xisserve.c:2985
-msgid "Bloquear a tela agora?"
-msgstr ""
-
-#: xisserve.c:2985
-msgid "Bloquear tela"
-msgstr ""
-
-#: xisserve.c:3334
-msgid "Mover para o início"
-msgstr ""
-
-#: xisserve.c:3335
-msgid "Mover para cima"
-msgstr ""
-
-#: xisserve.c:3336
-msgid "Mover para baixo"
-msgstr ""
-
-#: xisserve.c:3337
-msgid "Mover para o final"
-msgstr ""
-
-#: xisserve.c:3351
-msgid "Adicionar aos Favoritos"
-msgstr ""
-
-#: xisserve.c:3351
-msgid "Remover dos Favoritos"
-msgstr ""
-
-#: xisserve.c:3662
+#: xisserve.c:2375
 msgid "Fixar"
 msgstr ""
 
-#: xisserve.c:3672
+#: xisserve.c:2877
+msgid "Menu de programas"
+msgstr ""
+
+#: xisserve.c:3290
+msgid "Desligar"
+msgstr ""
+
+#: xisserve.c:3290
+msgid "Desligar o computador agora?"
+msgstr ""
+
+#: xisserve.c:3291
+msgid "Reiniciar"
+msgstr ""
+
+#: xisserve.c:3291
+msgid "Reiniciar o computador agora?"
+msgstr ""
+
+#: xisserve.c:3292
+msgid "Suspender"
+msgstr ""
+
+#: xisserve.c:3293
+msgid "Suspender o computador agora?"
+msgstr ""
+
+#: xisserve.c:3294
+msgid "Sair"
+msgstr ""
+
+#: xisserve.c:3297
+msgid "Encerrar a sessao atual?"
+msgstr ""
+
+#: xisserve.c:3298
+msgid "Trocar de usuario agora?"
+msgstr ""
+
+#: xisserve.c:3298
+msgid "Trocar usuario"
+msgstr ""
+
+#: xisserve.c:3299
+msgid "Bloquear a tela agora?"
+msgstr ""
+
+#: xisserve.c:3299
+msgid "Bloquear tela"
+msgstr ""
+
+#: xisserve.c:3823
+msgid "Abrir em container"
+msgstr ""
+
+#: xisserve.c:3834
+msgid "Mover para o início"
+msgstr ""
+
+#: xisserve.c:3835
+msgid "Mover para cima"
+msgstr ""
+
+#: xisserve.c:3836
+msgid "Mover para baixo"
+msgstr ""
+
+#: xisserve.c:3837
+msgid "Mover para o final"
+msgstr ""
+
+#: xisserve.c:3851
+msgid "Adicionar aos Favoritos"
+msgstr ""
+
+#: xisserve.c:3851
+msgid "Remover dos Favoritos"
+msgstr ""
+
+#: xisserve.c:4177
 msgid "Grade"
 msgstr ""
 
-#: xisserve.c:3673
+#: xisserve.c:4178
 msgid "Alternar entre lista e grade de icones"
 msgstr ""
 
-#: xisserve.c:3679
+#: xisserve.c:4184
 msgid "Editar o menu de programas no kiconf"
 msgstr ""
 
-#: xisserve.c:3687
+#: xisserve.c:4199
 msgid "Pesquisar programas"
 msgstr ""
 
-#: xisserve.c:3703
+#: xisserve.c:4215
 msgid "Categorias"
 msgstr ""
 
-#: xisserve.c:3733 xisserve.c:3754
+#: xisserve.c:4245 xisserve.c:4266
 msgid "Programas"
 msgstr ""
