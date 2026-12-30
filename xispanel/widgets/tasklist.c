@@ -318,7 +318,53 @@ typedef struct {
     int drag_scroll;
     uint64_t drag_scroll_due;
     int drag_scrolled; /* a step skipped a tick's rebuild: redo it at the drag's end */
+    /* Main-axis position of the last Xdnd hover/accept probe. The drop
+     * itself arrives later carrying only the physical local_x (the
+     * cross axis on a vertical bar) and with hover already cleared, so
+     * dnd_drop_files() reuses this -- see tasklist_main_from_local_x(). */
+    int dnd_main_pos;
 } TasklistPriv;
+
+/* ---- rotation (handles_rotation) ----
+ * Buttons run along the panel's main axis in fixed physical order
+ * (first task at the left/top end, pinned block where fixed_first=
+ * puts it) whatever rotate= says: the row is a user-managed sequence
+ * (drag reorder, scroll arrows, pinned-first), not text, so it does
+ * not flip with the reading direction the way winctl's button group
+ * does. Icons and badges always draw upright; only the title turns,
+ * by rotate_hint, and only when the turned text runs along the main
+ * axis -- rotate 0/180 on a horizontal bar, 90/270 on a vertical one
+ * (the launcher/winctl rule). In the other combinations the title
+ * would run across the thickness, so the widget is icon-only there,
+ * exactly its compact form. All internal geometry (vis_x/vis_w,
+ * btn_w, arrow zones, anchors, key_item, drag local_x) stays
+ * main/cross-axis; conversion to/from the physical space paint() and
+ * on_button()/hover/tooltip/dnd deliver happens at those edges. */
+static int tasklist_vertical(const PanelWidget *w)
+{
+    return w->panel->edge == EDGE_LEFT || w->panel->edge == EDGE_RIGHT;
+}
+
+static int tasklist_shows_title(const PanelWidget *w)
+{
+    int sideways = w->rotate_hint == 90 || w->rotate_hint == 270;
+    return tasklist_vertical(w) == sideways;
+}
+
+/* Main-axis position from a callback that only carries the physical
+ * local_x (get_tooltip family, dnd_*): on a horizontal bar that IS
+ * the main axis; on a vertical one local_x is the cross axis and the
+ * main position lives in the hover's physical y (tooltip motion and
+ * panel_dnd_hover() both set it before calling). -1 when there is no
+ * hover to take it from -- no hit, same as tray's tooltip. */
+static int tasklist_main_from_local_x(PanelWidget *w, int local_x)
+{
+    if (!tasklist_vertical(w)) {
+        return local_x;
+    }
+    int phys_y;
+    return panel_widget_hover_local_y(w, &phys_y) ? phys_y : -1;
+}
 
 /* FNV-1a over the drawn task state -- see TasklistPriv::last_sig. */
 static unsigned long tasklist_display_sig(TasklistPriv *tp, Window active)
@@ -691,6 +737,7 @@ static int tasklist_init(PanelWidget *w)
         tp->recent_max = 0;
     }
     tp->n_desktops = 1;
+    tp->dnd_main_pos = -1;
 
     /* Optional `pinned=<wm_class1>,<wm_class2>,...` -- pins that should
      * already be there on startup, hand-edited into the config (xispanel
@@ -1223,6 +1270,10 @@ static void tasklist_measure(PanelWidget *w, int cross_axis, int *out_len, int *
     TasklistPriv *tp = w->priv;
     Panel *p = w->panel;
     tasklist_build_display(w, p->output);
+    /* Wide (icon+title) only when the rotated title runs along the
+     * panel; across the thickness it is icon-only -- see the rotation
+     * comment above TasklistPriv. */
+    int wide = !tp->compact && tasklist_shows_title(w);
     int cursor = 0;
     int floor_total = 0; /* same floor tasklist_pick_compact() checks, from nat_w[] */
     for (int d = 0; d < tp->n_display; d++) {
@@ -1239,7 +1290,7 @@ static void tasklist_measure(PanelWidget *w, int cross_axis, int *out_len, int *
          * so this always leaves room to center the icon (see
          * tasklist_paint()) while making every compact/placeholder button
          * a true square, matching the panel's own height. */
-        if (tp->compact || e->is_placeholder) {
+        if (!wide || e->is_placeholder) {
             bw = cross_axis;
         } else {
             /* Every wide button gets the same width, whatever its title:
@@ -1251,7 +1302,7 @@ static void tasklist_measure(PanelWidget *w, int cross_axis, int *out_len, int *
         tp->nat_w[d] = bw;
         tp->btn_w[d] = bw;
         cursor += bw + TASKLIST_BTN_GAP;
-        floor_total += (tp->compact || e->is_placeholder || bw < TASKLIST_SHRINK_MIN_WIDE ? bw : TASKLIST_SHRINK_MIN_WIDE) +
+        floor_total += (!wide || e->is_placeholder || bw < TASKLIST_SHRINK_MIN_WIDE ? bw : TASKLIST_SHRINK_MIN_WIDE) +
                        (d > 0 ? TASKLIST_BTN_GAP : 0);
     }
     *out_len = tp->n_display > 0 ? cursor - TASKLIST_BTN_GAP : 0;
@@ -1259,7 +1310,7 @@ static void tasklist_measure(PanelWidget *w, int cross_axis, int *out_len, int *
      * (w->room, from the last layout): auto_compact will draw it icon-
      * only, so ask for just that -- a min_pct= bar then shrinks to it
      * instead of staying at full length around a short icon row. */
-    if (!tp->compact && tp->auto_compact && w->room > 0 && floor_total > w->room) {
+    if (wide && tp->auto_compact && w->room > 0 && floor_total > w->room) {
         *out_len = tp->n_display * (cross_axis + TASKLIST_BTN_GAP) - TASKLIST_BTN_GAP;
     }
 
@@ -1312,11 +1363,11 @@ static int tasklist_slot_min_w(const TasklistPriv *tp, int display_idx)
 static void tasklist_pick_compact(PanelWidget *w)
 {
     TasklistPriv *tp = w->priv;
-    tp->compact_now = tp->compact;
+    tp->compact_now = tp->compact || !tasklist_shows_title(w);
     for (int i = 0; i < tp->n_display; i++) {
         tp->btn_w[i] = tp->nat_w[i];
     }
-    if (tp->compact || !tp->auto_compact) {
+    if (tp->compact_now || !tp->auto_compact) {
         return;
     }
     int floor_total = 0;
@@ -1546,6 +1597,10 @@ static int tasklist_get_tooltip(PanelWidget *w, int local_x, char *buf, size_t b
                                  int *out_closable, void **out_ctx)
 {
     TasklistPriv *tp = w->priv;
+    local_x = tasklist_main_from_local_x(w, local_x);
+    if (local_x < 0) {
+        return 0;
+    }
     tasklist_layout_visible(w);
 
     if (tasklist_in_arrow_zone(tp, w->len, local_x)) {
@@ -1604,21 +1659,35 @@ static void tasklist_tooltip_activate(PanelWidget *w, void *ctx)
     XFlush(g_dpy);
 }
 
-/* The task button under local_x, running or pinned; NULL over an arrow
- * or a gap. */
-static TaskEntry *tasklist_entry_at(PanelWidget *w, int local_x)
+/* The task button under a main-axis position, running or pinned;
+ * NULL over an arrow or a gap. */
+static TaskEntry *tasklist_entry_at(PanelWidget *w, int main_pos)
 {
     TasklistPriv *tp = w->priv;
     tasklist_layout_visible(w);
-    if (tasklist_in_arrow_zone(tp, w->len, local_x)) {
+    if (main_pos < 0 || tasklist_in_arrow_zone(tp, w->len, main_pos)) {
         return NULL;
     }
     for (int vi = 0; vi < tp->n_visible; vi++) {
-        if (local_x >= tp->vis_x[vi] && local_x < tp->vis_x[vi] + tp->vis_w[vi]) {
+        if (main_pos >= tp->vis_x[vi] && main_pos < tp->vis_x[vi] + tp->vis_w[vi]) {
             return &tp->tasks[tp->display_repr[tp->vis_idx[vi]]];
         }
     }
     return NULL;
+}
+
+/* dnd_hover_window/dnd_accepts_files probe: convert the physical
+ * local_x to the main axis and remember it for the drop, which
+ * arrives after hover (and with it the vertical bar's main-axis
+ * position) is gone. */
+static TaskEntry *tasklist_dnd_entry_at(PanelWidget *w, int local_x)
+{
+    TasklistPriv *tp = w->priv;
+    int main_pos = tasklist_main_from_local_x(w, local_x);
+    if (main_pos >= 0) {
+        tp->dnd_main_pos = main_pos;
+    }
+    return tasklist_entry_at(w, main_pos);
 }
 
 /* Files dropped on a button open with that button's app -- its .desktop
@@ -1627,13 +1696,19 @@ static TaskEntry *tasklist_entry_at(PanelWidget *w, int local_x)
  * no .desktop entry then turns the drop down. */
 static int tasklist_dnd_accepts_files(PanelWidget *w, int local_x)
 {
-    TaskEntry *e = tasklist_entry_at(w, local_x);
+    TaskEntry *e = tasklist_dnd_entry_at(w, local_x);
     return e && e->wm_class[0];
 }
 
 static int tasklist_dnd_drop_files(PanelWidget *w, int local_x, const char *const *paths, int n)
 {
-    TaskEntry *e = tasklist_entry_at(w, local_x);
+    /* Hover is cleared by now; on a vertical bar the stored local_x
+     * is only the cross axis, so fall back to the probed position. */
+    int main_pos = tasklist_main_from_local_x(w, local_x);
+    if (main_pos < 0) {
+        main_pos = ((TasklistPriv *)w->priv)->dnd_main_pos;
+    }
+    TaskEntry *e = tasklist_entry_at(w, main_pos);
     if (!e || !e->wm_class[0]) {
         return 0;
     }
@@ -1670,7 +1745,7 @@ static int tasklist_dnd_drop_files(PanelWidget *w, int local_x, const char *cons
  * pick list the way a click does. */
 static Window tasklist_dnd_hover_window(PanelWidget *w, int local_x)
 {
-    TaskEntry *e = tasklist_entry_at(w, local_x);
+    TaskEntry *e = tasklist_dnd_entry_at(w, local_x);
     return e && !e->is_placeholder ? e->win : None;
 }
 
@@ -1690,6 +1765,10 @@ static void tasklist_tooltip_close_item(PanelWidget *w, void *ctx)
 static int tasklist_get_tooltip_mpris(PanelWidget *w, int local_x, char *out_busname, size_t bufsz, int *out_playing)
 {
     TasklistPriv *tp = w->priv;
+    local_x = tasklist_main_from_local_x(w, local_x);
+    if (local_x < 0) {
+        return 0;
+    }
     tasklist_layout_visible(w);
 
     if (tasklist_in_arrow_zone(tp, w->len, local_x)) {
@@ -1717,6 +1796,10 @@ static int tasklist_get_tooltip_mpris(PanelWidget *w, int local_x, char *out_bus
 static int tasklist_get_tooltip_audio(PanelWidget *w, int local_x, unsigned long *out_pid, int *out_state)
 {
     TasklistPriv *tp = w->priv;
+    local_x = tasklist_main_from_local_x(w, local_x);
+    if (local_x < 0) {
+        return 0;
+    }
     tasklist_layout_visible(w);
 
     if (tasklist_in_arrow_zone(tp, w->len, local_x)) {
@@ -1778,6 +1861,10 @@ static int tasklist_get_tooltip_thumb(PanelWidget *w, int local_x, Window *out_w
     if (!tp->show_thumbs) {
         return 0;
     }
+    local_x = tasklist_main_from_local_x(w, local_x);
+    if (local_x < 0) {
+        return 0;
+    }
     tasklist_layout_visible(w);
 
     if (tasklist_in_arrow_zone(tp, w->len, local_x)) {
@@ -1808,6 +1895,10 @@ static int tasklist_get_tooltip_group(PanelWidget *w, int local_x, TooltipGroupI
                                        int *out_n)
 {
     TasklistPriv *tp = w->priv;
+    local_x = tasklist_main_from_local_x(w, local_x);
+    if (local_x < 0) {
+        return 0;
+    }
     tasklist_layout_visible(w);
 
     if (tasklist_in_arrow_zone(tp, w->len, local_x)) {
@@ -1834,27 +1925,17 @@ static int tasklist_get_tooltip_group(PanelWidget *w, int local_x, TooltipGroupI
     return 0;
 }
 
-/* Draws one end's scroll arrow, filling its TASKLIST_ARROW_W x thickness
- * slot at (slot_x, slot_y) -- `dir` -1 points left/back (earlier tasks),
- * +1 points right/forward (later tasks); only called while that
- * direction actually has something to scroll to (see tasklist_paint()),
- * so there's no "exhausted" look to draw any more. icons/scroll-back.png
- * / scroll-forward.png replace the vector triangle when the theme ships
- * them. */
-/* Whether this panel's own cross-axis (thickness) coordinate 0 -- i.e. the
- * "oy" edge every button paints from, see tasklist_paint() -- is the side
- * that actually touches the output's own screen border, as opposed to the
- * side that faces into the desktop. EDGE_TOP and EDGE_LEFT dock flush
- * against the output's own (x0,y0) corner with no inset (xispanel.c's
- * panel_update_geometry()), so their local 0 *is* that border; EDGE_BOTTOM
- * and EDGE_RIGHT dock at the far corner instead, so it's local 0+thickness
- * that touches it. Used by running_indicator_side= to turn "near"/"far"
- * into an actual top-or-bottom (left-or-right) pixel offset. Ignores
- * rotate= -- exact for the common rotate=0 top/bottom case this feature
- * targets; on a rotate=0 left/right panel (already a cramped, not really
- * usable layout for a multi-button tasklist -- see PROTOCOL.md's rotate=
- * doc) it's only an approximation, corrected the same way that layout
- * itself is: by setting rotate=90/270. */
+/* Whether this panel's own cross-axis (thickness) coordinate 0 -- the
+ * physical left/top edge of the slot every button paints from, see
+ * tasklist_paint() -- is the side that actually touches the output's
+ * own screen border, as opposed to the side that faces into the
+ * desktop. EDGE_TOP and EDGE_LEFT dock flush against the output's own
+ * (x0,y0) corner with no inset (xispanel.c's panel_update_geometry()),
+ * so their local 0 *is* that border; EDGE_BOTTOM and EDGE_RIGHT dock
+ * at the far corner instead, so it's local 0+thickness that touches
+ * it. Used by running_indicator_side= to turn "near"/"far" into an
+ * actual cross-axis pixel offset, on any edge: the indicator itself
+ * never rotates, only its near/far side follows the edge. */
 static int tasklist_indicator_at_start(Panel *p)
 {
     return p->edge == EDGE_TOP || p->edge == EDGE_LEFT;
@@ -1902,26 +1983,56 @@ static void tasklist_draw_audio_badge(cairo_t *cr, Panel *p, double right, doubl
     }
 }
 
-static void tasklist_draw_arrow(cairo_t *cr, Panel *p, int slot_x, int slot_y, int thickness, int dir)
+/* One end's scroll arrow, filling its TASKLIST_ARROW_W (main axis) x
+ * thickness (cross axis) slot at main-axis `slot_main` -- `dir` -1
+ * points back along the bar (earlier tasks: left, or up on a vertical
+ * bar), +1 forward (later tasks: right, or down); only called while
+ * that direction actually has something to scroll to (see
+ * tasklist_paint()), so there's no "exhausted" look to draw any more.
+ * icons/scroll-back.png / scroll-forward.png replace the vector
+ * triangle when the theme ships them, turned to point along the bar
+ * on a vertical panel. */
+static void tasklist_draw_arrow(cairo_t *cr, Panel *p, int slot_main, int thickness, int dir, int vertical)
 {
-    double cx = slot_x + TASKLIST_ARROW_W / 2.0;
-    double cy = slot_y + thickness / 2.0;
+    double cmain = slot_main + TASKLIST_ARROW_W / 2.0;
+    double ccross = thickness / 2.0;
+    double cx = vertical ? ccross : cmain;
+    double cy = vertical ? cmain : ccross;
     int arrow_px = thickness - 10 > 6 ? thickness - 10 : 6;
     if (arrow_px > TASKLIST_ARROW_W) {
         arrow_px = TASKLIST_ARROW_W;
     }
     cairo_surface_t *icon = panel_theme_icon(p, dir < 0 ? "scroll-back" : "scroll-forward", arrow_px);
     if (icon) {
-        xis_icon_draw_scaled(cr, icon, cx - arrow_px / 2.0, cy - arrow_px / 2.0, arrow_px);
+        if (vertical) {
+            /* The themed glyph points left/right; a quarter turn
+             * points it up/down the bar. */
+            cairo_save(cr);
+            cairo_translate(cr, cx, cy);
+            cairo_rotate(cr, M_PI / 2.0);
+            xis_icon_draw_scaled(cr, icon, -arrow_px / 2.0, -arrow_px / 2.0, arrow_px);
+            cairo_restore(cr);
+        } else {
+            xis_icon_draw_scaled(cr, icon, cx - arrow_px / 2.0, cy - arrow_px / 2.0, arrow_px);
+        }
         return;
     }
     double half = thickness * 0.21;
-    double tip = cx + dir * half * 0.7;  /* the pointed end, toward the scroll direction */
-    double base = cx - dir * half * 0.7; /* the flat (vertical) edge */
+    /* Tip toward the scroll direction, flat edge behind it, in
+     * main/cross coordinates mapped to physical x/y. */
+    const double pts[3][2] = {{cmain - dir * half * 0.7, ccross - half},
+                              {cmain - dir * half * 0.7, ccross + half},
+                              {cmain + dir * half * 0.7, ccross}};
     cairo_set_source_rgba(cr, p->fg_r, p->fg_g, p->fg_b, 0.85);
-    cairo_move_to(cr, base, cy - half);
-    cairo_line_to(cr, base, cy + half);
-    cairo_line_to(cr, tip, cy);
+    for (int i = 0; i < 3; i++) {
+        double px = vertical ? pts[i][1] : pts[i][0];
+        double py = vertical ? pts[i][0] : pts[i][1];
+        if (i == 0) {
+            cairo_move_to(cr, px, py);
+        } else {
+            cairo_line_to(cr, px, py);
+        }
+    }
     cairo_close_path(cr);
     cairo_fill(cr);
 }
@@ -1939,25 +2050,28 @@ static void tasklist_paint(PanelWidget *w, cairo_t *cr)
 
     Window active = ewmh_resolve_active_for_output(p->output, NULL, NULL);
     int icon_px = icon_size_for(w->thickness, tp->icon_padding);
-    int icon_y = oy + (w->thickness - icon_px) / 2;
-    /* Root-window-space mapping for _NET_WM_ICON_GEOMETRY below. Uses the
-     * panel's un-rotated physical position (same rect panel_repaint()
-     * computes before applying p->rotate) -- exact for rotate=0/180, an
-     * approximation at 90/270 since the button's actual displayed spot is
-     * transposed; acceptable for what's only an animation-endpoint hint. */
-    int horiz = (p->edge == EDGE_TOP || p->edge == EDGE_BOTTOM);
-    int hover_local_x;
-    int has_hover = panel_widget_hover_local_x(w, &hover_local_x);
+    /* Buttons are laid out on the main axis (vis_x/vis_w) and mapped
+     * to the slot's physical rect here: x=main/y=cross on a horizontal
+     * bar, x=cross/y=main on a vertical one. Icons and badges draw
+     * upright in that physical space; only the title turns. */
+    int vertical = tasklist_vertical(w);
+    int hover_phys_x = -1, hover_phys_y = -1;
+    int has_hover = panel_widget_hover_local_x(w, &hover_phys_x) && panel_widget_hover_local_y(w, &hover_phys_y);
+    int hover_main = vertical ? hover_phys_y : hover_phys_x;
 
     for (int vi = 0; vi < tp->n_visible; vi++) {
         int d = tp->vis_idx[vi];
         int group_count = tp->display_count[d];
         TaskEntry *e = &tp->tasks[tp->display_repr[d]];
-        int bx = ox + tp->vis_x[vi];
         int bw = tp->vis_w[vi];
+        /* This button's physical rect. */
+        int bx = ox + (vertical ? 0 : tp->vis_x[vi]);
+        int by = oy + (vertical ? tp->vis_x[vi] : 0);
+        int btn_pw = vertical ? w->thickness : bw;
+        int btn_ph = vertical ? bw : w->thickness;
 
         if (!e->is_placeholder) {
-            if (horiz) {
+            if (!vertical) {
                 ewmh_set_icon_geometry(e->win, p->x + w->x + tp->vis_x[vi], p->y, bw, w->thickness);
             } else {
                 ewmh_set_icon_geometry(e->win, p->x, p->y + w->x + tp->vis_x[vi], w->thickness, bw);
@@ -1970,7 +2084,7 @@ static void tasklist_paint(PanelWidget *w, cairo_t *cr)
          * rather than fighting for the same pixels. An urgent task blinks
          * the same hover look at 2fps regardless of the real pointer
          * position -- see ewmh_get_urgent()/TASKLIST_URGENT_BLINK_PERIOD_MS. */
-        int real_hover = has_hover && hover_local_x >= tp->vis_x[vi] && hover_local_x < tp->vis_x[vi] + bw;
+        int real_hover = has_hover && hover_main >= tp->vis_x[vi] && hover_main < tp->vis_x[vi] + bw;
         int urgent_blink_on = e->urgent && (now_ms() / TASKLIST_URGENT_BLINK_PERIOD_MS) % 2 == 0;
         /* active != None guards against every placeholder (pinned-but-
          * not-running app, win == None) matching at once whenever nothing
@@ -1992,13 +2106,13 @@ static void tasklist_paint(PanelWidget *w, cairo_t *cr)
         if (urgent_blink_on) {
             state = SKIN_ATTENTION;
         }
-        if (!panel_draw_skin(&p->tasks_skin, cr, state, bx, oy, bw, w->thickness)) {
+        if (!panel_draw_skin(&p->tasks_skin, cr, state, bx, by, btn_pw, btn_ph)) {
             if (real_hover || urgent_blink_on) {
-                widget_paint_hover_rect(w, cr, tp->vis_x[vi], bw);
+                widget_paint_hover_cell(w, cr, bx, by, btn_pw, btn_ph);
             }
             if (is_active) {
                 cairo_set_source_rgba(cr, p->fg_r, p->fg_g, p->fg_b, 0.18);
-                cairo_rectangle(cr, bx, oy, bw, w->thickness);
+                cairo_rectangle(cr, bx, by, btn_pw, btn_ph);
                 cairo_fill(cr);
             }
         }
@@ -2009,20 +2123,25 @@ static void tasklist_paint(PanelWidget *w, cairo_t *cr)
          * usual fixed 4px in wide mode (bw already sized around exactly
          * that in tasklist_measure()). */
         int icon_x_off = (tp->compact_now || e->is_placeholder) ? (bw - icon_px) / 2 : 4;
+        /* Icon's physical top-left: main-axis offset as above, centred
+         * across the thickness, upright whatever rotate= says. */
+        int icon_cross_off = (w->thickness - icon_px) / 2;
+        int icon_x = bx + (vertical ? icon_cross_off : icon_x_off);
+        int icon_y = by + (vertical ? icon_x_off : icon_cross_off);
         /* Clipped to the button first: an unclipped group is as big as the
          * whole panel, so every button, every repaint, composited a full
          * panel-width strip just to dim (or not) its own few pixels --
          * most of the CPU a hover sweep across the taskbar cost. */
         cairo_save(cr);
-        cairo_rectangle(cr, bx, oy, bw, w->thickness);
+        cairo_rectangle(cr, bx, by, btn_pw, btn_ph);
         cairo_clip(cr);
         cairo_push_group(cr);
         const char *slot_title = tasklist_slot_title(tp, d);
         cairo_surface_t *slot_icon = tasklist_slot_icon(tp, d);
         if (slot_icon) {
-            xis_icon_draw_scaled(cr, slot_icon, bx + icon_x_off, icon_y, icon_px);
+            xis_icon_draw_scaled(cr, slot_icon, icon_x, icon_y, icon_px);
         } else {
-            draw_fallback_icon(cr, bx + icon_x_off, icon_y, icon_px, slot_title, p->fg_r, p->fg_g, p->fg_b,
+            draw_fallback_icon(cr, icon_x, icon_y, icon_px, slot_title, p->fg_r, p->fg_g, p->fg_b,
                                 panel_text_size(p));
         }
         if (!tp->compact_now && !e->is_placeholder) {
@@ -2031,10 +2150,25 @@ static void tasklist_paint(PanelWidget *w, cairo_t *cr)
              * the plain cairo_show_text() this replaced) does per-glyph
              * font fallback, so a title in a script the configured UI
              * font doesn't cover still renders instead of showing tofu
-             * boxes. See pango_text.c. */
+             * boxes. See pango_text.c. The title area is the button past
+             * the icon square; the text turns by rotate_hint inside it
+             * (compact_now already covers the combinations where that
+             * run would cross the thickness). */
             cairo_set_source_rgba(cr, p->fg_r, p->fg_g, p->fg_b, 0.95);
-            pango_show_text_boxed_bold(cr, bx + icon_px + 10, oy, w->thickness, bw - icon_px - 16, panel_text_size(p),
-                                        slot_title, e->urgent, NULL, p);
+            int t0 = tp->vis_x[vi] + icon_px + 10;
+            int t1 = tp->vis_x[vi] + bw - 6;
+            if (w->rotate_hint == 0) {
+                pango_show_text_boxed_bold(cr, ox + t0, oy, w->thickness, t1 - t0, panel_text_size(p), slot_title,
+                                            e->urgent, NULL, p);
+            } else if (t1 > t0) {
+                cairo_save(cr);
+                cairo_translate(cr, ox + (vertical ? w->thickness / 2.0 : (t0 + t1) / 2.0),
+                                oy + (vertical ? (t0 + t1) / 2.0 : w->thickness / 2.0));
+                cairo_rotate(cr, w->rotate_hint * M_PI / 180.0);
+                pango_show_text_boxed_bold(cr, -(t1 - t0) / 2.0, -w->thickness / 2.0, w->thickness, t1 - t0,
+                                            panel_text_size(p), slot_title, e->urgent, NULL, p);
+                cairo_restore(cr);
+            }
         }
         if (tp->show_desktop_badge && tp->n_desktops > 1 && e->desktop >= 0) {
             char badge[16];
@@ -2043,7 +2177,7 @@ static void tasklist_paint(PanelWidget *w, cairo_t *cr)
             cairo_set_font_size(cr, badge_fs);
             cairo_text_extents_t bext;
             cairo_text_extents(cr, badge, &bext);
-            double bx2 = bx + icon_x_off + icon_px - bext.width;
+            double bx2 = icon_x + icon_px - bext.width;
             double by2 = icon_y + icon_px;
             cairo_set_source_rgba(cr, 0, 0, 0, 0.55);
             cairo_rectangle(cr, bx2 - 2, by2 - bext.height - 1, bext.width + 4, bext.height + 3);
@@ -2054,7 +2188,7 @@ static void tasklist_paint(PanelWidget *w, cairo_t *cr)
             cairo_set_font_size(cr, panel_text_size(p));
         }
         if (e->audio) {
-            tasklist_draw_audio_badge(cr, p, bx + icon_x_off + icon_px, icon_y, icon_px, e->audio == 2);
+            tasklist_draw_audio_badge(cr, p, icon_x + icon_px, icon_y, icon_px, e->audio == 2);
         }
         if (group_count > 1) {
             /* Bottom-left of the icon -- deliberately the corner the
@@ -2066,7 +2200,7 @@ static void tasklist_paint(PanelWidget *w, cairo_t *cr)
             cairo_set_font_size(cr, badge_fs);
             cairo_text_extents_t bext;
             cairo_text_extents(cr, badge, &bext);
-            double bx2 = bx + icon_x_off;
+            double bx2 = icon_x;
             double by2 = icon_y + icon_px;
             cairo_set_source_rgba(cr, 0, 0, 0, 0.55);
             cairo_rectangle(cr, bx2 - 2, by2 - bext.height - 1, bext.width + 4, bext.height + 3);
@@ -2084,7 +2218,9 @@ static void tasklist_paint(PanelWidget *w, cairo_t *cr)
                 at_start = !at_start;
             }
             int sz = tp->running_indicator_size;
-            double mid = at_start ? (oy + sz / 2.0) : (oy + w->thickness - sz / 2.0);
+            /* Cross-axis centre of the mark: near/far screen edge,
+             * whichever physical side that is on this panel. */
+            double mid = at_start ? (sz / 2.0) : (w->thickness - sz / 2.0);
             cairo_set_source_rgba(cr, p->fg_r, p->fg_g, p->fg_b, 0.9);
             if (tp->running_indicator == RUNNING_INDICATOR_DOT) {
                 int max_dots = icon_px / (2 * sz);
@@ -2095,14 +2231,20 @@ static void tasklist_paint(PanelWidget *w, cairo_t *cr)
                 if (n_dots < 1) {
                     n_dots = 1;
                 }
-                double cx = bx + icon_x_off + icon_px / 2.0;
+                /* Dots spread along the main axis, centred on the
+                 * icon, at the near/far cross-axis edge. */
+                double cmain = tp->vis_x[vi] + icon_x_off + icon_px / 2.0;
                 for (int di = 0; di < n_dots; di++) {
-                    double dx = cx + (di - (n_dots - 1) / 2.0) * 2 * sz;
-                    cairo_arc(cr, dx, mid, sz / 2.0, 0, 2 * M_PI);
+                    double dmain = cmain + (di - (n_dots - 1) / 2.0) * 2 * sz;
+                    cairo_arc(cr, ox + (vertical ? mid : dmain), oy + (vertical ? dmain : mid), sz / 2.0, 0,
+                              2 * M_PI);
                     cairo_fill(cr);
                 }
+            } else if (vertical) {
+                cairo_rectangle(cr, ox + mid - sz / 2.0, icon_y, sz, icon_px);
+                cairo_fill(cr);
             } else {
-                cairo_rectangle(cr, bx + icon_x_off, mid - sz / 2.0, icon_px, sz);
+                cairo_rectangle(cr, icon_x, oy + mid - sz / 2.0, icon_px, sz);
                 cairo_fill(cr);
             }
         }
@@ -2116,10 +2258,10 @@ static void tasklist_paint(PanelWidget *w, cairo_t *cr)
      * state to show any more since an unusable arrow simply isn't drawn,
      * leaving its slot as plain background instead. */
     if (tp->can_left) {
-        tasklist_draw_arrow(cr, p, ox, oy, w->thickness, -1);
+        tasklist_draw_arrow(cr, p, 0, w->thickness, -1, vertical);
     }
     if (tp->can_right) {
-        tasklist_draw_arrow(cr, p, ox + w->len - TASKLIST_ARROW_W, oy, w->thickness, 1);
+        tasklist_draw_arrow(cr, p, w->len - TASKLIST_ARROW_W, w->thickness, 1, vertical);
     }
 }
 
@@ -2672,7 +2814,10 @@ static int tasklist_on_button(PanelWidget *w, int button, int local_x, int local
     TasklistPriv *tp = w->priv;
     tasklist_layout_visible(w);
 
-    (void)local_y;
+    /* Physical coordinates in; everything below speaks main-axis. */
+    if (tasklist_vertical(w)) {
+        local_x = local_y;
+    }
 
     /* Mouse wheel pages the tasklist from anywhere over the widget --
      * including straight over the task buttons between the two end
@@ -2817,8 +2962,7 @@ static int tasklist_on_button(PanelWidget *w, int button, int local_x, int local
                              * land -- same root-space formula (panel->x/y +
                              * w->x + this button's own local offset) as the
                              * _NET_WM_ICON_GEOMETRY mapping above in
-                             * tasklist_paint(), including its same rotate=0/
-                             * 180-only caveat at 90/270. icon_x_off mirrors
+                             * tasklist_paint(). icon_x_off mirrors
                              * that same paint-time centering (bw==anchor_w
                              * here is always the compact/placeholder case,
                              * since only a placeholder reaches this code
@@ -2952,11 +3096,11 @@ static int tasklist_key_item_label(PanelWidget *w, int i, char *buf, size_t bufs
     int n = tasklist_key_item(w, -1, &x, &len, &y, &thick);
     int left = tp->scrollable && tp->can_left, right = tp->scrollable && tp->can_right;
     if (left && i == 0) {
-        snprintf(buf, bufsz, "%s", _("Rolar para a esquerda"));
+        snprintf(buf, bufsz, "%s", tasklist_vertical(w) ? _("Rolar para cima") : _("Rolar para a esquerda"));
         return 1;
     }
     if (right && i == n - 1) {
-        snprintf(buf, bufsz, "%s", _("Rolar para a direita"));
+        snprintf(buf, bufsz, "%s", tasklist_vertical(w) ? _("Rolar para baixo") : _("Rolar para a direita"));
         return 1;
     }
     return 0;
@@ -3270,4 +3414,8 @@ const PanelWidgetOps tasklist_ops = {
     .drag_begin = tasklist_drag_begin,
     .drag_motion = tasklist_drag_motion,
     .drag_end = tasklist_drag_end,
+    /* Buttons along the main axis in fixed physical order, icons and
+     * badges upright, only the title turns -- see the rotation
+     * comment above TasklistPriv. */
+    .handles_rotation = 1,
 };
