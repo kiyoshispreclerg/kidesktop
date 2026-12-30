@@ -1,0 +1,611 @@
+# English translations for kishot.
+
+# This file is distributed under the same license as the kishot package.
+
+#
+
+msgid ""
+msgstr ""
+"Project-Id-Version: kishot\n"
+"Report-Msgid-Bugs-To: \n"
+"PO-Revision-Date: 2026-12-30 19:39+0000\n"
+"Last-Translator: Automatically generated\n"
+"Language-Team: none\n"
+"Language: en\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#: kishot.c:20
+#, c-format
+msgid ""
+"kishot %s - screenshots and screen recording\n"
+"\n"
+"Usage: kishot [OPTION]...\n"
+"With no area option, the area used last time is captured.\n"
+"\n"
+"  -f, --fullscreen     every monitor\n"
+"  -m, --current        the monitor under the pointer\n"
+"  -a, --activewindow   the active window\n"
+"  -r, --region         a rectangle selected with the mouse\n"
+"  -b, --background     save without showing the window\n"
+"  -R, --record         start recording the area, or stop the recording\n"
+"  -h, --help           show this help\n"
+"  -v, --version        show the version\n"
+msgstr ""
+"kishot %s - screenshots and screen recording\n"
+"\n"
+"Usage: kishot [OPTION]...\n"
+"With no area option, the area used last time is captured.\n"
+"\n"
+"  -f, --fullscreen     every monitor\n"
+"  -m, --current        the monitor under the pointer\n"
+"  -a, --activewindow   the active window\n"
+"  -r, --region         a rectangle selected with the mouse\n"
+"  -b, --background     save without showing the window\n"
+"  -R, --record         start recording the area, or stop the recording\n"
+"  -h, --help           show this help\n"
+"  -v, --version        show the version\n"
+
+#: kishot.c:147
+#, c-format
+msgid "kishot: unknown option '%s' (try --help)\n"
+msgstr "kishot: unknown option '%s' (try --help)\n"
+
+#: ks_capture.c:701
+msgid "Compositor without capture support: black rectangles"
+msgstr "Compositor without capture support: black rectangles"
+
+#: ks_capture.c:702
+msgid "No compositor: black rectangles"
+msgstr "No compositor: black rectangles"
+
+#: ks_capture.c:704
+msgid "Compositor (fill): black rectangles"
+msgstr "Compositor (fill): black rectangles"
+
+#: ks_capture.c:705
+msgid "Compositor (hide): black rectangles"
+msgstr "Compositor (hide): black rectangles"
+
+#: ks_prefs.c:23
+msgid "Auto"
+msgstr "Auto"
+
+#: ks_prefs.c:117 ks_prefs.c:209
+msgid "libav plugin"
+msgstr "libav plugin"
+
+#: ks_prefs.c:117
+msgid "loaded"
+msgstr "loaded"
+
+#: ks_prefs.c:117 ks_prefs.c:119 ks_prefs.c:120
+msgid "not available"
+msgstr "not available"
+
+#: ks_prefs.c:118 ks_prefs.c:209
+msgid "ffmpeg command"
+msgstr "ffmpeg command"
+
+#: ks_prefs.c:118
+msgid "found"
+msgstr "found"
+
+#: ks_prefs.c:118
+msgid "not found"
+msgstr "not found"
+
+#: ks_prefs.c:119
+msgid "VAAPI (GPU encoding)"
+msgstr "VAAPI (GPU encoding)"
+
+#: ks_prefs.c:119 ks_prefs.c:120
+msgid "available"
+msgstr "available"
+
+#: ks_prefs.c:120
+msgid "Sound (libpulse)"
+msgstr "Sound (libpulse)"
+
+#: ks_prefs.c:138 ks_prefs.c:188
+msgid "Save _in:"
+msgstr "Save _in:"
+
+#: ks_prefs.c:153
+msgid "Image _format:"
+msgstr "Image _format:"
+
+#: ks_prefs.c:155
+msgid "_JPEG quality:"
+msgstr "_JPEG quality:"
+
+#: ks_prefs.c:157
+msgid "File _name:"
+msgstr "File _name:"
+
+#: ks_prefs.c:159
+msgid ""
+"strftime() pattern: %Y year, %m month, %d day, %H%M%S time. The extension is "
+"added automatically."
+msgstr ""
+"strftime() pattern: %Y year, %m month, %d day, %H%M%S time. The extension is "
+"added automatically."
+
+#: ks_prefs.c:161
+msgid "Image edi_tor:"
+msgstr "Image edi_tor:"
+
+#: ks_prefs.c:171
+msgid ""
+"Command the Edit button runs with the file appended (gimp, pinta, flameshot "
+"gui...). Empty: the default image application."
+msgstr ""
+"Command the Edit button runs with the file appended (gimp, pinta, flameshot "
+"gui...). Empty: the default image application."
+
+#: ks_prefs.c:173
+msgid "Save _automatically after taking a screenshot"
+msgstr "Save _automatically after taking a screenshot"
+
+#: ks_prefs.c:177
+msgid "Copy to the _clipboard automatically"
+msgstr "Copy to the _clipboard automatically"
+
+#: ks_prefs.c:190
+msgid "Con_tainer:"
+msgstr "Con_tainer:"
+
+#: ks_prefs.c:191
+msgid "mkv survives a crash mid-recording; webm needs VP8/VP9/AV1"
+msgstr "mkv survives a crash mid-recording; webm needs VP8/VP9/AV1"
+
+#: ks_prefs.c:192
+msgid "Video _codec:"
+msgstr "Video _codec:"
+
+#: ks_prefs.c:193
+msgid "auto: the GPU (VAAPI) when available, else x264"
+msgstr "auto: the GPU (VAAPI) when available, else x264"
+
+#: ks_prefs.c:194
+msgid "_Quality (0 best, 51 worst):"
+msgstr "_Quality (0 best, 51 worst):"
+
+#: ks_prefs.c:196
+msgid "_Frames per second:"
+msgstr "_Frames per second:"
+
+#: ks_prefs.c:200
+msgid ""
+"Auto: the refresh rate of the screen being recorded -- the monitor itself, "
+"the one the window is on, or, for all screens, the one under the pointer"
+msgstr ""
+"Auto: the refresh rate of the screen being recorded -- the monitor itself, "
+"the one the window is on, or, for all screens, the one under the pointer"
+
+#: ks_prefs.c:202 ks_prefs.c:209
+msgid "Automatic"
+msgstr "Automatic"
+
+#: ks_prefs.c:202 ks_rec.c:1478
+msgid "GPU copy"
+msgstr "GPU copy"
+
+#: ks_prefs.c:202
+msgid "SHM (classic)"
+msgstr "SHM (classic)"
+
+#: ks_prefs.c:203
+msgid "Screen c_opy method:"
+msgstr "Screen c_opy method:"
+
+#: ks_prefs.c:206
+msgid ""
+"GPU copy has the X server copy the screen into a buffer the GPU encodes "
+"directly, without reading it back. Automatic uses it only when the server "
+"guarantees it (XiS); forcing it on another server can freeze the video."
+msgstr ""
+"GPU copy has the X server copy the screen into a buffer the GPU encodes "
+"directly, without reading it back. Automatic uses it only when the server "
+"guarantees it (XiS); forcing it on another server can freeze the video."
+
+#: ks_prefs.c:210
+msgid "_Encoder:"
+msgstr "_Encoder:"
+
+#: ks_prefs.c:230
+msgid "kishot Settings"
+msgstr "kishot Settings"
+
+#: ks_prefs.c:235
+msgid "Screenshots"
+msgstr "Screenshots"
+
+#: ks_prefs.c:236
+msgid "Recording"
+msgstr "Recording"
+
+#: ks_rec.c:168
+msgid "the libav plugin (kishot-rec-av.so) could not be loaded"
+msgstr "the libav plugin (kishot-rec-av.so) could not be loaded"
+
+#: ks_rec.c:170
+msgid "install ffmpeg to record the screen"
+msgstr "install ffmpeg to record the screen"
+
+#: ks_rec.c:172
+msgid "no usable video encoder was found"
+msgstr "no usable video encoder was found"
+
+#: ks_rec.c:699
+msgid "the X server has no X-SCALE"
+msgstr "the X server has no X-SCALE"
+
+#: ks_rec.c:703
+msgid "no RandR screen resources"
+msgstr "no RandR screen resources"
+
+#: ks_rec.c:751
+msgid "no screen under the area is scaled"
+msgstr "no screen under the area is scaled"
+
+#: ks_rec.c:810
+msgid "Render can't scale a less scaled screen up"
+msgstr "Render can't scale a less scaled screen up"
+
+#: ks_rec.c:838
+msgid "reading the screen at its physical size was denied"
+msgstr "reading the screen at its physical size was denied"
+
+#: ks_rec.c:1086
+#, c-format
+msgid "ffmpeg failed: %s"
+msgstr "ffmpeg failed: %s"
+
+#: ks_rec.c:1086
+msgid "unknown error"
+msgstr "unknown error"
+
+#: ks_rec.c:1213 ks_rec.c:1255 ks_rec.c:1290 ks_rec.c:1308
+msgid "the video encoder failed"
+msgstr "the video encoder failed"
+
+#: ks_rec.c:1272
+msgid "could not read the screen"
+msgstr "could not read the screen"
+
+#: ks_rec.c:1297
+msgid "ffmpeg stopped accepting frames"
+msgstr "ffmpeg stopped accepting frames"
+
+#: ks_rec.c:1363
+msgid "already recording"
+msgstr "already recording"
+
+#: ks_rec.c:1373
+#, c-format
+msgid "the encoder \"%s\" is not available for %s files"
+msgstr "the encoder \"%s\" is not available for %s files"
+
+#: ks_rec.c:1398
+msgid "could not connect to the X server"
+msgstr "could not connect to the X server"
+
+#: ks_rec.c:1425
+msgid "SHM (the server does not guarantee root copies)"
+msgstr "SHM (the server does not guarantee root copies)"
+
+#: ks_rec.c:1427
+msgid "SHM (GPU copy unavailable: no DRI3)"
+msgstr "SHM (GPU copy unavailable: no DRI3)"
+
+#: ks_rec.c:1430
+msgid "MIT-SHM is not available"
+msgstr "MIT-SHM is not available"
+
+#: ks_rec.c:1434
+msgid "could not allocate the frame at the physical size"
+msgstr "could not allocate the frame at the physical size"
+
+#: ks_rec.c:1468
+msgid "SHM (the dma-buf import failed)"
+msgstr "SHM (the dma-buf import failed)"
+
+#: ks_rec.c:1480 ks_rec.c:1485
+msgid " (no audio: libpulse missing)"
+msgstr " (no audio: libpulse missing)"
+
+#: ks_rec.c:1484
+#, c-format
+msgid "%s → ffmpeg %s%s"
+msgstr "%s → ffmpeg %s%s"
+
+#: ks_rec.c:1489
+#, c-format
+msgid "%s, physical size %dx%d"
+msgstr "%s, physical size %dx%d"
+
+#: ks_rec.c:1493
+#, c-format
+msgid "%s (logical size: %s)"
+msgstr "%s (logical size: %s)"
+
+#: ks_region.c:64
+msgid "Drag to select a region. Esc cancels."
+msgstr "Drag to select a region. Esc cancels."
+
+#: ks_window.c:161
+msgid "A quarter"
+msgstr "A quarter"
+
+#: ks_window.c:161
+msgid "A third"
+msgstr "A third"
+
+#: ks_window.c:161
+msgid "Full rate"
+msgstr "Full rate"
+
+#: ks_window.c:161
+msgid "Half rate"
+msgstr "Half rate"
+
+#: ks_window.c:171
+#, c-format
+msgid "%s (%s fps)"
+msgstr "%s (%s fps)"
+
+#: ks_window.c:214
+msgid "The region is selected when the recording starts."
+msgstr "The region is selected when the recording starts."
+
+#: ks_window.c:216
+msgid "The window active when the recording starts is recorded."
+msgstr "The window active when the recording starts is recorded."
+
+#: ks_window.c:226
+#, c-format
+msgid "Recorded at the logical size: %s."
+msgstr "Recorded at the logical size: %s."
+
+#: ks_window.c:227
+#, c-format
+msgid "Recorded at %dx%d, the screens' physical size."
+msgstr "Recorded at %dx%d, the screens' physical size."
+
+#: ks_window.c:373 ks_window.c:516 ks_window.c:575
+#, c-format
+msgid "Saved to %s"
+msgstr "Saved to %s"
+
+#: ks_window.c:374 ks_window.c:517 ks_window.c:576
+#, c-format
+msgid "Could not save: %s"
+msgstr "Could not save: %s"
+
+#: ks_window.c:377 ks_window.c:579
+msgid "Screenshot failed"
+msgstr "Screenshot failed"
+
+#: ks_window.c:377 ks_window.c:579
+msgid "Screenshot saved"
+msgstr "Screenshot saved"
+
+#: ks_window.c:421
+msgid "Reloaded after editing"
+msgstr "Reloaded after editing"
+
+#: ks_window.c:477
+#, c-format
+msgid "Could not open the editor: %s"
+msgstr "Could not open the editor: %s"
+
+#: ks_window.c:481
+msgid "Opened in the editor"
+msgstr "Opened in the editor"
+
+#: ks_window.c:491
+msgid "Save Screenshot"
+msgstr "Save Screenshot"
+
+#: ks_window.c:533
+msgid "Copied to the clipboard"
+msgstr "Copied to the clipboard"
+
+#: ks_window.c:571
+msgid "The screen could not be read"
+msgstr "The screen could not be read"
+
+#: ks_window.c:793
+#, c-format
+msgid "Stop (%d:%02d)"
+msgstr "Stop (%d:%02d)"
+
+#: ks_window.c:795
+#, c-format
+msgid ""
+"Recording %d:%02d -- click to stop\n"
+"%s"
+msgstr ""
+"Recording %d:%02d -- click to stop\n"
+"%s"
+
+#: ks_window.c:801 ks_window.c:1299
+msgid "Record"
+msgstr "Record"
+
+#: ks_window.c:825
+#, c-format
+msgid "Recording saved to %s"
+msgstr "Recording saved to %s"
+
+#: ks_window.c:826 ks_window.c:865
+#, c-format
+msgid "Recording failed: %s"
+msgstr "Recording failed: %s"
+
+#: ks_window.c:829 ks_window.c:868
+msgid "Recording failed"
+msgstr "Recording failed"
+
+#: ks_window.c:829
+msgid "Recording saved"
+msgstr "Recording saved"
+
+#: ks_window.c:923
+msgid "Full screen (all monitors)"
+msgstr "Full screen (all monitors)"
+
+#: ks_window.c:924
+msgid "Current monitor"
+msgstr "Current monitor"
+
+#: ks_window.c:931
+#, c-format
+msgid "Monitor %d (%dx%d)"
+msgstr "Monitor %d (%dx%d)"
+
+#: ks_window.c:932
+#, c-format
+msgid "Monitor %d: %s (%dx%d)"
+msgstr "Monitor %d: %s (%dx%d)"
+
+#: ks_window.c:942
+msgid "Active window"
+msgstr "Active window"
+
+#: ks_window.c:943
+msgid "Rectangular region"
+msgstr "Rectangular region"
+
+#: ks_window.c:1048
+msgid "Recording sound needs libpulse"
+msgstr "Recording sound needs libpulse"
+
+#: ks_window.c:1133
+msgid "Screenshot not saved"
+msgstr "Screenshot not saved"
+
+#: ks_window.c:1158
+msgid "_Area:"
+msgstr "_Area:"
+
+#: ks_window.c:1230
+msgid "Scr_eenshot"
+msgstr "Scr_eenshot"
+
+#: ks_window.c:1237
+msgid "_Delay:"
+msgstr "_Delay:"
+
+#: ks_window.c:1246
+msgid "Include the mouse _pointer"
+msgstr "Include the mouse _pointer"
+
+#: ks_window.c:1248 ks_window.c:1265
+msgid "Include window _borders"
+msgstr "Include window _borders"
+
+#: ks_window.c:1250
+msgid "_New Screenshot"
+msgstr "_New Screenshot"
+
+#: ks_window.c:1256
+msgid "Reco_rding"
+msgstr "Reco_rding"
+
+#: ks_window.c:1263
+msgid "Record the mouse _pointer"
+msgstr "Record the mouse _pointer"
+
+#: ks_window.c:1267
+msgid "_System sound"
+msgstr "_System sound"
+
+#: ks_window.c:1269
+msgid "_Microphone"
+msgstr "_Microphone"
+
+#: ks_window.c:1271
+msgid "Record at the screens' physical si_ze"
+msgstr "Record at the screens' physical si_ze"
+
+#: ks_window.c:1272
+msgid ""
+"A scaled screen is recorded at the monitor's real resolution instead of its "
+"logical size. Needs X-SCALE in the X server."
+msgstr ""
+"A scaled screen is recorded at the monitor's real resolution instead of its "
+"logical size. Needs X-SCALE in the X server."
+
+#: ks_window.c:1275
+msgid "_Hide this window while recording"
+msgstr "_Hide this window while recording"
+
+#: ks_window.c:1277
+msgid "Show a _live preview"
+msgstr "Show a _live preview"
+
+#: ks_window.c:1281
+msgid "Preview _frame rate:"
+msgstr "Preview _frame rate:"
+
+#: ks_window.c:1287
+msgid ""
+"Frame rate of the live preview, as a fraction of the lowest refresh rate of "
+"the screens being recorded"
+msgstr ""
+"Frame rate of the live preview, as a fraction of the lowest refresh rate of "
+"the screens being recorded"
+
+#: ks_window.c:1303
+msgid "Hidden windows"
+msgstr "Hidden windows"
+
+#: ks_window.c:1312
+msgid ""
+"These windows are painted black in screenshots and recordings. The screen "
+"itself is not changed. To stop hiding one, untick \"Hide from screen "
+"capture\" in its title-bar menu."
+msgstr ""
+"These windows are painted black in screenshots and recordings. The screen "
+"itself is not changed. To stop hiding one, untick \"Hide from screen "
+"capture\" in its title-bar menu."
+
+#: ks_window.c:1322
+msgid "_Hide a Window..."
+msgstr "_Hide a Window..."
+
+#: ks_window.c:1333
+msgid "Settings"
+msgstr "Settings"
+
+#: ks_window.c:1339
+msgid "_Open Folder"
+msgstr "_Open Folder"
+
+#: ks_window.c:1341
+msgid "_Copy"
+msgstr "_Copy"
+
+#: ks_window.c:1343
+msgid "_Edit"
+msgstr "_Edit"
+
+#: ks_window.c:1344
+msgid ""
+"Open the screenshot in an image editor (set in Settings), to annotate it "
+"before sending"
+msgstr ""
+"Open the screenshot in an image editor (set in Settings), to annotate it "
+"before sending"
+
+#: ks_window.c:1347
+msgid "Save _As..."
+msgstr "Save _As..."
+
+#: ks_window.c:1349
+msgid "_Save"
+msgstr "_Save"
