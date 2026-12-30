@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: kiterm\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-16 08:40-0300\n"
+"POT-Creation-Date: 2026-12-30 19:40+0000\n"
 "PO-Revision-Date: 2026-10-15 17:05-0300\n"
 "Last-Translator: Automatically generated\n"
 "Language-Team: none\n"
@@ -17,15 +17,15 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n > 1);\n"
 
-#: kiterm.c:139
+#: kiterm.c:188
 msgid "A program is still running in this tab. Close it anyway?"
 msgstr "Há um programa em execução nesta aba. Fechar mesmo assim?"
 
-#: kiterm.c:151
+#: kiterm.c:200
 msgid "Programs are still running in this window. Close it anyway?"
 msgstr "Há programas em execução nesta janela. Fechar mesmo assim?"
 
-#: kiterm.c:413
+#: kiterm.c:505
 msgid "New tab (Ctrl+Shift+T)"
 msgstr "Nova aba (Ctrl+Shift+T)"
 
@@ -53,151 +53,151 @@ msgstr "Console do Linux"
 msgid "Green on black"
 msgstr "Verde sobre preto"
 
-#: kt_prefs.c:162
+#: kt_prefs.c:163
 msgid "_Font:"
 msgstr "_Fonte:"
 
-#: kt_prefs.c:167
+#: kt_prefs.c:168
 msgid "_Scrollback lines:"
 msgstr "Linhas de _histórico:"
 
-#: kt_prefs.c:172
+#: kt_prefs.c:173
 msgid "Initial _columns:"
 msgstr "_Colunas iniciais:"
 
-#: kt_prefs.c:176
+#: kt_prefs.c:177
 msgid "Initial _rows:"
 msgstr "Lin_has iniciais:"
 
-#: kt_prefs.c:181
+#: kt_prefs.c:182
 msgid "Empty uses $SHELL. Applies to new tabs."
 msgstr "Vazio usa $SHELL. Vale para novas abas."
 
-#: kt_prefs.c:182
+#: kt_prefs.c:183
 msgid "S_hell:"
 msgstr "_Shell:"
 
-#: kt_prefs.c:187
+#: kt_prefs.c:188
 msgid "Characters that count as part of a word when double-clicking."
 msgstr "Caracteres considerados parte de uma palavra no clique duplo."
 
-#: kt_prefs.c:188
+#: kt_prefs.c:189
 msgid "_Word characters:"
 msgstr "Caracteres de _palavra:"
 
-#: kt_prefs.c:191
+#: kt_prefs.c:192
 msgid "Top"
 msgstr "Topo"
 
-#: kt_prefs.c:192
+#: kt_prefs.c:193
 msgid "Bottom"
 msgstr "Base"
 
-#: kt_prefs.c:193
+#: kt_prefs.c:194
 msgid "Left"
 msgstr "Esquerda"
 
-#: kt_prefs.c:194
+#: kt_prefs.c:195
 msgid "Right"
 msgstr "Direita"
 
-#: kt_prefs.c:198
+#: kt_prefs.c:199
 msgid "_Tab bar:"
 msgstr "Barra de _abas:"
 
-#: kt_prefs.c:200
+#: kt_prefs.c:201
 msgid "Ask before closing a tab that is running a program"
 msgstr "Perguntar antes de fechar uma aba com programa em execução"
 
-#: kt_prefs.c:213
+#: kt_prefs.c:214
 msgid "Choose a preset..."
 msgstr "Escolha um esquema..."
 
-#: kt_prefs.c:217
+#: kt_prefs.c:218
 msgid "_Color scheme:"
 msgstr "Esquema de _cores:"
 
-#: kt_prefs.c:219
+#: kt_prefs.c:220
 msgid "_Text:"
 msgstr "_Texto:"
 
-#: kt_prefs.c:220
+#: kt_prefs.c:221
 msgid "_Background:"
 msgstr "_Fundo:"
 
-#: kt_prefs.c:221
+#: kt_prefs.c:222
 msgid "C_ursor:"
 msgstr "C_ursor:"
 
-#: kt_prefs.c:229
+#: kt_prefs.c:230
 msgid "_Palette:"
 msgstr "_Paleta:"
 
-#: kt_prefs.c:234
-msgid "Transparency starts working in new windows."
-msgstr "A transparência passa a valer em novas janelas."
+#: kt_prefs.c:235
+msgid "Transparency needs a compositor."
+msgstr "A transparência precisa de um compositor."
 
-#: kt_prefs.c:238
+#: kt_prefs.c:239
 msgid "_Opacity (%):"
 msgstr "_Opacidade (%):"
 
-#: kt_prefs.c:255
+#: kt_prefs.c:256
 msgid "Block"
 msgstr "Bloco"
 
-#: kt_prefs.c:256
+#: kt_prefs.c:257
 msgid "I-beam"
 msgstr "Barra vertical"
 
-#: kt_prefs.c:257
+#: kt_prefs.c:258
 msgid "Underline"
 msgstr "Sublinhado"
 
-#: kt_prefs.c:261
+#: kt_prefs.c:262
 msgid "Cursor _shape:"
 msgstr "_Formato do cursor:"
 
-#: kt_prefs.c:265
+#: kt_prefs.c:266
 msgid "Blinking cursor"
 msgstr "Cursor piscante"
 
-#: kt_prefs.c:265
+#: kt_prefs.c:266
 msgid "Scroll to the bottom on output"
 msgstr "Rolar até o fim ao receber saída"
 
-#: kt_prefs.c:266
+#: kt_prefs.c:267
 msgid "Play the bell sound"
 msgstr "Tocar o som da campainha"
 
-#: kt_prefs.c:266
+#: kt_prefs.c:267
 msgid "Scroll to the bottom on keystroke"
 msgstr "Rolar até o fim ao digitar"
 
-#: kt_prefs.c:267
+#: kt_prefs.c:268
 msgid "Flag the window when the bell rings in the background"
 msgstr "Sinalizar a janela quando o sinal tocar em segundo plano"
 
-#: kt_prefs.c:268
+#: kt_prefs.c:269
 msgid "Notify when a program finishes in another tab or an unfocused window"
 msgstr "Avisar quando um programa terminar em outra aba ou janela sem foco"
 
-#: kt_prefs.c:275
+#: kt_prefs.c:276
 msgid "...only if it ran for at least (seconds):"
 msgstr "...somente se rodou por pelo menos (segundos):"
 
-#: kt_prefs.c:297
+#: kt_prefs.c:298
 msgid "kiterm preferences"
 msgstr "Preferências do kiterm"
 
-#: kt_prefs.c:300
+#: kt_prefs.c:301
 msgid "General"
 msgstr "Geral"
 
-#: kt_prefs.c:301
+#: kt_prefs.c:302
 msgid "Appearance"
 msgstr "Aparência"
 
-#: kt_prefs.c:302
+#: kt_prefs.c:303
 msgid "Behavior"
 msgstr "Comportamento"
 
@@ -225,107 +225,107 @@ msgstr "Diferenciar _maiúsculas"
 msgid "_Regular expression"
 msgstr "Expressão _regular"
 
-#: kt_tab.c:255
+#: kt_tab.c:258
 msgid "Close tab"
 msgstr "Fechar aba"
 
-#: kt_tab.c:302
+#: kt_tab.c:304
 #, c-format
 msgid "Could not start \"%s\": %s"
 msgstr "Não foi possível iniciar \"%s\": %s"
 
-#: kt_tab.c:317
+#: kt_tab.c:319
 msgid "Rename tab"
 msgstr "Renomear aba"
 
-#: kt_tab.c:372
+#: kt_tab.c:374
 msgid "interrupt"
 msgstr "interromper"
 
-#: kt_tab.c:373
+#: kt_tab.c:375
 msgid "terminate"
 msgstr "terminar"
 
-#: kt_tab.c:374
+#: kt_tab.c:376
 msgid "kill"
 msgstr "matar"
 
-#: kt_tab.c:375
+#: kt_tab.c:377
 msgid "hang up"
 msgstr "desligar (hangup)"
 
-#: kt_tab.c:376
+#: kt_tab.c:378
 msgid "quit"
 msgstr "sair"
 
-#: kt_tab.c:377
+#: kt_tab.c:379
 msgid "stop"
 msgstr "parar"
 
-#: kt_tab.c:378
+#: kt_tab.c:380
 msgid "suspend"
 msgstr "suspender"
 
-#: kt_tab.c:379
+#: kt_tab.c:381
 msgid "continue"
 msgstr "continuar"
 
-#: kt_tab.c:380
+#: kt_tab.c:382
 msgid "user-defined 1"
 msgstr "definido pelo usuário 1"
 
-#: kt_tab.c:381
+#: kt_tab.c:383
 msgid "user-defined 2"
 msgstr "definido pelo usuário 2"
 
-#: kt_tab.c:382
+#: kt_tab.c:384
 msgid "alarm"
 msgstr "alarme"
 
-#: kt_tab.c:383
+#: kt_tab.c:385
 msgid "window size change"
 msgstr "mudança de tamanho da janela"
 
-#: kt_tab.c:433
+#: kt_tab.c:446
 msgid "_Copy"
 msgstr "_Copiar"
 
-#: kt_tab.c:434
+#: kt_tab.c:447
 msgid "_Paste"
 msgstr "C_olar"
 
-#: kt_tab.c:435
+#: kt_tab.c:448
 msgid "Select _all"
 msgstr "Selecionar _tudo"
 
-#: kt_tab.c:437
+#: kt_tab.c:450
 msgid "_Find..."
 msgstr "_Buscar..."
 
-#: kt_tab.c:439
+#: kt_tab.c:452
 msgid "New _tab"
 msgstr "Nova _aba"
 
-#: kt_tab.c:440
+#: kt_tab.c:453
 msgid "New _window"
 msgstr "Nova _janela"
 
-#: kt_tab.c:441
+#: kt_tab.c:454 kt_tab.c:472
 msgid "_Rename tab..."
 msgstr "_Renomear aba..."
 
-#: kt_tab.c:442
+#: kt_tab.c:455 kt_tab.c:476
 msgid "C_lose tab"
 msgstr "_Fechar aba"
 
-#: kt_tab.c:444
+#: kt_tab.c:457
 msgid "Send _signal"
 msgstr "Enviar _sinal"
 
-#: kt_tab.c:447
+#: kt_tab.c:460
 msgid "Reset terminal"
 msgstr "Reiniciar terminal"
 
-#: kt_tab.c:448
+#: kt_tab.c:461
 msgid "Pre_ferences..."
 msgstr "Pre_ferências..."

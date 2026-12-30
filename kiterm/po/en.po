@@ -1,0 +1,331 @@
+# English translations for kiterm package.
+# Copyright (C) 2026 THE kiterm'S COPYRIGHT HOLDER
+# This file is distributed under the same license as the kiterm package.
+# Automatically generated, 2026.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: kiterm\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-30 19:40+0000\n"
+"PO-Revision-Date: 2026-12-30 19:40+0000\n"
+"Last-Translator: Automatically generated\n"
+"Language-Team: none\n"
+"Language: en\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#: kiterm.c:188
+msgid "A program is still running in this tab. Close it anyway?"
+msgstr "A program is still running in this tab. Close it anyway?"
+
+#: kiterm.c:200
+msgid "Programs are still running in this window. Close it anyway?"
+msgstr "Programs are still running in this window. Close it anyway?"
+
+#: kiterm.c:505
+msgid "New tab (Ctrl+Shift+T)"
+msgstr "New tab (Ctrl+Shift+T)"
+
+#: kt_config.c:15
+msgid "Dark"
+msgstr "Dark"
+
+#: kt_config.c:18
+msgid "Light"
+msgstr "Light"
+
+#: kt_config.c:21
+msgid "Solarized dark"
+msgstr "Solarized dark"
+
+#: kt_config.c:24
+msgid "Solarized light"
+msgstr "Solarized light"
+
+#: kt_config.c:27
+msgid "Linux console"
+msgstr "Linux console"
+
+#: kt_config.c:30
+msgid "Green on black"
+msgstr "Green on black"
+
+#: kt_prefs.c:163
+msgid "_Font:"
+msgstr "_Font:"
+
+#: kt_prefs.c:168
+msgid "_Scrollback lines:"
+msgstr "_Scrollback lines:"
+
+#: kt_prefs.c:173
+msgid "Initial _columns:"
+msgstr "Initial _columns:"
+
+#: kt_prefs.c:177
+msgid "Initial _rows:"
+msgstr "Initial _rows:"
+
+#: kt_prefs.c:182
+msgid "Empty uses $SHELL. Applies to new tabs."
+msgstr "Empty uses $SHELL. Applies to new tabs."
+
+#: kt_prefs.c:183
+msgid "S_hell:"
+msgstr "S_hell:"
+
+#: kt_prefs.c:188
+msgid "Characters that count as part of a word when double-clicking."
+msgstr "Characters that count as part of a word when double-clicking."
+
+#: kt_prefs.c:189
+msgid "_Word characters:"
+msgstr "_Word characters:"
+
+#: kt_prefs.c:192
+msgid "Top"
+msgstr "Top"
+
+#: kt_prefs.c:193
+msgid "Bottom"
+msgstr "Bottom"
+
+#: kt_prefs.c:194
+msgid "Left"
+msgstr "Left"
+
+#: kt_prefs.c:195
+msgid "Right"
+msgstr "Right"
+
+#: kt_prefs.c:199
+msgid "_Tab bar:"
+msgstr "_Tab bar:"
+
+#: kt_prefs.c:201
+msgid "Ask before closing a tab that is running a program"
+msgstr "Ask before closing a tab that is running a program"
+
+#: kt_prefs.c:214
+msgid "Choose a preset..."
+msgstr "Choose a preset..."
+
+#: kt_prefs.c:218
+msgid "_Color scheme:"
+msgstr "_Color scheme:"
+
+#: kt_prefs.c:220
+msgid "_Text:"
+msgstr "_Text:"
+
+#: kt_prefs.c:221
+msgid "_Background:"
+msgstr "_Background:"
+
+#: kt_prefs.c:222
+msgid "C_ursor:"
+msgstr "C_ursor:"
+
+#: kt_prefs.c:230
+msgid "_Palette:"
+msgstr "_Palette:"
+
+#: kt_prefs.c:235
+msgid "Transparency needs a compositor."
+msgstr "Transparency needs a compositor."
+
+#: kt_prefs.c:239
+msgid "_Opacity (%):"
+msgstr "_Opacity (%):"
+
+#: kt_prefs.c:256
+msgid "Block"
+msgstr "Block"
+
+#: kt_prefs.c:257
+msgid "I-beam"
+msgstr "I-beam"
+
+#: kt_prefs.c:258
+msgid "Underline"
+msgstr "Underline"
+
+#: kt_prefs.c:262
+msgid "Cursor _shape:"
+msgstr "Cursor _shape:"
+
+#: kt_prefs.c:266
+msgid "Blinking cursor"
+msgstr "Blinking cursor"
+
+#: kt_prefs.c:266
+msgid "Scroll to the bottom on output"
+msgstr "Scroll to the bottom on output"
+
+#: kt_prefs.c:267
+msgid "Play the bell sound"
+msgstr "Play the bell sound"
+
+#: kt_prefs.c:267
+msgid "Scroll to the bottom on keystroke"
+msgstr "Scroll to the bottom on keystroke"
+
+#: kt_prefs.c:268
+msgid "Flag the window when the bell rings in the background"
+msgstr "Flag the window when the bell rings in the background"
+
+#: kt_prefs.c:269
+msgid "Notify when a program finishes in another tab or an unfocused window"
+msgstr "Notify when a program finishes in another tab or an unfocused window"
+
+#: kt_prefs.c:276
+msgid "...only if it ran for at least (seconds):"
+msgstr "...only if it ran for at least (seconds):"
+
+#: kt_prefs.c:298
+msgid "kiterm preferences"
+msgstr "kiterm preferences"
+
+#: kt_prefs.c:301
+msgid "General"
+msgstr "General"
+
+#: kt_prefs.c:302
+msgid "Appearance"
+msgstr "Appearance"
+
+#: kt_prefs.c:303
+msgid "Behavior"
+msgstr "Behavior"
+
+#: kt_search.c:79
+msgid "Close the search bar"
+msgstr "Close the search bar"
+
+#: kt_search.c:83
+msgid "Find:"
+msgstr "Find:"
+
+#: kt_search.c:91
+msgid "Previous match (Shift+Enter)"
+msgstr "Previous match (Shift+Enter)"
+
+#: kt_search.c:95
+msgid "Next match (Enter)"
+msgstr "Next match (Enter)"
+
+#: kt_search.c:100
+msgid "Match _case"
+msgstr "Match _case"
+
+#: kt_search.c:101
+msgid "_Regular expression"
+msgstr "_Regular expression"
+
+#: kt_tab.c:258
+msgid "Close tab"
+msgstr "Close tab"
+
+#: kt_tab.c:304
+#, c-format
+msgid "Could not start \"%s\": %s"
+msgstr "Could not start \"%s\": %s"
+
+#: kt_tab.c:319
+msgid "Rename tab"
+msgstr "Rename tab"
+
+#: kt_tab.c:374
+msgid "interrupt"
+msgstr "interrupt"
+
+#: kt_tab.c:375
+msgid "terminate"
+msgstr "terminate"
+
+#: kt_tab.c:376
+msgid "kill"
+msgstr "kill"
+
+#: kt_tab.c:377
+msgid "hang up"
+msgstr "hang up"
+
+#: kt_tab.c:378
+msgid "quit"
+msgstr "quit"
+
+#: kt_tab.c:379
+msgid "stop"
+msgstr "stop"
+
+#: kt_tab.c:380
+msgid "suspend"
+msgstr "suspend"
+
+#: kt_tab.c:381
+msgid "continue"
+msgstr "continue"
+
+#: kt_tab.c:382
+msgid "user-defined 1"
+msgstr "user-defined 1"
+
+#: kt_tab.c:383
+msgid "user-defined 2"
+msgstr "user-defined 2"
+
+#: kt_tab.c:384
+msgid "alarm"
+msgstr "alarm"
+
+#: kt_tab.c:385
+msgid "window size change"
+msgstr "window size change"
+
+#: kt_tab.c:446
+msgid "_Copy"
+msgstr "_Copy"
+
+#: kt_tab.c:447
+msgid "_Paste"
+msgstr "_Paste"
+
+#: kt_tab.c:448
+msgid "Select _all"
+msgstr "Select _all"
+
+#: kt_tab.c:450
+msgid "_Find..."
+msgstr "_Find..."
+
+#: kt_tab.c:452
+msgid "New _tab"
+msgstr "New _tab"
+
+#: kt_tab.c:453
+msgid "New _window"
+msgstr "New _window"
+
+#: kt_tab.c:454 kt_tab.c:472
+msgid "_Rename tab..."
+msgstr "_Rename tab..."
+
+#: kt_tab.c:455 kt_tab.c:476
+msgid "C_lose tab"
+msgstr "C_lose tab"
+
+#: kt_tab.c:457
+msgid "Send _signal"
+msgstr "Send _signal"
+
+#: kt_tab.c:460
+msgid "Reset terminal"
+msgstr "Reset terminal"
+
+#: kt_tab.c:461
+msgid "Pre_ferences..."
+msgstr "Pre_ferences..."
