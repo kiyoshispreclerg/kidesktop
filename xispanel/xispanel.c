@@ -158,6 +158,7 @@ static Window g_edit_bar_win = None; /* central apply/cancel/config window */
 static Window g_edit_handle_win[MAX_PANELS]; /* per-panel move handle, by g_panels index */
 static Window g_edit_close_win[MAX_PANELS];  /* per-panel remove (trash) button, ditto */
 static int g_edit_removed[MAX_PANELS];       /* marked removed; only saved on apply */
+static int g_edit_entry_rotate[MAX_PANELS];  /* rotate= as saved when edit mode was entered */
 static Window g_edit_confirm_win = None;     /* remove-confirmation window */
 static Panel *g_edit_confirm_panel = NULL;
 static int g_edit_confirm_w, g_edit_confirm_h;
@@ -169,6 +170,7 @@ static int g_edit_saved_order[MAX_WIDGETS]; /* widget_order at drag start (Esc) 
 static enum edge g_edit_saved_edge;
 static int g_edit_saved_align;
 static char g_edit_saved_output[64]; /* output at panel-drag start (Esc) */
+static int g_edit_saved_rotate;      /* rotate at panel-drag start (Esc) */
 
 static FT_Library g_ft_lib;
 static FT_Face g_ft_face;
@@ -4020,6 +4022,7 @@ void panel_edit_mode_enter(Panel *origin)
         g_edit_handle_win[i] = None;
         g_edit_close_win[i] = None;
         g_edit_removed[i] = 0;
+        g_edit_entry_rotate[i] = p->rotate;
         if (!p->in_use || p->mode == MODE_CONTAINER) {
             continue;
         }
@@ -4264,6 +4267,18 @@ static int edit_save_config(void)
                                                        : edit_set_output_field(stripped, p->output);
                 char *a = o ? edit_set_kv(o, "edge", edit_edge_name(p->edge)) : NULL;
                 char *b = a ? edit_set_kv(a, "align", edit_align_name(p->align)) : NULL;
+                /* rotate= only when the drag actually changed it from
+                 * the saved value edit mode was entered with: an
+                 * untouched panel (or one dragged back to its saved
+                 * rotation) keeps its line exactly as it was, key or
+                 * no key. A changed one gets the key written/added. */
+                if (b && p->rotate != g_edit_entry_rotate[i]) {
+                    char rbuf[8];
+                    snprintf(rbuf, sizeof(rbuf), "%d", p->rotate);
+                    char *c = edit_set_kv(b, "rotate", rbuf);
+                    free(b);
+                    b = c;
+                }
                 if (b) {
                     free(lines[li]);
                     lines[li] = malloc(strlen(b) + 2);
@@ -4597,6 +4612,23 @@ static void edit_widget_drag_motion(Panel *p, int axis_pos)
     p->dirty = 1;
 }
 
+/* Rotation a panel takes when dragged to edge e, from the rotate=
+ * saved when edit mode was entered (not the in-drag value, so
+ * successive drags in one session don't latch): top/bottom always
+ * 0; a side edge takes 90 (right) / 270 (left) only when the user
+ * had not already adjusted it (saved 0/180) -- a saved 90/270 is
+ * kept on either side, never flipped. */
+static int edit_rotate_for_edge(int entry_rotate, enum edge e)
+{
+    if (e == EDGE_TOP || e == EDGE_BOTTOM) {
+        return 0;
+    }
+    if (entry_rotate == 90 || entry_rotate == 270) {
+        return entry_rotate;
+    }
+    return e == EDGE_RIGHT ? 90 : 270;
+}
+
 /* Panel follows the pointer to the nearest edge; align comes from
  * which third of that edge the pointer is in. A panel with a specific
  * output snaps to the edges of every connected monitor and crosses
@@ -4674,7 +4706,8 @@ static void edit_panel_drag_motion(Panel *p, int root_x, int root_y)
     int same_output = cands[best].name[0] == '\0' ||
                       (panel_resolve_output_name(p->output, cur_name, sizeof(cur_name)) &&
                        strcmp(cur_name, cands[best].name) == 0);
-    if (e == p->edge && align == p->align && same_output) {
+    int rotate = edit_rotate_for_edge(g_edit_entry_rotate[edit_panel_index(p)], e);
+    if (e == p->edge && align == p->align && same_output && rotate == p->rotate) {
         return;
     }
     if (!same_output) {
@@ -4682,6 +4715,7 @@ static void edit_panel_drag_motion(Panel *p, int root_x, int root_y)
     }
     p->edge = e;
     p->align = align;
+    p->rotate = rotate;
     panel_refloat(p);
     edit_place_handle(p);
     edit_paint_handle(p, g_edit_handle_win[edit_panel_index(p)]);
@@ -4734,6 +4768,7 @@ static int edit_handle_event(const XEvent *ev)
             if (g_edit_drag_panel) {
                 g_edit_drag_panel->edge = g_edit_saved_edge;
                 g_edit_drag_panel->align = g_edit_saved_align;
+                g_edit_drag_panel->rotate = g_edit_saved_rotate;
                 snprintf(g_edit_drag_panel->output, sizeof(g_edit_drag_panel->output), "%s",
                          g_edit_saved_output);
                 panel_refloat(g_edit_drag_panel);
@@ -4797,6 +4832,7 @@ static int edit_handle_event(const XEvent *ev)
                 g_edit_drag_panel = &g_panels[i];
                 g_edit_saved_edge = g_panels[i].edge;
                 g_edit_saved_align = g_panels[i].align;
+                g_edit_saved_rotate = g_panels[i].rotate;
                 snprintf(g_edit_saved_output, sizeof(g_edit_saved_output), "%s", g_panels[i].output);
                 g_edit_dragging = 0;
                 g_edit_press_root_x = ev->xbutton.x_root;
