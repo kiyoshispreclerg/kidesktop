@@ -293,13 +293,27 @@ static int globalmenu_on_tick(PanelWidget *w, uint64_t now)
     return changed;
 }
 
+/* Open (inline labels) only where the labels can actually lie along
+ * the panel upright: mode=open, rotate_hint 0/180, and a top/bottom
+ * edge. A vertical panel (rotate=90/270, or a left/right edge) gets
+ * the single hamburger button instead, opening the whole tree --
+ * this widget handles its own rotation, so nothing turns the labels
+ * sideways for it anymore. */
+static int globalmenu_open_effective(PanelWidget *w)
+{
+    GlobalmenuPriv *gp = w->priv;
+    Panel *p = w->panel;
+    return gp->open_mode && (w->rotate_hint == 0 || w->rotate_hint == 180) &&
+           (p->edge == EDGE_TOP || p->edge == EDGE_BOTTOM);
+}
+
 /* Recomputes each top-level button's hit-rect from the widget's real
  * allotted w->len -- see the GlobalmenuPriv comment. Closed mode has
  * nothing to lay out (the whole widget is the hamburger icon). */
 static void globalmenu_layout(PanelWidget *w)
 {
     GlobalmenuPriv *gp = w->priv;
-    if (!gp->open_mode) {
+    if (!globalmenu_open_effective(w)) {
         return;
     }
     Panel *p = w->panel;
@@ -329,7 +343,7 @@ static void globalmenu_measure(PanelWidget *w, int cross_axis, int *out_len, int
         *out_min_len = *out_len;
         return;
     }
-    if (!gp->open_mode) {
+    if (!globalmenu_open_effective(w)) {
         *out_len = w->thickness;
         *out_min_len = *out_len;
         return;
@@ -356,7 +370,7 @@ static void globalmenu_paint(PanelWidget *w, cairo_t *cr)
      * no top-level labels to show without a real menu to fetch them
      * from. Clicking it does nothing (on_button() bails out on !has_menu
      * unconditionally, keep= never touches that). */
-    if (!gp->has_menu || !gp->open_mode) {
+    if (!gp->has_menu || !globalmenu_open_effective(w)) {
         /* Hamburger icon: three horizontal bars, same visual weight as
          * tray's fallback icon glyphs. */
         int s = w->thickness - GLOBALMENU_ICON_PAD * 2;
@@ -450,7 +464,7 @@ static void globalmenu_hover_root(void *ctx, int root_x, int root_y)
 {
     PanelWidget *w = ctx;
     GlobalmenuPriv *gp = w->priv;
-    if (!gp->open_mode || gp->n_top <= 0) {
+    if (!globalmenu_open_effective(w) || gp->n_top <= 0) {
         return;
     }
     Panel *p = w->panel;
@@ -506,7 +520,7 @@ static void globalmenu_open_menu(PanelWidget *w, int parent_id, int anchor_x, in
     }
     gp->n_menu = n;
     panel_menu_open_tree(w->panel, w, anchor_x, anchor_w, gp->menu_items, gp->menu_depth, gp->n_menu, w,
-                          globalmenu_select, gp->open_mode ? globalmenu_hover_root : NULL, globalmenu_on_close);
+                          globalmenu_select, globalmenu_open_effective(w) ? globalmenu_hover_root : NULL, globalmenu_on_close);
 }
 
 static void globalmenu_open_for_top(PanelWidget *w, int top_idx)
@@ -527,8 +541,8 @@ static int globalmenu_on_button(PanelWidget *w, int button, int local_x, int loc
         return 0;
     }
 
-    if (!gp->open_mode) {
-        /* Closed/hamburger: the entire tree as one cascade, rooted at 0. */
+    if (!globalmenu_open_effective(w)) {
+        /* Closed/hamburger (or vertical panel): entire tree, rooted at 0. */
         globalmenu_open_menu(w, 0, 0, w->len);
         return 1;
     }
@@ -550,6 +564,7 @@ static int globalmenu_on_button(PanelWidget *w, int button, int local_x, int loc
 
 const PanelWidgetOps globalmenu_ops = {
     .type_name = "globalmenu",
+    .handles_rotation = 1,
     .priv_size = sizeof(GlobalmenuPriv),
     .init = globalmenu_init,
     .destroy = globalmenu_destroy,

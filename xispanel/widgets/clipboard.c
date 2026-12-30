@@ -242,6 +242,7 @@ static int clipboard_on_button(PanelWidget *w, int button, int local_x, int loca
 
 const PanelWidgetOps clipboard_ops = {
     .type_name = "clipboard",
+    .handles_rotation = 1,
     .embeddable = 1,
     .priv_size = sizeof(ClipboardPriv),
     .init = clipboard_init,

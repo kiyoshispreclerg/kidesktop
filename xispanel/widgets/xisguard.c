@@ -298,6 +298,7 @@ static int xg_is_urgent(PanelWidget *w)
 
 const PanelWidgetOps xisguard_ops = {
     .type_name = "xisguard",
+    .handles_rotation = 1,
     .embeddable = 1,
     .priv_size = sizeof(XgPriv),
     .init = xg_init,

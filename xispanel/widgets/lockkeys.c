@@ -206,6 +206,7 @@ static int lockkeys_is_urgent(PanelWidget *w)
 
 const PanelWidgetOps lockkeys_ops = {
     .type_name = "lockkeys",
+    .handles_rotation = 1,
     .embeddable = 1,
     .priv_size = sizeof(LockKeysPriv),
     .init = lockkeys_init,

@@ -353,7 +353,12 @@ void widget_paint_hover_rect(PanelWidget *w, cairo_t *cr, int x, int width)
 void widget_paint_hover_bg(PanelWidget *w, cairo_t *cr)
 {
     if (panel_widget_hover_local_x(w, NULL)) {
-        widget_paint_hover_rect(w, cr, 0, w->len);
+        /* The rect paint() actually got: for a handles_rotation widget
+         * on a vertical panel that is thickness wide x len tall, not
+         * the len x thickness strip widget_paint_hover_rect() assumes. */
+        int ox, oy, ow, oh;
+        widget_get_rect(w, &ox, &oy, &ow, &oh);
+        widget_paint_hover_cell(w, cr, ox, oy, ow, oh);
     }
 }
 

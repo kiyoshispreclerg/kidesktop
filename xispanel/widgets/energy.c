@@ -497,6 +497,7 @@ static int energy_is_urgent(PanelWidget *w)
 
 const PanelWidgetOps energy_ops = {
     .type_name = "energy",
+    .handles_rotation = 1,
     .embeddable = 1,
     .priv_size = sizeof(EnergyPriv),
     .init = energy_init,

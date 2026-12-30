@@ -260,12 +260,13 @@ static void notif_paint(PanelWidget *w, cairo_t *cr)
 {
     int ox, oy, owidth, oheight;
     widget_get_rect(w, &ox, &oy, &owidth, &oheight);
-    (void)owidth;
-    (void)oheight;
     widget_paint_hover_bg(w, cr);
 
     int icon_px = icon_size_for(w->thickness, 0);
-    double icon_y = oy + (w->thickness - icon_px) / 2.0;
+    /* Centered in the physical rect (handles_rotation): on a vertical
+     * panel the slot is thickness wide x icon_px tall. */
+    double icon_x = ox + (owidth - icon_px) / 2.0;
+    double icon_y = oy + (oheight - icon_px) / 2.0;
     Panel *p = w->panel;
     /* icons/bell.png from the theme, if it has one -- icons/bell-unread
      * .png swaps in while something is unread, for themes that prefer a
@@ -277,18 +278,18 @@ static void notif_paint(PanelWidget *w, cairo_t *cr)
         themed = panel_theme_icon(p, "bell", icon_px);
     }
     if (themed) {
-        xis_icon_draw_scaled(cr, themed, ox, icon_y, icon_px);
+        xis_icon_draw_scaled(cr, themed, icon_x, icon_y, icon_px);
     } else {
-        draw_bell(cr, ox, icon_y, icon_px, p->fg_r, p->fg_g, p->fg_b);
+        draw_bell(cr, icon_x, icon_y, icon_px, p->fg_r, p->fg_g, p->fg_b);
     }
 
     int unread = notifd_unread_count();
     double badge_r = icon_px * 0.2;
     if (unread > 0) {
-        draw_badge(cr, ox, icon_y, icon_px, unread, &badge_r);
+        draw_badge(cr, icon_x, icon_y, icon_px, unread, &badge_r);
     }
     if (jobviewd_count() > 0) {
-        draw_jobs_ring(cr, ox, icon_y, icon_px, badge_r, p->fg_r, p->fg_g, p->fg_b);
+        draw_jobs_ring(cr, icon_x, icon_y, icon_px, badge_r, p->fg_r, p->fg_g, p->fg_b);
     }
 }
 
@@ -411,6 +412,7 @@ static int notif_is_urgent(PanelWidget *w)
 
 const PanelWidgetOps notif_ops = {
     .type_name = "notif",
+    .handles_rotation = 1,
     .embeddable = 1,
     .priv_size = sizeof(NotifPriv),
     .init = notif_init,

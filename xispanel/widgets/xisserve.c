@@ -269,6 +269,7 @@ static const WidgetConfigEntry xisserve_config[] = {
 
 const PanelWidgetOps xisserve_ops = {
     .type_name = "xisserve",
+    .handles_rotation = 1,
     .config_entries = xisserve_config,
     .priv_size = sizeof(XisservePriv),
     .init = xisserve_init,
