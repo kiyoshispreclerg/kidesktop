@@ -1,0 +1,398 @@
+# English translations for kipaint package.
+# Copyright (C) 2026 THE kipaint'S COPYRIGHT HOLDER
+# This file is distributed under the same license as the kipaint package.
+# Automatically generated, 2026.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: kipaint\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-30 19:41+0000\n"
+"PO-Revision-Date: 2026-12-30 19:41+0000\n"
+"Last-Translator: Automatically generated\n"
+"Language-Team: none\n"
+"Language: en\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#: kipaint.c:35
+msgid "Untitled"
+msgstr "Untitled"
+
+#: kipaint.c:58
+#, c-format
+msgid "%d, %d px"
+msgstr "%d, %d px"
+
+#: kipaint.c:69
+#, c-format
+msgid "%d x %d px"
+msgstr "%d x %d px"
+
+#: kipaint.c:114
+#, c-format
+msgid ""
+"Could not open the image:\n"
+"%s"
+msgstr ""
+"Could not open the image:\n"
+"%s"
+
+#: kipaint.c:132 kipaint.c:298
+#, c-format
+msgid ""
+"Could not save the image:\n"
+"%s"
+msgstr ""
+"Could not save the image:\n"
+"%s"
+
+#: kipaint.c:145
+#, c-format
+msgid "Saving as %s merges the layers into one image."
+msgstr "Saving as %s merges the layers into one image."
+
+#: kipaint.c:147
+msgid "The layers will not be kept in that file."
+msgstr "The layers will not be kept in that file."
+
+#: kipaint.c:148 kipaint.c:512
+msgid "Save _as..."
+msgstr "Save _as..."
+
+#: kipaint.c:149
+msgid "_Continue"
+msgstr "_Continue"
+
+#: kipaint.c:151
+msgid "_Don't ask again in this session"
+msgstr "_Don't ask again in this session"
+
+#: kipaint.c:210
+msgid "Save as"
+msgstr "Save as"
+
+#: kipaint.c:214
+msgid ""
+"The extension picks the format: .ora keeps the layers; .png, .jpg, .bmp and ."
+"tiff merge them into one image."
+msgstr ""
+"The extension picks the format: .ora keeps the layers; .png, .jpg, .bmp and ."
+"tiff merge them into one image."
+
+#: kipaint.c:255
+msgid "Export"
+msgstr "Export"
+
+#: kipaint.c:256
+msgid "_Export"
+msgstr "_Export"
+
+#: kipaint.c:259
+msgid ""
+"The extension picks the format: .png, .jpg, .bmp or .tiff. The layers are "
+"merged into the exported file only."
+msgstr ""
+"The extension picks the format: .png, .jpg, .bmp or .tiff. The layers are "
+"merged into the exported file only."
+
+#: kipaint.c:314
+#, c-format
+msgid "Save changes to \"%s\" before closing?"
+msgstr "Save changes to \"%s\" before closing?"
+
+#: kipaint.c:315
+msgid "Close without saving"
+msgstr "Close without saving"
+
+#: kipaint.c:345
+msgid "New image"
+msgstr "New image"
+
+#: kipaint.c:353
+msgid "_Width (px):"
+msgstr "_Width (px):"
+
+#: kipaint.c:354
+msgid "_Height (px):"
+msgstr "_Height (px):"
+
+#: kipaint.c:367
+msgid "Not enough memory for an image of that size."
+msgstr "Not enough memory for an image of that size."
+
+#: kipaint.c:377
+msgid "Open image"
+msgstr "Open image"
+
+#: kipaint.c:381
+msgid "Images"
+msgstr "Images"
+
+#: kipaint.c:387
+msgid "All files"
+msgstr "All files"
+
+#: kipaint.c:464
+msgid "A simple paint program"
+msgstr "A simple paint program"
+
+#: kipaint.c:507
+msgid "_File"
+msgstr "_File"
+
+#: kipaint.c:508
+msgid "_New..."
+msgstr "_New..."
+
+#: kipaint.c:509
+msgid "_Open..."
+msgstr "_Open..."
+
+#: kipaint.c:511
+msgid "_Save"
+msgstr "_Save"
+
+#: kipaint.c:513
+msgid "_Export..."
+msgstr "_Export..."
+
+#: kipaint.c:516
+msgid "_Quit"
+msgstr "_Quit"
+
+#: kipaint.c:518
+msgid "_Edit"
+msgstr "_Edit"
+
+#: kipaint.c:519
+msgid "_Undo"
+msgstr "_Undo"
+
+#: kipaint.c:520
+msgid "_Redo"
+msgstr "_Redo"
+
+#: kipaint.c:522
+msgid "_View"
+msgstr "_View"
+
+#: kipaint.c:523
+msgid "Zoom _in"
+msgstr "Zoom _in"
+
+#: kipaint.c:524
+msgid "Zoom _out"
+msgstr "Zoom _out"
+
+#: kipaint.c:525
+msgid "_Actual size"
+msgstr "_Actual size"
+
+#: kipaint.c:526
+msgid "_Fit to window"
+msgstr "_Fit to window"
+
+#: kipaint.c:528
+msgid "Pixel _grid"
+msgstr "Pixel _grid"
+
+#: kipaint.c:532
+#, no-c-format
+msgid "Shown from 800% zoom up"
+msgstr "Shown from 800% zoom up"
+
+#: kipaint.c:535
+msgid "_Layers panel"
+msgstr "_Layers panel"
+
+#: kipaint.c:540
+msgid "_Layers"
+msgstr "_Layers"
+
+#: kipaint.c:541
+msgid "_New layer"
+msgstr "_New layer"
+
+#: kipaint.c:542
+msgid "_Duplicate layer"
+msgstr "_Duplicate layer"
+
+#: kipaint.c:543
+msgid "De_lete layer"
+msgstr "De_lete layer"
+
+#: kipaint.c:545
+msgid "_Raise layer"
+msgstr "_Raise layer"
+
+#: kipaint.c:546
+msgid "Lo_wer layer"
+msgstr "Lo_wer layer"
+
+#: kipaint.c:548
+msgid "_Help"
+msgstr "_Help"
+
+#: kipaint.c:549
+msgid "_About"
+msgstr "_About"
+
+#: kp_doc.c:18 kp_doc.c:39
+msgid "Background"
+msgstr "Background"
+
+#: kp_io.c:45
+#, c-format
+msgid "The image is too large (%d x %d)."
+msgstr "The image is too large (%d x %d)."
+
+#: kp_io.c:51 kp_ora.c:285 kp_ora.c:405
+msgid "Not enough memory."
+msgstr "Not enough memory."
+
+#: kp_io.c:104
+msgid "Unknown file type. Use .png, .jpg, .bmp or .tiff."
+msgstr "Unknown file type. Use .png, .jpg, .bmp or .tiff."
+
+#: kp_layers_panel.c:189
+#, c-format
+msgid "Layer %u"
+msgstr "Layer %u"
+
+#: kp_layers_panel.c:193
+msgid "Not enough memory for another layer."
+msgstr "Not enough memory for another layer."
+
+#: kp_layers_panel.c:211
+#, c-format
+msgid "%s copy"
+msgstr "%s copy"
+
+#: kp_layers_panel.c:289
+msgid "New layer"
+msgstr "New layer"
+
+#: kp_layers_panel.c:291
+msgid "Delete layer"
+msgstr "Delete layer"
+
+#: kp_layers_panel.c:294
+msgid "Duplicate layer"
+msgstr "Duplicate layer"
+
+#: kp_layers_panel.c:296
+msgid "Raise layer"
+msgstr "Raise layer"
+
+#: kp_layers_panel.c:298
+msgid "Lower layer"
+msgstr "Lower layer"
+
+#: kp_layers_panel.c:301
+msgid "Layers"
+msgstr "Layers"
+
+#: kp_layers_panel.c:303
+msgid "Opacity"
+msgstr "Opacity"
+
+#: kp_ora.c:54
+msgid "The project is too large for an .ora file."
+msgstr "The project is too large for an .ora file."
+
+#: kp_ora.c:216 kp_ora.c:227 kp_ora.c:435
+msgid "Not an OpenRaster file."
+msgstr "Not an OpenRaster file."
+
+#: kp_ora.c:236 kp_ora.c:242 kp_ora.c:274 kp_ora.c:279 kp_ora.c:290
+#: kp_ora.c:307 kp_ora.c:317
+msgid "The file is damaged."
+msgstr "The file is damaged."
+
+#: kp_ora.c:312
+msgid "Unsupported compression in the file."
+msgstr "Unsupported compression in the file."
+
+#: kp_ora.c:376
+msgid "Layer"
+msgstr "Layer"
+
+#: kp_ora.c:393 kp_ora.c:399
+msgid "A layer image is damaged."
+msgstr "A layer image is damaged."
+
+#: kp_ora.c:449
+msgid "The project has no valid image size or layers."
+msgstr "The project has no valid image size or layers."
+
+#: kp_ora.c:453
+#, c-format
+msgid "The project is too large (%d x %d, %u layers)."
+msgstr "The project is too large (%d x %d, %u layers)."
+
+#: kp_ora.c:469
+msgid "A layer image is missing from the file."
+msgstr "A layer image is missing from the file."
+
+#: kp_palette.c:83
+msgid "Edit color"
+msgstr "Edit color"
+
+#: kp_palette.c:97
+msgid "Color 1"
+msgstr "Color 1"
+
+#: kp_palette.c:97
+msgid "Color 2"
+msgstr "Color 2"
+
+#: kp_palette.c:108
+msgid "Left click: color 1. Right click: color 2. Double click: edit."
+msgstr "Left click: color 1. Right click: color 2. Double click: edit."
+
+#: kp_palette.c:112
+msgid ""
+"Color 1 (left button) and color 2 (right button). Click to edit, X swaps "
+"them."
+msgstr ""
+"Color 1 (left button) and color 2 (right button). Click to edit, X swaps "
+"them."
+
+#: kp_toolbox.c:143
+msgid "Size"
+msgstr "Size"
+
+#: kp_toolbox.c:147
+msgid "Size in pixels ([ and ] change it)"
+msgstr "Size in pixels ([ and ] change it)"
+
+#: kp_toolbox.c:152
+msgid "_Transparent"
+msgstr "_Transparent"
+
+#: kp_toolbox.c:153
+msgid "Erase to transparency instead of painting color 2"
+msgstr "Erase to transparency instead of painting color 2"
+
+#: tools/kp_tool_brush.c:81
+msgid "Brush"
+msgstr "Brush"
+
+#: tools/kp_tool_eraser.c:39
+msgid "Eraser"
+msgstr "Eraser"
+
+#: tools/kp_tool_fill.c:106
+msgid "Fill with color"
+msgstr "Fill with color"
+
+#: tools/kp_tool_pencil.c:36
+msgid "Pencil"
+msgstr "Pencil"
+
+#: tools/kp_tool_picker.c:57
+msgid "Pick color"
+msgstr "Pick color"
