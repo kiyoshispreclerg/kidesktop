@@ -25,6 +25,12 @@
  * only (a clock is often wanted bigger or smaller than the rest of the
  * panel, especially stacked over a date line).
  *
+ * The clock never follows panel rotation (handles_rotation): the text
+ * is always upright. On a vertical panel it stacks its lines down the
+ * bar and measure() asks for their height; fitting the text's width
+ * into the bar is the user's side of the bargain (a wider panel, a
+ * smaller font_size=, or a format broken into shorter lines).
+ *
  * Clicking opens xisserve anchored to this widget, with `--calendar` --
  * see clock_on_button(). `cmd=` picks the binary, same as the xisserve
  * widget's own option.
@@ -121,12 +127,22 @@ static int clock_split_lines(const char *text, char *copy, size_t copysz, const 
  * isn't second-guessed by the multi-line fit (a size too big for the
  * lines it has to stack will visibly overflow, which is the honest
  * feedback that the panel needs to be thicker). */
-static double clock_line_size(const ClockPriv *cp, const Panel *p, int thickness, int n_lines)
+static int clock_vertical(const PanelWidget *w)
+{
+    return w->panel->edge == EDGE_LEFT || w->panel->edge == EDGE_RIGHT;
+}
+
+static double clock_line_size(const ClockPriv *cp, const Panel *p, int thickness, int n_lines, int vertical)
 {
     if (cp->font_size > 0) {
         return cp->font_size;
     }
     double size = panel_text_size(p);
+    if (vertical) {
+        /* Lines stack along the bar, not across it: no shrink-to-fit
+         * the thickness, the length asked for grows instead. */
+        return size;
+    }
     if (n_lines > 1) {
         double fit = (double)thickness / n_lines * 0.78;
         if (fit < size) {
@@ -228,8 +244,22 @@ static void clock_measure(PanelWidget *w, int cross_axis, int *out_len, int *out
     char copy[sizeof(cp->text)];
     const char *lines[CLOCK_MAX_LINES];
     int n_lines = clock_split_lines(sample, copy, sizeof(copy), lines);
-    double size = clock_line_size(cp, p, cross_axis, n_lines);
+    int vertical = clock_vertical(w);
+    double size = clock_line_size(cp, p, cross_axis, n_lines, vertical);
 
+    if (vertical) {
+        /* Main axis is the bar's height: the stacked lines' height,
+         * plus the same end padding the horizontal width gets. */
+        double total_h = 0;
+        for (int i = 0; i < n_lines; i++) {
+            double th = 0;
+            pango_text_extents_panel(p->cr, lines[i], size, 0, NULL, &th, p);
+            total_h += th > 0 ? th : size;
+        }
+        *out_len = (int)(total_h + 0.999) + 16;
+        *out_min_len = *out_len;
+        return;
+    }
     double widest = 0;
     for (int i = 0; i < n_lines; i++) {
         double tw;
@@ -296,7 +326,10 @@ static void clock_paint(PanelWidget *w, cairo_t *cr)
     char copy[sizeof(cp->text)];
     const char *lines[CLOCK_MAX_LINES];
     int n_lines = clock_split_lines(cp->text, copy, sizeof(copy), lines);
-    double size = clock_line_size(cp, p, height, n_lines);
+    /* Size by thickness on a horizontal bar (lines shrink to stack
+     * across it); full size on a vertical one, where the physical
+     * height is the slot length the lines stack down. */
+    double size = clock_line_size(cp, p, w->thickness, n_lines, clock_vertical(w));
     double band = (double)height / n_lines;
 
     for (int i = 0; i < n_lines; i++) {
@@ -342,4 +375,5 @@ const PanelWidgetOps clock_ops = {
     .on_button = clock_on_button,
     .on_tick = clock_on_tick,
     .get_tooltip = clock_get_tooltip,
+    .handles_rotation = 1, /* text always upright -- see file comment */
 };

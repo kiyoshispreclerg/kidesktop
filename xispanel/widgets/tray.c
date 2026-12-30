@@ -31,6 +31,12 @@
  * laid out, in the order xispanel-tray.conf gives them (edited in
  * kiconf's Paineis tab; sni.c owns that state).
  *
+ * Icons are always drawn upright (handles_rotation): the grid follows
+ * the panel's orientation -- along the bar on a horizontal panel, down
+ * it on a vertical one, rows= bands across the thickness either way.
+ * Grid logic stays in main/cross-axis coordinates; paint and the
+ * input callbacks convert to/from the physical rect at the boundary.
+ *
  * Hidden items: when any exist, a half-slot chevron at the leading
  * edge says so. Clicking it expands the tray to every item (hidden
  * ones in their configured places) for as long as the pointer stays
@@ -147,6 +153,24 @@ static void tray_layout(PanelWidget *w, int *out_icon_px, int *out_slot, int *ou
     *out_rows = rows;
 }
 
+static int tray_vertical(const PanelWidget *w)
+{
+    return w->panel->edge == EDGE_LEFT || w->panel->edge == EDGE_RIGHT;
+}
+
+/* Physical local coordinates (what on_button/hover/tooltip deliver to
+ * a handles_rotation widget) into the grid's main/cross-axis space. */
+static void tray_to_main_cross(const PanelWidget *w, int local_x, int local_y, int *main_pos, int *cross_pos)
+{
+    if (tray_vertical(w)) {
+        *main_pos = local_y;
+        *cross_pos = local_x;
+    } else {
+        *main_pos = local_x;
+        *cross_pos = local_y;
+    }
+}
+
 /* Items in configured display order (xispanel-tray.conf, via sni.c):
  * position in the grid -> item index. Collapsed, only the visible
  * ones; expanded, every item in its configured place. */
@@ -172,9 +196,8 @@ static int tray_arrow_w(int slot)
 /* Cross-axis offset of column `col`: the last column, when it holds
  * fewer than `rows` icons, is centered across the thickness rather
  * than top-aligned. Full columns (and a count that divides evenly)
- * get 0. In the widget's local coordinates this is always the y
- * axis -- the panel transform maps it to the screen's vertical on a
- * horizontal panel and horizontal on a vertical one. */
+ * get 0. A cross-axis offset: screen-vertical on a horizontal
+ * panel, screen-horizontal on a vertical one. */
 static int tray_col_offset(int n, int rows, int slot, int col)
 {
     int rem = rows > 0 ? n % rows : 0;
@@ -209,36 +232,52 @@ static void tray_paint(PanelWidget *w, cairo_t *cr)
     int n = tray_display_count(w);
     int arrow_w = tray_arrow_w(slot);
     int hover_local_x, hover_local_y;
-    int hovered = (panel_widget_hover_local_x(w, &hover_local_x) && panel_widget_hover_local_y(w, &hover_local_y))
-                      ? tray_hit_test(hover_local_x - arrow_w, hover_local_y, icon_px, slot, pad, rows, n)
-                      : -1;
+    int hover_main = -1, hover_cross = -1;
+    int have_hover = panel_widget_hover_local_x(w, &hover_local_x) && panel_widget_hover_local_y(w, &hover_local_y);
+    if (have_hover) {
+        tray_to_main_cross(w, hover_local_x, hover_local_y, &hover_main, &hover_cross);
+    }
+    int hovered = have_hover ? tray_hit_test(hover_main - arrow_w, hover_cross, icon_px, slot, pad, rows, n) : -1;
+    int vertical = tray_vertical(w);
     if (arrow_w > 0) {
         /* Chevron in the panel foreground, centered across the
-         * thickness: pointing toward the icons collapsed, back
-         * toward the leading edge expanded. Local +x is along the
-         * panel, so the panel transform orients it on any edge. */
+         * thickness, pointing along the bar (see dir below). */
         TrayPriv *tp = w->priv;
-        double cx = ox + arrow_w / 2.0;
-        double cy = oy + w->thickness / 2.0;
+        /* Chevron cell: arrow_w along the bar, full thickness across;
+         * its point runs along the main axis, down a vertical bar. */
+        double cmain = arrow_w / 2.0;
+        double ccross = w->thickness / 2.0;
         double a = icon_px * 0.18;
         double dir = tp->expanded ? 1 : -1;
-        if (panel_widget_hover_local_x(w, &hover_local_x) && hover_local_x < arrow_w)
-            widget_paint_hover_cell(w, cr, ox, oy, arrow_w, w->thickness);
+        if (have_hover && hover_main < arrow_w)
+            widget_paint_hover_cell(w, cr, ox, oy, vertical ? w->thickness : arrow_w,
+                                    vertical ? arrow_w : w->thickness);
         cairo_set_source_rgb(cr, w->panel->fg_r, w->panel->fg_g, w->panel->fg_b);
         cairo_set_line_width(cr, icon_px * 0.09 > 1.5 ? icon_px * 0.09 : 1.5);
         cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
         cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
-        cairo_move_to(cr, cx - dir * a * 0.6, cy - a);
-        cairo_line_to(cr, cx + dir * a * 0.6, cy);
-        cairo_line_to(cr, cx - dir * a * 0.6, cy + a);
+        const double pts[3][2] = {{cmain - dir * a * 0.6, ccross - a},
+                                  {cmain + dir * a * 0.6, ccross},
+                                  {cmain - dir * a * 0.6, ccross + a}};
+        for (int i = 0; i < 3; i++) {
+            double px = ox + (vertical ? pts[i][1] : pts[i][0]);
+            double py = oy + (vertical ? pts[i][0] : pts[i][1]);
+            if (i == 0) {
+                cairo_move_to(cr, px, py);
+            } else {
+                cairo_line_to(cr, px, py);
+            }
+        }
         cairo_stroke(cr);
     }
     for (int i = 0; i < n; i++) {
         int item = tray_display_item(w, i);
         int col = i / rows;
         int row = i % rows;
-        int bx = ox + arrow_w + pad + col * slot;
-        int by = oy + pad + tray_col_offset(n, rows, slot, col) + row * slot;
+        int bmain = arrow_w + pad + col * slot;
+        int bcross = pad + tray_col_offset(n, rows, slot, col) + row * slot;
+        int bx = ox + (vertical ? bcross : bmain);
+        int by = oy + (vertical ? bmain : bcross);
         if (i == hovered) {
             widget_paint_hover_cell(w, cr, bx, by, icon_px, icon_px);
         }
@@ -302,15 +341,23 @@ static int tray_get_tooltip(PanelWidget *w, int local_x, char *buf, size_t bufsz
      * appeared no matter what the item's title said. The fallback for a
      * hover position we don't have has to sit *inside* a row band for the
      * same reason, so it's pad (row 0's top edge), not 0. */
-    int local_y;
-    if (!panel_widget_hover_local_y(w, &local_y)) {
-        if (rows > 1) {
-            return 0; /* multi-row grid: no way to tell which row without the pointer's y */
-        }
-        local_y = pad;
+    /* local_x is physical x; the pointer's physical y comes from the
+     * hover state. Convert both into main/cross before hit-testing. */
+    int phys_y;
+    int have_y = panel_widget_hover_local_y(w, &phys_y);
+    if (!have_y && (rows > 1 || tray_vertical(w))) {
+        /* Multi-row: no way to tell which row without the pointer's
+         * position. Vertical: local_x alone is the cross axis, the
+         * main-axis position lives in the hover's y. */
+        return 0;
+    }
+    int main_pos, cross_pos;
+    tray_to_main_cross(w, local_x, have_y ? phys_y : pad, &main_pos, &cross_pos);
+    if (!have_y) {
+        cross_pos = pad; /* fallback sits inside row 0's band, see above */
     }
     int arrow_w = tray_arrow_w(slot);
-    int idx = tray_hit_test(local_x - arrow_w, local_y, icon_px, slot, pad, rows, tray_display_count(w));
+    int idx = tray_hit_test(main_pos - arrow_w, cross_pos, icon_px, slot, pad, rows, tray_display_count(w));
     if (idx < 0) {
         return 0;
     }
@@ -345,8 +392,10 @@ static void tray_wait_button_release(int button)
     }
 }
 
-static int tray_on_button(PanelWidget *w, int button, int local_x, int local_y, int root_x, int root_y)
+static int tray_on_button(PanelWidget *w, int button, int phys_x, int phys_y, int root_x, int root_y)
 {
+    int local_x, local_y; /* main/cross, as the grid logic speaks */
+    tray_to_main_cross(w, phys_x, phys_y, &local_x, &local_y);
     int icon_px, slot, pad, rows;
     tray_layout(w, &icon_px, &slot, &pad, &rows);
     int arrow_w = tray_arrow_w(slot);
@@ -424,4 +473,5 @@ const PanelWidgetOps tray_ops = {
     .on_tick = tray_on_tick,
     .get_tooltip = tray_get_tooltip,
     .key_item = tray_key_item,
+    .handles_rotation = 1, /* icons upright, grid follows the bar */
 };

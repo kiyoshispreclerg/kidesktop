@@ -40,4 +40,7 @@ const PanelWidgetOps spacer_ops = {
     .paint = spacer_paint,
     .on_button = NULL,
     .on_tick = NULL,
+    /* Nothing to rotate: a gap is a gap in any orientation, and
+     * measure() already reports main-axis length either way. */
+    .handles_rotation = 1,
 };

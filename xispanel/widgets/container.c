@@ -138,7 +138,7 @@ static void container_paint(PanelWidget *w, cairo_t *cr)
     /* Keep the slot highlighted the whole time the popup is up, not just
      * while hovered -- it's the one bar element "in use" right now. */
     if (open) {
-        widget_paint_hover_rect(w, cr, 0, w->len);
+        widget_paint_hover_cell(w, cr, ox, oy, owidth, oheight);
     } else {
         widget_paint_hover_bg(w, cr);
     }
@@ -154,20 +154,12 @@ static void container_paint(PanelWidget *w, cairo_t *cr)
         xis_icon_draw_scaled(cr, themed, ox + (owidth - icon_px) / 2.0, oy + (oheight - icon_px) / 2.0, icon_px);
         return;
     }
-    /* The chevron is drawn in the widget's *content* frame, which
-     * panel_paint_content() rotates by p->rotate -- so the screen-space
-     * "away from the bar" direction has to be un-rotated into that frame
-     * first, then read back as the edge whose chevron points that way. */
-    int ax = (p->edge == EDGE_LEFT) ? 1 : (p->edge == EDGE_RIGHT) ? -1 : 0;
-    int ay = (p->edge == EDGE_TOP) ? 1 : (p->edge == EDGE_BOTTOM) ? -1 : 0;
-    for (int r = 0; r < p->rotate; r += 90) {
-        int nx = ay, ny = -ax; /* one quarter turn back */
-        ax = nx;
-        ay = ny;
-    }
-    enum edge e = (ay > 0) ? EDGE_TOP : (ay < 0) ? EDGE_BOTTOM : (ax > 0) ? EDGE_LEFT : EDGE_RIGHT;
+    /* handles_rotation: paint() is in physical space, so the panel's
+     * own edge already says which way is "away from the bar" (into the
+     * screen, where the popup opens) -- no rotate_hint needed. */
     double size = w->thickness * 0.34;
-    draw_chevron(cr, ox + owidth / 2.0, oy + oheight / 2.0, size, e, open, p->fg_r, p->fg_g, p->fg_b, p->fg_a);
+    draw_chevron(cr, ox + owidth / 2.0, oy + oheight / 2.0, size, p->edge, open, p->fg_r, p->fg_g, p->fg_b,
+                 p->fg_a);
 }
 
 static int container_get_tooltip(PanelWidget *w, int local_x, char *buf, size_t bufsz, int *anchor_x, int *anchor_w,
@@ -216,4 +208,7 @@ const PanelWidgetOps container_ops = {
     .paint = container_paint,
     .on_button = container_on_button,
     .get_tooltip = container_get_tooltip,
+    /* Icon/chevron stay upright; the chevron points into the screen
+     * by panel edge alone, whatever rotate= says. */
+    .handles_rotation = 1,
 };

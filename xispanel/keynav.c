@@ -132,14 +132,22 @@ void keynav_item_name(const KeyNavItem *it, int index_in_widget, char *buf, size
         char tip[256];
         int ax = 0, aw = 0, closable = 0;
         void *ctx = NULL;
-        /* tray/pager pick the row from the hover's cross position */
+        /* tray/pager pick the row from the hover's cross position.
+         * it->x/it->y are main/cross; a handles_rotation widget on a
+         * vertical bar expects physical x/y, so swap for it. */
         Panel *p = w->panel;
         PanelWidget *saved_w = p->hover_widget;
         int saved_x = p->hover_local_x, saved_y = p->hover_local_y;
+        int cx = it->x + it->len / 2, cy = it->y + it->thick / 2;
+        if (w->ops->handles_rotation && (p->edge == EDGE_LEFT || p->edge == EDGE_RIGHT)) {
+            int t = cx;
+            cx = cy;
+            cy = t;
+        }
         p->hover_widget = w;
-        p->hover_local_x = it->x + it->len / 2;
-        p->hover_local_y = it->y + it->thick / 2;
-        int ok = w->ops->get_tooltip(w, it->x + it->len / 2, tip, sizeof(tip), &ax, &aw, &closable, &ctx);
+        p->hover_local_x = cx;
+        p->hover_local_y = cy;
+        int ok = w->ops->get_tooltip(w, cx, tip, sizeof(tip), &ax, &aw, &closable, &ctx);
         p->hover_widget = saved_w;
         p->hover_local_x = saved_x;
         p->hover_local_y = saved_y;
