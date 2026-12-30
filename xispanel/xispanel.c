@@ -102,7 +102,7 @@
 #include <unistd.h>
 #include "../shared/xis_safefile.h"
 
-#define XISPANEL_VERSION "0.9.6"
+#define XISPANEL_VERSION "0.9.7"
 #define MAX_PANELS 8
 #define LINE_MAX_LEN 2048
 /* 128KB, not 4KB: GET_NOTIFICATIONS can hand back up to NOTIFD_MAX (50)
@@ -155,6 +155,8 @@ static Panel *g_open_container = NULL;
 static int g_edit_active = 0;
 static Panel *g_edit_origin = NULL;
 static Window g_edit_bar_win[XIS_MAX_OUTPUTS]; /* central apply/cancel/config window, one per output */
+static char g_edit_bar_output[XIS_MAX_OUTPUTS][64]; /* output that copy's + creates on (edid id or name; "*" only for the no-RandR fallback on an output=* origin) */
+static char g_edit_bar_name[XIS_MAX_OUTPUTS][64];   /* that output's connector name, "" when unknown (fallback) */
 static int g_edit_bar_n = 0;                   /* how many of those are live */
 static Window g_edit_handle_win[MAX_PANELS]; /* per-panel move handle, by g_panels index */
 static Window g_edit_close_win[MAX_PANELS];  /* per-panel remove (trash) button, ditto */
@@ -4026,20 +4028,23 @@ static void edit_place_handle(Panel *p)
     }
 }
 
-/* First edge with no panel on it, for the + button, or -1 when all
- * four are taken. A panel occupies its edge within its output scope:
- * an output=* panel blocks that edge everywhere, a per-output panel
- * only on its own output (and everywhere for a new output=* panel).
- * Removed-marked panels and containers don't block. The new panel
- * inherits the origin panel's output, so it is born on the screen
- * edit mode was entered from and can be dragged across monitors
- * exactly like the origin could. */
-static int edit_free_edge(void)
+/* First edge with no panel on it, for the + button of bar copy
+ * `bar`, or -1 when all four are taken on that copy's output. Only
+ * the + is per-monitor: it creates the new panel on the output whose
+ * bar was clicked, so occupancy is judged there -- an output=* panel
+ * blocks its edge everywhere, a per-output panel only on its own
+ * output (matched by either spelling, edid id or connector name).
+ * The fallback copy (no RandR outputs) keeps the origin panel's
+ * output, so on an output=* origin the new panel is output=* too and
+ * any panel blocks its edge. Removed-marked panels and containers
+ * don't block. */
+static int edit_free_edge(int bar)
 {
-    if (!g_edit_origin) {
+    if (bar < 0 || bar >= g_edit_bar_n) {
         return -1;
     }
-    const char *out = g_edit_origin->output;
+    const char *out = g_edit_bar_output[bar];
+    const char *name = g_edit_bar_name[bar];
     static const enum edge order[4] = {EDGE_BOTTOM, EDGE_TOP, EDGE_LEFT, EDGE_RIGHT};
     for (int k = 0; k < 4; k++) {
         int taken = 0;
@@ -4048,7 +4053,8 @@ static int edit_free_edge(void)
             if (!q->in_use || q->mode == MODE_CONTAINER || g_edit_removed[i] || q->edge != order[k]) {
                 continue;
             }
-            if (strcmp(out, "*") == 0 || strcmp(q->output, "*") == 0 || strcmp(q->output, out) == 0) {
+            if (strcmp(out, "*") == 0 || strcmp(q->output, "*") == 0 ||
+                strcmp(q->output, out) == 0 || (name[0] && strcmp(q->output, name) == 0)) {
                 taken = 1;
             }
         }
@@ -4059,9 +4065,9 @@ static int edit_free_edge(void)
     return -1;
 }
 
-static int edit_can_add_panel(void)
+static int edit_can_add_panel(int bar)
 {
-    if (edit_free_edge() < 0) {
+    if (edit_free_edge(bar) < 0) {
         return 0;
     }
     for (int i = 0; i < MAX_PANELS; i++) {
@@ -4084,24 +4090,29 @@ static int edit_bar_h(void)
 }
 
 /* Central window, one per output, centered on each screen: check
- * (apply), plus (new panel), wrench (kiconf), cross (cancel). Every
- * copy is live and paints the same state -- the plus dims on all of
- * them when every edge is taken. Edge occupancy keeps the origin
- * panel's output scope whichever copy is clicked, so the + always
- * creates the same panel the dimming promised. */
-static int edit_is_bar_window(Window win)
+ * (apply), plus (new panel), wrench (kiconf), cross (cancel).
+ * Apply/wrench/cancel are one action whichever copy is clicked;
+ * only the plus is per-monitor -- it creates the panel on that
+ * copy's output, and dims per copy, by that output's free edges. */
+static int edit_bar_index(Window win)
 {
     for (int i = 0; i < g_edit_bar_n; i++) {
         if (win == g_edit_bar_win[i]) {
-            return 1;
+            return i;
         }
     }
-    return 0;
+    return -1;
 }
 
-static void edit_paint_one_bar(Window win)
+static int edit_is_bar_window(Window win)
+{
+    return edit_bar_index(win) >= 0;
+}
+
+static void edit_paint_one_bar(int bar)
 {
     Panel *p = g_edit_origin;
+    Window win = g_edit_bar_win[bar];
     int w = edit_bar_w(), h = edit_bar_h();
     edit_paint_bg(p, win, w, h);
     cairo_surface_t *surf = cairo_xlib_surface_create(g_dpy, win, p->visual, w, h);
@@ -4126,7 +4137,7 @@ static void edit_paint_one_bar(Window win)
             cairo_line_to(cr, bx + c + 12, by + c - 10);
             cairo_stroke(cr);
         } else if (i == 1) { /* plus: new empty panel on a free edge */
-            double alpha = edit_can_add_panel() ? 1.0 : 0.3;
+            double alpha = edit_can_add_panel(bar) ? 1.0 : 0.3; /* per copy: this output's free edges */
             cairo_set_source_rgba(cr, p->fg_r, p->fg_g, p->fg_b, alpha);
             cairo_move_to(cr, bx + c - 11, by + c);
             cairo_line_to(cr, bx + c + 11, by + c);
@@ -4159,7 +4170,7 @@ static void edit_paint_bar(void)
         return;
     }
     for (int i = 0; i < g_edit_bar_n; i++) {
-        edit_paint_one_bar(g_edit_bar_win[i]);
+        edit_paint_one_bar(i);
     }
     XFlush(g_dpy);
 }
@@ -4184,6 +4195,8 @@ static void edit_mode_teardown(void)
     for (int i = 0; i < g_edit_bar_n; i++) {
         XDestroyWindow(g_dpy, g_edit_bar_win[i]);
         g_edit_bar_win[i] = None;
+        g_edit_bar_output[i][0] = '\0';
+        g_edit_bar_name[i][0] = '\0';
     }
     g_edit_bar_n = 0;
     for (int i = 0; i < MAX_PANELS; i++) {
@@ -4222,17 +4235,19 @@ static void edit_create_handles(int i, Panel *p)
 }
 
 /* The bar's + button: an empty panel (alloc_panel defaults: pct=100,
- * thickness=32, mode=dock, central theme) on the first free edge,
- * inheriting the origin panel's output. Named like kiconf's new-panel
+ * thickness=32, mode=dock, central theme) on the first free edge of
+ * the output whose bar copy was clicked -- born on that monitor, not
+ * the origin's and not output=* (the no-RandR fallback copy keeps
+ * the origin's output, "*" included). Named like kiconf's new-panel
  * default ("novo-painel", then -2, -3, ... without colliding). A side
  * edge births it rotated by the same rule a drag there would apply
  * from an unadjusted rotate= (right 90, left 270); entry_rotate stays
  * 0 so later drags keep following that rule instead of latching.
  * Memory-only until apply appends its PANEL line; cancel's reload
  * deactivates it with everything else. */
-static void edit_add_panel(void)
+static void edit_add_panel(int bar)
 {
-    int edge = edit_free_edge();
+    int edge = edit_free_edge(bar);
     if (edge < 0 || !g_edit_origin) {
         return;
     }
@@ -4247,7 +4262,7 @@ static void edit_add_panel(void)
             break;
         }
     }
-    Panel *p = alloc_panel(name, g_edit_origin->output);
+    Panel *p = alloc_panel(name, g_edit_bar_output[bar]);
     if (!p) {
         return; /* MAX_PANELS reached; the + was dimmed for this too */
     }
@@ -4308,10 +4323,14 @@ void panel_edit_mode_enter(Panel *origin)
     }
     /* One bar centered on every output, not just the origin's, so
      * apply/cancel/+ are reachable from whichever screen the user is
-     * looking at. Mirrored outputs share a rectangle and get one bar
-     * between them. No RandR outputs at all (extension missing):
-     * fall back to the origin panel's own rectangle, as before. A
-     * hotplug mid-edit reloads every panel and tears edit mode down
+     * looking at. Each copy remembers its output: its + creates the
+     * new panel there (stable edid id when there is one, like a
+     * cross-monitor drag saves) and dims by that output's edges.
+     * Mirrored outputs share a rectangle and get one bar between
+     * them -- the first enumerated one's, whose output its + then
+     * creates on. No RandR outputs at all (extension missing): fall
+     * back to the origin panel's own rectangle and output, as
+     * before. A hotplug mid-edit reloads every panel and tears edit mode down
      * with it (reload_all_panels), so the set never needs updating
      * while the mode is up. */
     int bw = edit_bar_w(), bh = edit_bar_h();
@@ -4341,10 +4360,18 @@ void panel_edit_mode_enter(Panel *origin)
         seen[n_seen].w = ow;
         seen[n_seen].h = oh;
         n_seen++;
+        snprintf(g_edit_bar_output[g_edit_bar_n], sizeof(g_edit_bar_output[0]), "%.63s",
+                 outs[i].id[0] ? outs[i].id : outs[i].name);
+        snprintf(g_edit_bar_name[g_edit_bar_n], sizeof(g_edit_bar_name[0]), "%.63s", outs[i].name);
         g_edit_bar_win[g_edit_bar_n++] =
             edit_create_window(origin, ox + (ow - bw) / 2, oy + (oh - bh) / 2, bw, bh);
     }
     if (g_edit_bar_n == 0) {
+        snprintf(g_edit_bar_output[0], sizeof(g_edit_bar_output[0]), "%s", origin->output);
+        if (!panel_resolve_output_name(origin->output, g_edit_bar_name[0],
+                                       sizeof(g_edit_bar_name[0]))) {
+            g_edit_bar_name[0][0] = '\0';
+        }
         g_edit_bar_win[g_edit_bar_n++] = edit_create_window(
             origin, origin->out_x + (origin->out_w - bw) / 2,
             origin->out_y + (origin->out_h - bh) / 2, bw, bh);
@@ -5101,6 +5128,7 @@ static void edit_panel_drag_motion(Panel *p, int root_x, int root_y)
     panel_refloat(p);
     edit_place_handle(p);
     edit_paint_handle(p, g_edit_handle_win[edit_panel_index(p)]);
+    edit_paint_bar(); /* edge occupancy changed: per-copy + dimming follows */
 }
 
 /* Size-button drag: absolute from the press point, so the button
@@ -5213,6 +5241,7 @@ static int edit_handle_event(const XEvent *ev)
                          g_edit_saved_output);
                 panel_refloat(g_edit_drag_panel);
                 edit_place_handle(g_edit_drag_panel);
+                edit_paint_bar(); /* occupancy reverted with the panel */
             }
             if (g_edit_size_panel) {
                 g_edit_size_panel->thickness_cfg = g_edit_saved_thickness;
@@ -5263,7 +5292,7 @@ static int edit_handle_event(const XEvent *ev)
                 if (i == 0) {
                     edit_apply();
                 } else if (i == 1) {
-                    edit_add_panel();
+                    edit_add_panel(edit_bar_index(win)); /* + acts on this copy's output */
                 } else if (i == 2) {
                     run_detached("kiconf --tab Paineis");
                 } else {
