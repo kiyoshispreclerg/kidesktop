@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: kitask\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-25 12:46-0300\n"
+"POT-Creation-Date: 2026-12-30 19:40+0000\n"
 "PO-Revision-Date: 2026-10-17 10:30-0300\n"
 "Last-Translator: Kiyoshi Spreclerg\n"
 "Language-Team: none\n"
@@ -15,30 +15,30 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n > 1);\n"
 
-#: kitask.c:76 tsk_pie.c:316
+#: kitask.c:77 tsk_pie.c:316
 #, c-format
 msgid "%d process"
 msgid_plural "%d processes"
 msgstr[0] "%d processo"
 msgstr[1] "%d processos"
 
-#: kitask.c:77
+#: kitask.c:78
 #, c-format
 msgid "%d of %d process"
 msgid_plural "%d of %d processes"
 msgstr[0] "%d de %d processo"
 msgstr[1] "%d de %d processos"
 
-#: kitask.c:79
+#: kitask.c:80
 #, c-format
 msgid "%s    CPU %.0f%%    RAM %s of %s%s"
 msgstr "%s    CPU %.0f%%    RAM %s de %s%s"
 
-#: kitask.c:80
+#: kitask.c:81
 msgid "    (updates paused)"
 msgstr "    (atualização pausada)"
 
-#: kitask.c:85
+#: kitask.c:86
 #, c-format
 msgid ""
 "RAM in use: %s (total - available, the kernel's estimate of what can't be "
@@ -55,95 +55,95 @@ msgstr ""
 "a memória do próprio kernel não pertence a nenhum processo.\n"
 "Clique duplo para ver um gráfico do que usa a CPU ou a RAM"
 
-#: kitask.c:280
+#: kitask.c:281
 msgid "Process list and system monitor for KiDesktop"
 msgstr "Lista de processos e monitor do sistema do KiDesktop"
 
-#: kitask.c:307
+#: kitask.c:308
 msgid "_File"
 msgstr "_Arquivo"
 
-#: kitask.c:308
+#: kitask.c:309
 msgid "_Quit"
 msgstr "_Sair"
 
-#: kitask.c:310
+#: kitask.c:311
 msgid "_View"
 msgstr "_Exibir"
 
-#: kitask.c:311
+#: kitask.c:312
 msgid "Show _Graphs"
 msgstr "Mostrar _gráficos"
 
-#: kitask.c:316 tsk_prefs.c:553
+#: kitask.c:317 tsk_prefs.c:582
 msgid "_Columns"
 msgstr "_Colunas"
 
-#: kitask.c:320
+#: kitask.c:321
 msgid "_Refresh Now"
 msgstr "_Atualizar agora"
 
-#: kitask.c:321
+#: kitask.c:322
 msgid "_Pause Updates"
 msgstr "_Pausar atualização"
 
-#: kitask.c:326
+#: kitask.c:327
 msgid "CPU Usage _Chart..."
 msgstr "Gráfico de uso de _CPU..."
 
-#: kitask.c:328
+#: kitask.c:329
 msgid "_RAM Usage Chart..."
 msgstr "Gráfico de uso de _RAM..."
 
-#: kitask.c:331
+#: kitask.c:332
 msgid "_Settings..."
 msgstr "_Configurações..."
 
-#: kitask.c:333
+#: kitask.c:334
 msgid "_Process"
 msgstr "_Processo"
 
-#: kitask.c:336 tsk_actions.c:290
+#: kitask.c:337 tsk_actions.c:284
 msgid "_Details"
 msgstr "_Detalhes"
 
-#: kitask.c:337 tsk_actions.c:291
+#: kitask.c:338 tsk_actions.c:285
 msgid "_Switch to Window"
 msgstr "_Ir para a janela"
 
-#: kitask.c:341 tsk_actions.c:295
+#: kitask.c:342 tsk_actions.c:289
 msgid "_End (SIGTERM)"
 msgstr "_Terminar (SIGTERM)"
 
-#: kitask.c:341 tsk_actions.c:296
+#: kitask.c:342 tsk_actions.c:290
 msgid "_Kill (SIGKILL)"
 msgstr "_Matar (SIGKILL)"
 
-#: kitask.c:341 tsk_actions.c:297
+#: kitask.c:342 tsk_actions.c:291
 msgid "_Pause (SIGSTOP)"
 msgstr "_Pausar (SIGSTOP)"
 
-#: kitask.c:342 tsk_actions.c:298
+#: kitask.c:343 tsk_actions.c:292
 msgid "Co_ntinue (SIGCONT)"
 msgstr "Co_ntinuar (SIGCONT)"
 
-#: kitask.c:348 tsk_actions.c:312
+#: kitask.c:349 tsk_actions.c:306
 msgid "Change _Priority..."
 msgstr "Alterar _prioridade..."
 
-#: kitask.c:350
+#: kitask.c:351
 msgid "_Help"
 msgstr "Aj_uda"
 
-#: kitask.c:351
+#: kitask.c:352
 msgid "_About"
 msgstr "_Sobre"
 
-#: kitask.c:419
+#: kitask.c:431
 msgid "Clear"
 msgstr "Limpar"
 
-#: kitask.c:420
+#: kitask.c:432
 msgid ""
 "Filter by name, command line, user, window title or PID (Ctrl+F).\n"
 "Separate several with | or , to show any of them: kiplay|kitask"
@@ -152,27 +152,27 @@ msgstr ""
 "(Ctrl+F).\n"
 "Separe vários com | ou , para mostrar qualquer um deles: kiplay|kitask"
 
-#: kitask.c:422
+#: kitask.c:434
 msgid "Filter processes"
 msgstr "Filtrar processos"
 
-#: kitask.c:430
+#: kitask.c:442
 msgid "All processes"
 msgstr "Todos os processos"
 
-#: kitask.c:431
+#: kitask.c:443
 msgid "My processes"
 msgstr "Meus processos"
 
-#: kitask.c:432
+#: kitask.c:444
 msgid "With windows"
 msgstr "Com janelas"
 
-#: kitask.c:434
+#: kitask.c:446
 msgid "Which processes"
 msgstr "Quais processos"
 
-#: kitask.c:464
+#: kitask.c:476
 #, c-format
 msgid ""
 "kitask %s - process list and system monitor\n"
@@ -189,115 +189,111 @@ msgstr ""
 "  -h, --help           mostra esta ajuda\n"
 "  -v, --version        mostra a versão\n"
 
-#: kitask.c:500
+#: kitask.c:512
 msgid "Processes - kitask"
 msgstr "Processos - kitask"
 
-#: tsk_actions.c:41
+#: tsk_actions.c:42
 msgid "End"
 msgstr "Terminar"
 
-#: tsk_actions.c:41
+#: tsk_actions.c:42
 msgid "Kill"
 msgstr "Matar"
 
-#: tsk_actions.c:41
+#: tsk_actions.c:42
 msgid "Pause"
 msgstr "Pausar"
 
-#: tsk_actions.c:48
+#: tsk_actions.c:49
 #, c-format
 msgid "Kill \"%s\" (PID %d)?"
 msgstr "Matar \"%s\" (PID %d)?"
 
-#: tsk_actions.c:49
+#: tsk_actions.c:50
 #, c-format
 msgid "End \"%s\" (PID %d)?"
 msgstr "Terminar \"%s\" (PID %d)?"
 
-#: tsk_actions.c:50
+#: tsk_actions.c:51
 #, c-format
 msgid "Pause \"%s\" (PID %d)?"
 msgstr "Pausar \"%s\" (PID %d)?"
 
-#: tsk_actions.c:52
+#: tsk_actions.c:53
 #, c-format
 msgid "Kill %u process?"
 msgid_plural "Kill %u processes?"
 msgstr[0] "Matar %u processo?"
 msgstr[1] "Matar %u processos?"
 
-#: tsk_actions.c:53
+#: tsk_actions.c:54
 #, c-format
 msgid "End %u process?"
 msgid_plural "End %u processes?"
 msgstr[0] "Terminar %u processo?"
 msgstr[1] "Terminar %u processos?"
 
-#: tsk_actions.c:54
+#: tsk_actions.c:55
 #, c-format
 msgid "Pause %u process?"
 msgid_plural "Pause %u processes?"
 msgstr[0] "Pausar %u processo?"
 msgstr[1] "Pausar %u processos?"
 
-#: tsk_actions.c:60
+#: tsk_actions.c:61
 msgid "The process stops at once and can't save anything."
 msgstr "O processo para na hora e não consegue salvar nada."
 
-#: tsk_actions.c:61
+#: tsk_actions.c:62
 msgid "The process is asked to quit; most programs save and exit."
 msgstr ""
 "O processo recebe um pedido para sair; a maioria dos programas salva e fecha."
 
-#: tsk_actions.c:62
+#: tsk_actions.c:63
 msgid "The process stops running until it gets Continue."
 msgstr "O processo para de executar até receber Continuar."
 
-#: tsk_actions.c:85
+#: tsk_actions.c:86
 msgid "You don't have permission, and pkexec isn't installed to ask for it."
 msgstr "Você não tem permissão, e o pkexec não está instalado para pedi-la."
 
-#: tsk_actions.c:91
+#: tsk_actions.c:92
 msgid "You don't have permission. Try again as administrator?"
 msgstr "Você não tem permissão. Tentar de novo como administrador?"
 
-#: tsk_actions.c:92
+#: tsk_actions.c:93
 msgid "Try as _Administrator"
 msgstr "Tentar como _administrador"
 
-#: tsk_actions.c:105
-msgid "Couldn't run pkexec"
-msgstr "Não foi possível executar o pkexec"
-
-#: tsk_actions.c:137
+#: tsk_actions.c:133
 msgid "Couldn't send the signal"
 msgstr "Não foi possível enviar o sinal"
 
-#: tsk_actions.c:139
+#: tsk_actions.c:135
 #, c-format
 msgid "Couldn't send %s"
 msgstr "Não foi possível enviar %s"
 
-#: tsk_actions.c:165
+#: tsk_actions.c:160
 msgid "Change Priority"
 msgstr "Alterar prioridade"
 
-#: tsk_actions.c:167
+#: tsk_actions.c:162
 msgid "_Change"
 msgstr "_Alterar"
 
-#: tsk_actions.c:172
+#: tsk_actions.c:167
 #, c-format
 msgid "Nice value of \"%s\" (PID %d):"
 msgstr "Valor nice de \"%s\" (PID %d):"
 
-#: tsk_actions.c:173
+#: tsk_actions.c:168
 #, c-format
 msgid "Nice value of the %u selected processes:"
 msgstr "Valor nice dos %u processos selecionados:"
 
-#: tsk_actions.c:181
+#: tsk_actions.c:176
 msgid ""
 "-20 runs first, 19 yields to everything else. Going below the current value "
 "needs administrator rights."
@@ -305,267 +301,272 @@ msgstr ""
 "-20 executa primeiro, 19 cede a vez a todos os outros. Baixar do valor atual "
 "exige direitos de administrador."
 
-#: tsk_actions.c:206
+#: tsk_actions.c:200
 msgid "Couldn't change the priority"
 msgstr "Não foi possível alterar a prioridade"
 
-#: tsk_actions.c:293
+#: tsk_actions.c:287
 msgid "C_opy Command Line"
 msgstr "C_opiar linha de comando"
 
-#: tsk_actions.c:308
+#: tsk_actions.c:302
 msgid "Send _Signal"
 msgstr "Enviar _sinal"
 
-#: tsk_actions.c:377
+#: tsk_actions.c:371
 msgid "— (not your process)"
 msgstr "— (processo de outro usuário)"
 
-#: tsk_actions.c:379
+#: tsk_actions.c:373
 #, c-format
 msgid "%s, now %s"
 msgstr "%s, agora %s"
 
-#: tsk_actions.c:390
+#: tsk_actions.c:384
 msgid "— (not readable)"
 msgstr "— (sem permissão de leitura)"
 
-#: tsk_actions.c:404 tsk_actions.c:434
+#: tsk_actions.c:398 tsk_actions.c:428
 msgid "Not readable: the process belongs to another user."
 msgstr "Sem permissão de leitura: o processo pertence a outro usuário."
 
-#: tsk_actions.c:454
+#: tsk_actions.c:448
 #, c-format
 msgid "%s (PID %d) - Details"
 msgstr "%s (PID %d) - Detalhes"
 
-#: tsk_actions.c:470
+#: tsk_actions.c:464
 #, c-format
 msgid "%.1f%% of all cores, %.1f%% of one; %ld:%02ld:%02ld in total"
 msgstr "%.1f%% de todos os núcleos, %.1f%% de um; %ld:%02ld:%02ld no total"
 
-#: tsk_actions.c:472
+#: tsk_actions.c:466
 #, c-format
 msgid "%d threads, nice %d, state %c"
 msgstr "%d threads, nice %d, estado %c"
 
-#: tsk_actions.c:497
+#: tsk_actions.c:492
 msgid "— (column hidden or no X connection)"
 msgstr "— (coluna oculta ou sem conexão X)"
 
-#: tsk_actions.c:500
+#: tsk_actions.c:495
 #, c-format
 msgid "%s, %.0f%% busy"
 msgstr "%s, %.0f%% ocupada"
 
-#: tsk_actions.c:503
+#: tsk_actions.c:498
 msgid "— (column hidden or not using a GPU)"
 msgstr "— (coluna oculta ou não usa GPU)"
 
-#: tsk_actions.c:518
+#: tsk_actions.c:513
 #, c-format
 msgid "in %s, out %s (TCP)"
 msgstr "entrada %s, saída %s (TCP)"
 
-#: tsk_actions.c:522
+#: tsk_actions.c:517
 msgid "— (column hidden or not your process)"
 msgstr "— (coluna oculta ou processo de outro usuário)"
 
-#: tsk_actions.c:525
+#: tsk_actions.c:520
 #, c-format
 msgid "%s (and %d more)"
 msgstr "%s (e mais %d)"
 
-#: tsk_actions.c:527
+#: tsk_actions.c:522
 msgid "—"
 msgstr "—"
 
-#: tsk_actions.c:595 tsk_list.c:30
+#: tsk_actions.c:590 tsk_list.c:30
 msgid "Process"
 msgstr "Processo"
 
-#: tsk_actions.c:596
+#: tsk_actions.c:591
 msgid "Name:"
 msgstr "Nome:"
 
-#: tsk_actions.c:597
+#: tsk_actions.c:592
 msgid "PID:"
 msgstr "PID:"
 
-#: tsk_actions.c:598
+#: tsk_actions.c:593
 msgid "Parent:"
 msgstr "Pai:"
 
-#: tsk_actions.c:599
+#: tsk_actions.c:594
 msgid "User:"
 msgstr "Usuário:"
 
-#: tsk_actions.c:600
+#: tsk_actions.c:595
 msgid "Started:"
 msgstr "Início:"
 
-#: tsk_actions.c:601
+#: tsk_actions.c:596
 msgid "CPU:"
 msgstr "CPU:"
 
-#: tsk_actions.c:602
+#: tsk_actions.c:597
 msgid "Threads:"
 msgstr "Threads:"
 
-#: tsk_actions.c:603
+#: tsk_actions.c:598
 msgid "Window:"
 msgstr "Janela:"
 
-#: tsk_actions.c:604
+#: tsk_actions.c:599
 msgid "Executable:"
 msgstr "Executável:"
 
-#: tsk_actions.c:605
+#: tsk_actions.c:600
 msgid "Working folder:"
 msgstr "Pasta de trabalho:"
 
-#: tsk_actions.c:606
+#: tsk_actions.c:601
 msgid "Command line:"
 msgstr "Linha de comando:"
 
-#: tsk_actions.c:607
+#: tsk_actions.c:602
 msgid "Memory"
 msgstr "Memória"
 
-#: tsk_actions.c:608
+#: tsk_actions.c:603
 msgid "Exclusive:"
 msgstr "Exclusiva:"
 
-#: tsk_actions.c:609
+#: tsk_actions.c:604
 msgid "Proportional:"
 msgstr "Proporcional:"
 
-#: tsk_actions.c:610
+#: tsk_actions.c:605
 msgid "Resident:"
 msgstr "Residente:"
 
-#: tsk_actions.c:611
+#: tsk_actions.c:606
 msgid "Shared:"
 msgstr "Compartilhada:"
 
-#: tsk_actions.c:612
+#: tsk_actions.c:607
+msgid "RSS-Share:"
+msgstr "RSS-Share:"
+
+#: tsk_actions.c:608
 msgid "Swap:"
 msgstr "Swap:"
 
-#: tsk_actions.c:613
+#: tsk_actions.c:609
 msgid "Virtual:"
 msgstr "Virtual:"
 
-#: tsk_actions.c:614
+#: tsk_actions.c:610
 msgid "X11 pixmaps:"
 msgstr "Pixmaps X11:"
 
-#: tsk_actions.c:615
+#: tsk_actions.c:611
 msgid "GPU:"
 msgstr "GPU:"
 
-#: tsk_actions.c:616
+#: tsk_actions.c:612
 msgid "Input/Output"
 msgstr "Entrada/Saída"
 
-#: tsk_actions.c:617
+#: tsk_actions.c:613
 msgid "Disk read:"
 msgstr "Lido do disco:"
 
-#: tsk_actions.c:618
+#: tsk_actions.c:614
 msgid "Disk written:"
 msgstr "Gravado no disco:"
 
-#: tsk_actions.c:619
+#: tsk_actions.c:615
 msgid "Network:"
 msgstr "Rede:"
 
-#: tsk_actions.c:624
+#: tsk_actions.c:620
 msgid "General"
 msgstr "Geral"
 
-#: tsk_actions.c:625
+#: tsk_actions.c:621
 msgid "Environment"
 msgstr "Ambiente"
 
-#: tsk_actions.c:626
+#: tsk_actions.c:622
 msgid "Open Files"
 msgstr "Arquivos abertos"
 
-#: tsk_actions.c:629
+#: tsk_actions.c:625
 msgid "This process has ended."
 msgstr "Este processo terminou."
 
-#: tsk_graph.c:65 tsk_list.c:38 tsk_pie.c:271
-msgid "CPU"
-msgstr "CPU"
-
+#: tsk_graph.c:68
 #, c-format
 msgid "CPU: average of %d cores"
 msgstr "CPU: média dos %d núcleos"
 
-#: tsk_graph.c:67
+#: tsk_graph.c:69 tsk_list.c:38 tsk_pie.c:271
+msgid "CPU"
+msgstr "CPU"
+
+#: tsk_graph.c:72
 #, c-format
 msgid "CPU %d"
 msgstr "CPU %d"
 
-#: tsk_graph.c:69
+#: tsk_graph.c:74
 msgid "RAM: applications"
 msgstr "RAM: aplicativos"
 
-#: tsk_graph.c:71
+#: tsk_graph.c:76
 msgid "RAM: in use"
 msgstr "RAM: em uso"
 
-#: tsk_graph.c:73
+#: tsk_graph.c:78
 msgid "RAM: including caches"
 msgstr "RAM: incluindo caches"
 
-#: tsk_graph.c:75
+#: tsk_graph.c:80
 msgid "RAM: caches and buffers"
 msgstr "RAM: caches e buffers"
 
-#: tsk_graph.c:77 tsk_list.c:61
+#: tsk_graph.c:82 tsk_list.c:67
 msgid "Swap"
 msgstr "Swap"
 
-#: tsk_graph.c:79
+#: tsk_graph.c:84
 msgid "Network: receiving"
 msgstr "Rede: recebendo"
 
-#: tsk_graph.c:81
+#: tsk_graph.c:86
 msgid "Network: sending"
 msgstr "Rede: enviando"
 
-#: tsk_graph.c:83
+#: tsk_graph.c:88
 msgid "Disk: reading"
 msgstr "Disco: leitura"
 
-#: tsk_graph.c:85
+#: tsk_graph.c:90
 msgid "Disk: writing"
 msgstr "Disco: gravação"
 
-#: tsk_graph.c:86
+#: tsk_graph.c:91
 msgid "(not present)"
 msgstr "(ausente)"
 
-#: tsk_graph.c:88
+#: tsk_graph.c:93
 #, c-format
 msgid "GPU: %s"
 msgstr "GPU: %s"
 
-#: tsk_graph.c:90
+#: tsk_graph.c:95
 #, c-format
 msgid "VRAM: %s"
 msgstr "VRAM: %s"
 
 #. TRANSLATORS: GTT is system RAM the GPU has mapped (amdgpu)
-#: tsk_graph.c:93
+#: tsk_graph.c:98
 #, c-format
 msgid "GPU system memory (GTT): %s"
 msgstr "Memória do sistema da GPU (GTT): %s"
 
-#: tsk_graph.c:100
+#: tsk_graph.c:105
 msgid ""
 "Memory held by programs, without any cache: total - free - buffers - page "
 "cache - reclaimable slab.\n"
@@ -575,7 +576,7 @@ msgstr ""
 "cache de páginas - slab recuperável.\n"
 "Menor que a barra de status, que também conta memória do kernel e tmpfs."
 
-#: tsk_graph.c:103
+#: tsk_graph.c:108
 msgid ""
 "Memory that can't be freed quickly, as the kernel estimates it: total - "
 "available"
@@ -583,26 +584,26 @@ msgstr ""
 "Memória que não pode ser liberada rápido, na estimativa do kernel: total - "
 "disponível"
 
-#: tsk_graph.c:105
+#: tsk_graph.c:110
 msgid "Everything that isn't free, caches included: total - free"
 msgstr "Tudo o que não está livre, caches incluídos: total - livre"
 
-#: tsk_graph.c:107
+#: tsk_graph.c:112
 msgid ""
 "Page cache, buffers and reclaimable slab: freed when programs need the memory"
 msgstr ""
 "Cache de páginas, buffers e slab recuperável: liberados quando os programas "
 "precisam da memória"
 
-#: tsk_graph.c:109
+#: tsk_graph.c:114
 msgid "All network interfaces except loopback"
 msgstr "Todas as interfaces de rede, menos a loopback"
 
-#: tsk_graph.c:111
+#: tsk_graph.c:116
 msgid "Whole physical disks"
 msgstr "Discos físicos inteiros"
 
-#: tsk_graph.c:328
+#: tsk_graph.c:333
 #, c-format
 msgid ""
 "%s: %s\n"
@@ -611,19 +612,19 @@ msgstr ""
 "%s: %s\n"
 "Escala: %s a %s%s%s"
 
-#: tsk_graph.c:372
+#: tsk_graph.c:381
 msgid "_Configure Graphs..."
 msgstr "_Configurar gráficos..."
 
-#: tsk_graph.c:376
+#: tsk_graph.c:386
 msgid "_Remove This Graph"
 msgstr "_Remover este gráfico"
 
-#: tsk_graph.c:382
+#: tsk_graph.c:392
 msgid "_Hide Graphs"
 msgstr "_Ocultar gráficos"
 
-#: tsk_graph.c:437
+#: tsk_graph.c:447
 msgid ""
 "No graphs selected. Right-click here or use View > Settings to add some."
 msgstr ""
@@ -726,36 +727,36 @@ msgstr "Residente"
 msgid "Resident memory (RSS): pages in RAM, including shared ones"
 msgstr "Memória residente (RSS): páginas na RAM, incluindo as compartilhadas"
 
+#: tsk_list.c:51
+msgid "Shared"
+msgstr "Compartilhada"
+
+#: tsk_list.c:52
 msgid ""
 "Resident pages backed by a file or shared memory (statm share): libraries, "
 "mapped files; not necessarily mapped by another process"
 msgstr ""
 "Páginas residentes respaldadas por arquivo ou memória compartilhada (share "
-"do statm): bibliotecas, arquivos mapeados; não necessariamente mapeadas "
-"por outro processo"
+"do statm): bibliotecas, arquivos mapeados; não necessariamente mapeadas por "
+"outro processo"
 
-#: tsk_list.c:51
-msgid "Shared"
-msgstr "Compartilhada"
-
+#: tsk_list.c:56
 msgid "RSS-Share"
 msgstr "RSS-Share"
 
+#: tsk_list.c:57
 msgid ""
-"Resident minus shared (statm): the anonymous resident memory -- heap, "
-"stack and the like"
+"Resident minus shared (statm): the anonymous resident memory -- heap, stack "
+"and the like"
 msgstr ""
-"Residente menos compartilhada (statm): a memória residente anônima -- "
-"heap, pilha e afins"
+"Residente menos compartilhada (statm): a memória residente anônima -- heap, "
+"pilha e afins"
 
-msgid "RSS-Share:"
-msgstr "RSS-Share:"
-
-#: tsk_list.c:54
+#: tsk_list.c:60
 msgid "Exclusive"
 msgstr "Exclusiva"
 
-#: tsk_list.c:55
+#: tsk_list.c:61
 msgid ""
 "Memory only this process uses (private pages): roughly what ending it gives "
 "back"
@@ -763,182 +764,182 @@ msgstr ""
 "Memória que só este processo usa (páginas privadas): mais ou menos o que "
 "encerrá-lo devolve"
 
-#: tsk_list.c:58
+#: tsk_list.c:64
 msgid "Proportional"
 msgstr "Proporcional"
 
-#: tsk_list.c:58
+#: tsk_list.c:64
 msgid "Proportional set size: private pages plus a fair share of shared ones"
 msgstr ""
 "Tamanho proporcional (PSS): páginas privadas mais uma parte justa das "
 "compartilhadas"
 
-#: tsk_list.c:61
+#: tsk_list.c:67
 msgid "Pages of this process moved to swap"
 msgstr "Páginas deste processo movidas para o swap"
 
-#: tsk_list.c:63
+#: tsk_list.c:69
 msgid "Virtual"
 msgstr "Virtual"
 
-#: tsk_list.c:63
+#: tsk_list.c:69
 msgid "Virtual memory: everything mapped, most of it never used"
 msgstr "Memória virtual: tudo o que está mapeado, a maior parte nunca usada"
 
-#: tsk_list.c:65
+#: tsk_list.c:71
 msgid "Pixmaps this process's X connections hold in the X server"
 msgstr "Pixmaps que as conexões X deste processo mantêm no servidor X"
 
-#: tsk_list.c:65
+#: tsk_list.c:71
 msgid "X11 Memory"
 msgstr "Memória X11"
 
-#: tsk_list.c:68
+#: tsk_list.c:74
 msgid "GPU"
 msgstr "GPU"
 
-#: tsk_list.c:68
+#: tsk_list.c:74
 msgid ""
 "GPU use of the busiest engine; NVIDIA through NVML, others through DRM fdinfo"
 msgstr ""
 "Uso de GPU do motor mais ocupado; NVIDIA pela NVML, as outras pelo fdinfo do "
 "DRM"
 
-#: tsk_list.c:71
+#: tsk_list.c:77
 msgid "GPU Memory"
 msgstr "Memória GPU"
 
-#: tsk_list.c:71
+#: tsk_list.c:77
 msgid "Video memory (VRAM) the process holds"
 msgstr "Memória de vídeo (VRAM) que o processo ocupa"
 
-#: tsk_list.c:73
+#: tsk_list.c:79
 msgid ""
 "Data received per second over TCP (UDP isn't counted); only your own "
 "processes"
 msgstr ""
 "Dados recebidos por segundo via TCP (UDP não é contado); só os seus processos"
 
-#: tsk_list.c:73
+#: tsk_list.c:79
 msgid "Net In"
 msgstr "Rede entrada"
 
-#: tsk_list.c:76
+#: tsk_list.c:82
 msgid ""
 "Data sent per second over TCP (UDP isn't counted); only your own processes"
 msgstr ""
 "Dados enviados por segundo via TCP (UDP não é contado); só os seus processos"
 
-#: tsk_list.c:76
+#: tsk_list.c:82
 msgid "Net Out"
 msgstr "Rede saída"
 
-#: tsk_list.c:79
+#: tsk_list.c:85
 msgid "Data read from storage per second; only your own processes"
 msgstr "Dados lidos do armazenamento por segundo; só os seus processos"
 
-#: tsk_list.c:79
+#: tsk_list.c:85
 msgid "Disk Read"
 msgstr "Leitura disco"
 
-#: tsk_list.c:82
+#: tsk_list.c:88
 msgid "Data written to storage per second; only your own processes"
 msgstr "Dados gravados no armazenamento por segundo; só os seus processos"
 
-#: tsk_list.c:82
+#: tsk_list.c:88
 msgid "Disk Write"
 msgstr "Escrita disco"
 
-#: tsk_list.c:85
+#: tsk_list.c:91
 msgid "Data read from storage since the process started"
 msgstr "Dados lidos do armazenamento desde que o processo começou"
 
-#: tsk_list.c:85
+#: tsk_list.c:91
 msgid "Total Read"
 msgstr "Total lido"
 
-#: tsk_list.c:88
+#: tsk_list.c:94
 msgid "Data written to storage since the process started"
 msgstr "Dados gravados no armazenamento desde que o processo começou"
 
-#: tsk_list.c:88
+#: tsk_list.c:94
 msgid "Total Written"
 msgstr "Total gravado"
 
-#: tsk_list.c:91
+#: tsk_list.c:97
 msgid "Title of the process's first window"
 msgstr "Título da primeira janela do processo"
 
-#: tsk_list.c:91
+#: tsk_list.c:97
 msgid "Window Title"
 msgstr "Título da janela"
 
-#: tsk_list.c:93
+#: tsk_list.c:99
 msgid "Command Line"
 msgstr "Linha de comando"
 
-#: tsk_list.c:93
+#: tsk_list.c:99
 msgid "The full command line"
 msgstr "A linha de comando completa"
 
-#: tsk_list.c:121
+#: tsk_list.c:127
 #, c-format
 msgid "%.0f B"
 msgstr "%.0f B"
 
-#: tsk_list.c:123
+#: tsk_list.c:129
 #, c-format
 msgid "%.0f KiB"
 msgstr "%.0f KiB"
 
-#: tsk_list.c:125
+#: tsk_list.c:131
 #, c-format
 msgid "%.1f MiB"
 msgstr "%.1f MiB"
 
-#: tsk_list.c:126
+#: tsk_list.c:132
 #, c-format
 msgid "%.2f GiB"
 msgstr "%.2f GiB"
 
-#: tsk_list.c:131
+#: tsk_list.c:137
 #, c-format
 msgid "%s/s"
 msgstr "%s/s"
 
-#: tsk_list.c:139
+#: tsk_list.c:145
 msgid "Running"
 msgstr "Executando"
 
-#: tsk_list.c:140
+#: tsk_list.c:146
 msgid "Sleeping"
 msgstr "Dormindo"
 
-#: tsk_list.c:141
+#: tsk_list.c:147
 msgid "Disk wait"
 msgstr "Esperando disco"
 
-#: tsk_list.c:142
+#: tsk_list.c:148
 msgid "Zombie"
 msgstr "Zumbi"
 
-#: tsk_list.c:143
+#: tsk_list.c:149
 msgid "Stopped"
 msgstr "Parado"
 
-#: tsk_list.c:144
+#: tsk_list.c:150
 msgid "Traced"
 msgstr "Rastreado"
 
-#: tsk_list.c:145 tsk_pie.c:166
+#: tsk_list.c:151 tsk_pie.c:166
 msgid "Idle"
 msgstr "Ocioso"
 
-#: tsk_list.c:146
+#: tsk_list.c:152
 msgid "Dead"
 msgstr "Morto"
 
-#: tsk_list.c:735
+#: tsk_list.c:742
 msgid "Processes"
 msgstr "Processos"
 
@@ -1014,43 +1015,43 @@ msgstr "Soma todos os processos com o mesmo nome em uma única fatia"
 msgid "_Refresh every (s):"
 msgstr "A_tualizar a cada (s):"
 
-#: tsk_prefs.c:115
+#: tsk_prefs.c:116
 msgid "_Process list refresh:"
 msgstr "Atualização da _lista:"
 
-#: tsk_prefs.c:116 tsk_prefs.c:118
+#: tsk_prefs.c:117 tsk_prefs.c:119
 msgid "seconds"
 msgstr "segundos"
 
-#: tsk_prefs.c:117
+#: tsk_prefs.c:118
 msgid "_Graphs refresh:"
 msgstr "Atualização dos _gráficos:"
 
-#: tsk_prefs.c:119
+#: tsk_prefs.c:120
 msgid "Graph _height:"
 msgstr "_Altura dos gráficos:"
 
-#: tsk_prefs.c:120
+#: tsk_prefs.c:121
 msgid "pixels"
 msgstr "pixels"
 
-#: tsk_prefs.c:121
+#: tsk_prefs.c:122
 msgid "Graphs per _row:"
 msgstr "Gráficos por _linha:"
 
-#: tsk_prefs.c:122
+#: tsk_prefs.c:123
 msgid "_Show the graphs above the list"
 msgstr "_Mostrar os gráficos acima da lista"
 
-#: tsk_prefs.c:125
+#: tsk_prefs.c:126
 msgid "Hide _kernel threads"
 msgstr "Ocultar threads do _kernel"
 
-#: tsk_prefs.c:127
+#: tsk_prefs.c:128
 msgid "_Ask before ending, killing or pausing a process"
 msgstr "_Perguntar antes de terminar, matar ou pausar um processo"
 
-#: tsk_prefs.c:130
+#: tsk_prefs.c:131
 msgid ""
 "Columns that cost more to read (exclusive memory, GPU, network, disk, X11) "
 "are only read while they are shown, and only for processes that ran since "
@@ -1060,40 +1061,40 @@ msgstr ""
 "são lidas enquanto estão visíveis, e só para os processos que executaram "
 "desde a última atualização."
 
-#: tsk_prefs.c:161
+#: tsk_prefs.c:162
 #, c-format
 msgid "%s (not available here)"
 msgstr "%s (indisponível aqui)"
 
-#: tsk_prefs.c:175
+#: tsk_prefs.c:176
 msgid "KiB/s"
 msgstr "KiB/s"
 
-#: tsk_prefs.c:175
+#: tsk_prefs.c:176
 msgid "MiB"
 msgstr "MiB"
 
-#: tsk_prefs.c:257
+#: tsk_prefs.c:258
 msgid "One CPU core"
 msgstr "Um núcleo de CPU"
 
-#: tsk_prefs.c:331
+#: tsk_prefs.c:332
 msgid "Graphs shown"
 msgstr "Gráficos exibidos"
 
-#: tsk_prefs.c:338
+#: tsk_prefs.c:339
 msgid "_Add..."
 msgstr "_Adicionar..."
 
-#: tsk_prefs.c:345
+#: tsk_prefs.c:346
 msgid "Selected graph"
 msgstr "Gráfico selecionado"
 
-#: tsk_prefs.c:354
+#: tsk_prefs.c:355
 msgid "A_utomatic"
 msgstr "A_utomático"
 
-#: tsk_prefs.c:356
+#: tsk_prefs.c:357
 #, no-c-format
 msgid ""
 "The total there is (RAM, VRAM, 100%), or the highest value on screen for "
@@ -1101,23 +1102,23 @@ msgid ""
 msgstr ""
 "O total existente (RAM, VRAM, 100%), ou o maior valor na tela para tráfego"
 
-#: tsk_prefs.c:361
+#: tsk_prefs.c:362
 msgid "_Minimum:"
 msgstr "M_ínimo:"
 
-#: tsk_prefs.c:369
+#: tsk_prefs.c:370
 msgid "Ma_ximum:"
 msgstr "Má_ximo:"
 
-#: tsk_prefs.c:378
+#: tsk_prefs.c:379
 msgid "C_olor:"
 msgstr "C_or:"
 
-#: tsk_prefs.c:505
+#: tsk_prefs.c:510
 msgid "Columns"
 msgstr "Colunas"
 
-#: tsk_prefs.c:514
+#: tsk_prefs.c:519
 msgid ""
 "Columns can also be dragged by their header in the list, and right-clicking "
 "a header shows or hides them."
@@ -1125,17 +1126,14 @@ msgstr ""
 "As colunas também podem ser arrastadas pelo cabeçalho na lista, e o botão "
 "direito num cabeçalho mostra ou oculta colunas."
 
-#: tsk_prefs.c:546
+#: tsk_prefs.c:575
 msgid "kitask Settings"
 msgstr "Configurações do kitask"
 
-#: tsk_prefs.c:551
+#: tsk_prefs.c:580
 msgid "_General"
 msgstr "_Geral"
 
-#: tsk_prefs.c:552
+#: tsk_prefs.c:581
 msgid "G_raphs"
 msgstr "G_ráficos"
-
-#~ msgid "Double-click for a chart of what uses the CPU or the RAM"
-#~ msgstr "Clique duplo para ver um gráfico do que usa a CPU ou a RAM"

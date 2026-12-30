@@ -1,0 +1,1130 @@
+# English translations for kitask package.
+# This file is distributed under the same license as the kitask package.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: kitask\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-30 19:40+0000\n"
+"PO-Revision-Date: 2026-12-30 19:40+0000\n"
+"Last-Translator: Automatically generated\n"
+"Language-Team: none\n"
+"Language: en\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#: kitask.c:77 tsk_pie.c:316
+#, c-format
+msgid "%d process"
+msgid_plural "%d processes"
+msgstr[0] "%d process"
+msgstr[1] "%d processes"
+
+#: kitask.c:78
+#, c-format
+msgid "%d of %d process"
+msgid_plural "%d of %d processes"
+msgstr[0] "%d of %d process"
+msgstr[1] "%d of %d processes"
+
+#: kitask.c:80
+#, c-format
+msgid "%s    CPU %.0f%%    RAM %s of %s%s"
+msgstr "%s    CPU %.0f%%    RAM %s of %s%s"
+
+#: kitask.c:81
+msgid "    (updates paused)"
+msgstr "    (updates paused)"
+
+#: kitask.c:86
+#, c-format
+msgid ""
+"RAM in use: %s (total - available, the kernel's estimate of what can't be "
+"freed quickly; includes kernel memory and tmpfs)\n"
+"Programs only: %s (no caches; what the graph at the top shows)\n"
+"The chart's center adds up what the processes hold, so it is lower: the "
+"kernel's own memory belongs to no process.\n"
+"Double-click for a chart of what uses the CPU or the RAM"
+msgstr ""
+"RAM in use: %s (total - available, the kernel's estimate of what can't be "
+"freed quickly; includes kernel memory and tmpfs)\n"
+"Programs only: %s (no caches; what the graph at the top shows)\n"
+"The chart's center adds up what the processes hold, so it is lower: the "
+"kernel's own memory belongs to no process.\n"
+"Double-click for a chart of what uses the CPU or the RAM"
+
+#: kitask.c:281
+msgid "Process list and system monitor for KiDesktop"
+msgstr "Process list and system monitor for KiDesktop"
+
+#: kitask.c:308
+msgid "_File"
+msgstr "_File"
+
+#: kitask.c:309
+msgid "_Quit"
+msgstr "_Quit"
+
+#: kitask.c:311
+msgid "_View"
+msgstr "_View"
+
+#: kitask.c:312
+msgid "Show _Graphs"
+msgstr "Show _Graphs"
+
+#: kitask.c:317 tsk_prefs.c:582
+msgid "_Columns"
+msgstr "_Columns"
+
+#: kitask.c:321
+msgid "_Refresh Now"
+msgstr "_Refresh Now"
+
+#: kitask.c:322
+msgid "_Pause Updates"
+msgstr "_Pause Updates"
+
+#: kitask.c:327
+msgid "CPU Usage _Chart..."
+msgstr "CPU Usage _Chart..."
+
+#: kitask.c:329
+msgid "_RAM Usage Chart..."
+msgstr "_RAM Usage Chart..."
+
+#: kitask.c:332
+msgid "_Settings..."
+msgstr "_Settings..."
+
+#: kitask.c:334
+msgid "_Process"
+msgstr "_Process"
+
+#: kitask.c:337 tsk_actions.c:284
+msgid "_Details"
+msgstr "_Details"
+
+#: kitask.c:338 tsk_actions.c:285
+msgid "_Switch to Window"
+msgstr "_Switch to Window"
+
+#: kitask.c:342 tsk_actions.c:289
+msgid "_End (SIGTERM)"
+msgstr "_End (SIGTERM)"
+
+#: kitask.c:342 tsk_actions.c:290
+msgid "_Kill (SIGKILL)"
+msgstr "_Kill (SIGKILL)"
+
+#: kitask.c:342 tsk_actions.c:291
+msgid "_Pause (SIGSTOP)"
+msgstr "_Pause (SIGSTOP)"
+
+#: kitask.c:343 tsk_actions.c:292
+msgid "Co_ntinue (SIGCONT)"
+msgstr "Co_ntinue (SIGCONT)"
+
+#: kitask.c:349 tsk_actions.c:306
+msgid "Change _Priority..."
+msgstr "Change _Priority..."
+
+#: kitask.c:351
+msgid "_Help"
+msgstr "_Help"
+
+#: kitask.c:352
+msgid "_About"
+msgstr "_About"
+
+#: kitask.c:431
+msgid "Clear"
+msgstr "Clear"
+
+#: kitask.c:432
+msgid ""
+"Filter by name, command line, user, window title or PID (Ctrl+F).\n"
+"Separate several with | or , to show any of them: kiplay|kitask"
+msgstr ""
+"Filter by name, command line, user, window title or PID (Ctrl+F).\n"
+"Separate several with | or , to show any of them: kiplay|kitask"
+
+#: kitask.c:434
+msgid "Filter processes"
+msgstr "Filter processes"
+
+#: kitask.c:442
+msgid "All processes"
+msgstr "All processes"
+
+#: kitask.c:443
+msgid "My processes"
+msgstr "My processes"
+
+#: kitask.c:444
+msgid "With windows"
+msgstr "With windows"
+
+#: kitask.c:446
+msgid "Which processes"
+msgstr "Which processes"
+
+#: kitask.c:476
+#, c-format
+msgid ""
+"kitask %s - process list and system monitor\n"
+"\n"
+"Usage: kitask [OPTION]...\n"
+"  -f, --filter TEXT    start with TEXT in the filter\n"
+"  -h, --help           show this help\n"
+"  -v, --version        show the version\n"
+msgstr ""
+"kitask %s - process list and system monitor\n"
+"\n"
+"Usage: kitask [OPTION]...\n"
+"  -f, --filter TEXT    start with TEXT in the filter\n"
+"  -h, --help           show this help\n"
+"  -v, --version        show the version\n"
+
+#: kitask.c:512
+msgid "Processes - kitask"
+msgstr "Processes - kitask"
+
+#: tsk_actions.c:42
+msgid "End"
+msgstr "End"
+
+#: tsk_actions.c:42
+msgid "Kill"
+msgstr "Kill"
+
+#: tsk_actions.c:42
+msgid "Pause"
+msgstr "Pause"
+
+#: tsk_actions.c:49
+#, c-format
+msgid "Kill \"%s\" (PID %d)?"
+msgstr "Kill \"%s\" (PID %d)?"
+
+#: tsk_actions.c:50
+#, c-format
+msgid "End \"%s\" (PID %d)?"
+msgstr "End \"%s\" (PID %d)?"
+
+#: tsk_actions.c:51
+#, c-format
+msgid "Pause \"%s\" (PID %d)?"
+msgstr "Pause \"%s\" (PID %d)?"
+
+#: tsk_actions.c:53
+#, c-format
+msgid "Kill %u process?"
+msgid_plural "Kill %u processes?"
+msgstr[0] "Kill %u process?"
+msgstr[1] "Kill %u processes?"
+
+#: tsk_actions.c:54
+#, c-format
+msgid "End %u process?"
+msgid_plural "End %u processes?"
+msgstr[0] "End %u process?"
+msgstr[1] "End %u processes?"
+
+#: tsk_actions.c:55
+#, c-format
+msgid "Pause %u process?"
+msgid_plural "Pause %u processes?"
+msgstr[0] "Pause %u process?"
+msgstr[1] "Pause %u processes?"
+
+#: tsk_actions.c:61
+msgid "The process stops at once and can't save anything."
+msgstr "The process stops at once and can't save anything."
+
+#: tsk_actions.c:62
+msgid "The process is asked to quit; most programs save and exit."
+msgstr "The process is asked to quit; most programs save and exit."
+
+#: tsk_actions.c:63
+msgid "The process stops running until it gets Continue."
+msgstr "The process stops running until it gets Continue."
+
+#: tsk_actions.c:86
+msgid "You don't have permission, and pkexec isn't installed to ask for it."
+msgstr "You don't have permission, and pkexec isn't installed to ask for it."
+
+#: tsk_actions.c:92
+msgid "You don't have permission. Try again as administrator?"
+msgstr "You don't have permission. Try again as administrator?"
+
+#: tsk_actions.c:93
+msgid "Try as _Administrator"
+msgstr "Try as _Administrator"
+
+#: tsk_actions.c:133
+msgid "Couldn't send the signal"
+msgstr "Couldn't send the signal"
+
+#: tsk_actions.c:135
+#, c-format
+msgid "Couldn't send %s"
+msgstr "Couldn't send %s"
+
+#: tsk_actions.c:160
+msgid "Change Priority"
+msgstr "Change Priority"
+
+#: tsk_actions.c:162
+msgid "_Change"
+msgstr "_Change"
+
+#: tsk_actions.c:167
+#, c-format
+msgid "Nice value of \"%s\" (PID %d):"
+msgstr "Nice value of \"%s\" (PID %d):"
+
+#: tsk_actions.c:168
+#, c-format
+msgid "Nice value of the %u selected processes:"
+msgstr "Nice value of the %u selected processes:"
+
+#: tsk_actions.c:176
+msgid ""
+"-20 runs first, 19 yields to everything else. Going below the current value "
+"needs administrator rights."
+msgstr ""
+"-20 runs first, 19 yields to everything else. Going below the current value "
+"needs administrator rights."
+
+#: tsk_actions.c:200
+msgid "Couldn't change the priority"
+msgstr "Couldn't change the priority"
+
+#: tsk_actions.c:287
+msgid "C_opy Command Line"
+msgstr "C_opy Command Line"
+
+#: tsk_actions.c:302
+msgid "Send _Signal"
+msgstr "Send _Signal"
+
+#: tsk_actions.c:371
+msgid "— (not your process)"
+msgstr "— (not your process)"
+
+#: tsk_actions.c:373
+#, c-format
+msgid "%s, now %s"
+msgstr "%s, now %s"
+
+#: tsk_actions.c:384
+msgid "— (not readable)"
+msgstr "— (not readable)"
+
+#: tsk_actions.c:398 tsk_actions.c:428
+msgid "Not readable: the process belongs to another user."
+msgstr "Not readable: the process belongs to another user."
+
+#: tsk_actions.c:448
+#, c-format
+msgid "%s (PID %d) - Details"
+msgstr "%s (PID %d) - Details"
+
+#: tsk_actions.c:464
+#, c-format
+msgid "%.1f%% of all cores, %.1f%% of one; %ld:%02ld:%02ld in total"
+msgstr "%.1f%% of all cores, %.1f%% of one; %ld:%02ld:%02ld in total"
+
+#: tsk_actions.c:466
+#, c-format
+msgid "%d threads, nice %d, state %c"
+msgstr "%d threads, nice %d, state %c"
+
+#: tsk_actions.c:492
+msgid "— (column hidden or no X connection)"
+msgstr "— (column hidden or no X connection)"
+
+#: tsk_actions.c:495
+#, c-format
+msgid "%s, %.0f%% busy"
+msgstr "%s, %.0f%% busy"
+
+#: tsk_actions.c:498
+msgid "— (column hidden or not using a GPU)"
+msgstr "— (column hidden or not using a GPU)"
+
+#: tsk_actions.c:513
+#, c-format
+msgid "in %s, out %s (TCP)"
+msgstr "in %s, out %s (TCP)"
+
+#: tsk_actions.c:517
+msgid "— (column hidden or not your process)"
+msgstr "— (column hidden or not your process)"
+
+#: tsk_actions.c:520
+#, c-format
+msgid "%s (and %d more)"
+msgstr "%s (and %d more)"
+
+#: tsk_actions.c:522
+msgid "—"
+msgstr "—"
+
+#: tsk_actions.c:590 tsk_list.c:30
+msgid "Process"
+msgstr "Process"
+
+#: tsk_actions.c:591
+msgid "Name:"
+msgstr "Name:"
+
+#: tsk_actions.c:592
+msgid "PID:"
+msgstr "PID:"
+
+#: tsk_actions.c:593
+msgid "Parent:"
+msgstr "Parent:"
+
+#: tsk_actions.c:594
+msgid "User:"
+msgstr "User:"
+
+#: tsk_actions.c:595
+msgid "Started:"
+msgstr "Started:"
+
+#: tsk_actions.c:596
+msgid "CPU:"
+msgstr "CPU:"
+
+#: tsk_actions.c:597
+msgid "Threads:"
+msgstr "Threads:"
+
+#: tsk_actions.c:598
+msgid "Window:"
+msgstr "Window:"
+
+#: tsk_actions.c:599
+msgid "Executable:"
+msgstr "Executable:"
+
+#: tsk_actions.c:600
+msgid "Working folder:"
+msgstr "Working folder:"
+
+#: tsk_actions.c:601
+msgid "Command line:"
+msgstr "Command line:"
+
+#: tsk_actions.c:602
+msgid "Memory"
+msgstr "Memory"
+
+#: tsk_actions.c:603
+msgid "Exclusive:"
+msgstr "Exclusive:"
+
+#: tsk_actions.c:604
+msgid "Proportional:"
+msgstr "Proportional:"
+
+#: tsk_actions.c:605
+msgid "Resident:"
+msgstr "Resident:"
+
+#: tsk_actions.c:606
+msgid "Shared:"
+msgstr "Shared:"
+
+#: tsk_actions.c:607
+msgid "RSS-Share:"
+msgstr "RSS-Share:"
+
+#: tsk_actions.c:608
+msgid "Swap:"
+msgstr "Swap:"
+
+#: tsk_actions.c:609
+msgid "Virtual:"
+msgstr "Virtual:"
+
+#: tsk_actions.c:610
+msgid "X11 pixmaps:"
+msgstr "X11 pixmaps:"
+
+#: tsk_actions.c:611
+msgid "GPU:"
+msgstr "GPU:"
+
+#: tsk_actions.c:612
+msgid "Input/Output"
+msgstr "Input/Output"
+
+#: tsk_actions.c:613
+msgid "Disk read:"
+msgstr "Disk read:"
+
+#: tsk_actions.c:614
+msgid "Disk written:"
+msgstr "Disk written:"
+
+#: tsk_actions.c:615
+msgid "Network:"
+msgstr "Network:"
+
+#: tsk_actions.c:620
+msgid "General"
+msgstr "General"
+
+#: tsk_actions.c:621
+msgid "Environment"
+msgstr "Environment"
+
+#: tsk_actions.c:622
+msgid "Open Files"
+msgstr "Open Files"
+
+#: tsk_actions.c:625
+msgid "This process has ended."
+msgstr "This process has ended."
+
+#: tsk_graph.c:68
+#, c-format
+msgid "CPU: average of %d cores"
+msgstr "CPU: average of %d cores"
+
+#: tsk_graph.c:69 tsk_list.c:38 tsk_pie.c:271
+msgid "CPU"
+msgstr "CPU"
+
+#: tsk_graph.c:72
+#, c-format
+msgid "CPU %d"
+msgstr "CPU %d"
+
+#: tsk_graph.c:74
+msgid "RAM: applications"
+msgstr "RAM: applications"
+
+#: tsk_graph.c:76
+msgid "RAM: in use"
+msgstr "RAM: in use"
+
+#: tsk_graph.c:78
+msgid "RAM: including caches"
+msgstr "RAM: including caches"
+
+#: tsk_graph.c:80
+msgid "RAM: caches and buffers"
+msgstr "RAM: caches and buffers"
+
+#: tsk_graph.c:82 tsk_list.c:67
+msgid "Swap"
+msgstr "Swap"
+
+#: tsk_graph.c:84
+msgid "Network: receiving"
+msgstr "Network: receiving"
+
+#: tsk_graph.c:86
+msgid "Network: sending"
+msgstr "Network: sending"
+
+#: tsk_graph.c:88
+msgid "Disk: reading"
+msgstr "Disk: reading"
+
+#: tsk_graph.c:90
+msgid "Disk: writing"
+msgstr "Disk: writing"
+
+#: tsk_graph.c:91
+msgid "(not present)"
+msgstr "(not present)"
+
+#: tsk_graph.c:93
+#, c-format
+msgid "GPU: %s"
+msgstr "GPU: %s"
+
+#: tsk_graph.c:95
+#, c-format
+msgid "VRAM: %s"
+msgstr "VRAM: %s"
+
+#. TRANSLATORS: GTT is system RAM the GPU has mapped (amdgpu)
+#: tsk_graph.c:98
+#, c-format
+msgid "GPU system memory (GTT): %s"
+msgstr "GPU system memory (GTT): %s"
+
+#: tsk_graph.c:105
+msgid ""
+"Memory held by programs, without any cache: total - free - buffers - page "
+"cache - reclaimable slab.\n"
+"Lower than the status bar, which also counts kernel memory and tmpfs."
+msgstr ""
+"Memory held by programs, without any cache: total - free - buffers - page "
+"cache - reclaimable slab.\n"
+"Lower than the status bar, which also counts kernel memory and tmpfs."
+
+#: tsk_graph.c:108
+msgid ""
+"Memory that can't be freed quickly, as the kernel estimates it: total - "
+"available"
+msgstr ""
+"Memory that can't be freed quickly, as the kernel estimates it: total - "
+"available"
+
+#: tsk_graph.c:110
+msgid "Everything that isn't free, caches included: total - free"
+msgstr "Everything that isn't free, caches included: total - free"
+
+#: tsk_graph.c:112
+msgid ""
+"Page cache, buffers and reclaimable slab: freed when programs need the memory"
+msgstr ""
+"Page cache, buffers and reclaimable slab: freed when programs need the memory"
+
+#: tsk_graph.c:114
+msgid "All network interfaces except loopback"
+msgstr "All network interfaces except loopback"
+
+#: tsk_graph.c:116
+msgid "Whole physical disks"
+msgstr "Whole physical disks"
+
+#: tsk_graph.c:333
+#, c-format
+msgid ""
+"%s: %s\n"
+"Scale: %s to %s%s%s"
+msgstr ""
+"%s: %s\n"
+"Scale: %s to %s%s%s"
+
+#: tsk_graph.c:381
+msgid "_Configure Graphs..."
+msgstr "_Configure Graphs..."
+
+#: tsk_graph.c:386
+msgid "_Remove This Graph"
+msgstr "_Remove This Graph"
+
+#: tsk_graph.c:392
+msgid "_Hide Graphs"
+msgstr "_Hide Graphs"
+
+#: tsk_graph.c:447
+msgid ""
+"No graphs selected. Right-click here or use View > Settings to add some."
+msgstr ""
+"No graphs selected. Right-click here or use View > Settings to add some."
+
+#: tsk_list.c:30
+msgid "Program name"
+msgstr "Program name"
+
+#: tsk_list.c:31
+msgid "PID"
+msgstr "PID"
+
+#: tsk_list.c:31
+msgid "Process ID"
+msgstr "Process ID"
+
+#: tsk_list.c:32
+msgid "Parent"
+msgstr "Parent"
+
+#: tsk_list.c:32
+msgid "Parent process ID"
+msgstr "Parent process ID"
+
+#: tsk_list.c:33
+msgid "Owner of the process"
+msgstr "Owner of the process"
+
+#: tsk_list.c:33
+msgid "User"
+msgstr "User"
+
+#: tsk_list.c:34
+msgid "Running, sleeping, waiting for the disk, stopped or zombie"
+msgstr "Running, sleeping, waiting for the disk, stopped or zombie"
+
+#: tsk_list.c:34
+msgid "State"
+msgstr "State"
+
+#: tsk_list.c:36
+msgid "Nice"
+msgstr "Nice"
+
+#: tsk_list.c:36
+msgid "Scheduling priority: -20 (highest) to 19 (lowest)"
+msgstr "Scheduling priority: -20 (highest) to 19 (lowest)"
+
+#: tsk_list.c:37
+msgid "Number of threads"
+msgstr "Number of threads"
+
+#: tsk_list.c:37
+msgid "Threads"
+msgstr "Threads"
+
+#: tsk_list.c:40
+#, no-c-format
+msgid "CPU use as a share of all cores: 100% means every core is busy"
+msgstr "CPU use as a share of all cores: 100% means every core is busy"
+
+#: tsk_list.c:42
+msgid "CPU (core)"
+msgstr "CPU (core)"
+
+#: tsk_list.c:44
+#, no-c-format
+msgid ""
+"CPU use relative to one core: 100% is one core fully busy, multi-threaded "
+"programs go past it"
+msgstr ""
+"CPU use relative to one core: 100% is one core fully busy, multi-threaded "
+"programs go past it"
+
+#: tsk_list.c:47
+msgid "CPU Time"
+msgstr "CPU Time"
+
+#: tsk_list.c:47
+msgid "Processor time used since the process started"
+msgstr "Processor time used since the process started"
+
+#: tsk_list.c:48
+msgid "Started"
+msgstr "Started"
+
+#: tsk_list.c:48
+msgid "When the process started"
+msgstr "When the process started"
+
+#: tsk_list.c:49
+msgid "Resident"
+msgstr "Resident"
+
+#: tsk_list.c:49
+msgid "Resident memory (RSS): pages in RAM, including shared ones"
+msgstr "Resident memory (RSS): pages in RAM, including shared ones"
+
+#: tsk_list.c:51
+msgid "Shared"
+msgstr "Shared"
+
+#: tsk_list.c:52
+msgid ""
+"Resident pages backed by a file or shared memory (statm share): libraries, "
+"mapped files; not necessarily mapped by another process"
+msgstr ""
+"Resident pages backed by a file or shared memory (statm share): libraries, "
+"mapped files; not necessarily mapped by another process"
+
+#: tsk_list.c:56
+msgid "RSS-Share"
+msgstr "RSS-Share"
+
+#: tsk_list.c:57
+msgid ""
+"Resident minus shared (statm): the anonymous resident memory -- heap, stack "
+"and the like"
+msgstr ""
+"Resident minus shared (statm): the anonymous resident memory -- heap, stack "
+"and the like"
+
+#: tsk_list.c:60
+msgid "Exclusive"
+msgstr "Exclusive"
+
+#: tsk_list.c:61
+msgid ""
+"Memory only this process uses (private pages): roughly what ending it gives "
+"back"
+msgstr ""
+"Memory only this process uses (private pages): roughly what ending it gives "
+"back"
+
+#: tsk_list.c:64
+msgid "Proportional"
+msgstr "Proportional"
+
+#: tsk_list.c:64
+msgid "Proportional set size: private pages plus a fair share of shared ones"
+msgstr "Proportional set size: private pages plus a fair share of shared ones"
+
+#: tsk_list.c:67
+msgid "Pages of this process moved to swap"
+msgstr "Pages of this process moved to swap"
+
+#: tsk_list.c:69
+msgid "Virtual"
+msgstr "Virtual"
+
+#: tsk_list.c:69
+msgid "Virtual memory: everything mapped, most of it never used"
+msgstr "Virtual memory: everything mapped, most of it never used"
+
+#: tsk_list.c:71
+msgid "Pixmaps this process's X connections hold in the X server"
+msgstr "Pixmaps this process's X connections hold in the X server"
+
+#: tsk_list.c:71
+msgid "X11 Memory"
+msgstr "X11 Memory"
+
+#: tsk_list.c:74
+msgid "GPU"
+msgstr "GPU"
+
+#: tsk_list.c:74
+msgid ""
+"GPU use of the busiest engine; NVIDIA through NVML, others through DRM fdinfo"
+msgstr ""
+"GPU use of the busiest engine; NVIDIA through NVML, others through DRM fdinfo"
+
+#: tsk_list.c:77
+msgid "GPU Memory"
+msgstr "GPU Memory"
+
+#: tsk_list.c:77
+msgid "Video memory (VRAM) the process holds"
+msgstr "Video memory (VRAM) the process holds"
+
+#: tsk_list.c:79
+msgid ""
+"Data received per second over TCP (UDP isn't counted); only your own "
+"processes"
+msgstr ""
+"Data received per second over TCP (UDP isn't counted); only your own "
+"processes"
+
+#: tsk_list.c:79
+msgid "Net In"
+msgstr "Net In"
+
+#: tsk_list.c:82
+msgid ""
+"Data sent per second over TCP (UDP isn't counted); only your own processes"
+msgstr ""
+"Data sent per second over TCP (UDP isn't counted); only your own processes"
+
+#: tsk_list.c:82
+msgid "Net Out"
+msgstr "Net Out"
+
+#: tsk_list.c:85
+msgid "Data read from storage per second; only your own processes"
+msgstr "Data read from storage per second; only your own processes"
+
+#: tsk_list.c:85
+msgid "Disk Read"
+msgstr "Disk Read"
+
+#: tsk_list.c:88
+msgid "Data written to storage per second; only your own processes"
+msgstr "Data written to storage per second; only your own processes"
+
+#: tsk_list.c:88
+msgid "Disk Write"
+msgstr "Disk Write"
+
+#: tsk_list.c:91
+msgid "Data read from storage since the process started"
+msgstr "Data read from storage since the process started"
+
+#: tsk_list.c:91
+msgid "Total Read"
+msgstr "Total Read"
+
+#: tsk_list.c:94
+msgid "Data written to storage since the process started"
+msgstr "Data written to storage since the process started"
+
+#: tsk_list.c:94
+msgid "Total Written"
+msgstr "Total Written"
+
+#: tsk_list.c:97
+msgid "Title of the process's first window"
+msgstr "Title of the process's first window"
+
+#: tsk_list.c:97
+msgid "Window Title"
+msgstr "Window Title"
+
+#: tsk_list.c:99
+msgid "Command Line"
+msgstr "Command Line"
+
+#: tsk_list.c:99
+msgid "The full command line"
+msgstr "The full command line"
+
+#: tsk_list.c:127
+#, c-format
+msgid "%.0f B"
+msgstr "%.0f B"
+
+#: tsk_list.c:129
+#, c-format
+msgid "%.0f KiB"
+msgstr "%.0f KiB"
+
+#: tsk_list.c:131
+#, c-format
+msgid "%.1f MiB"
+msgstr "%.1f MiB"
+
+#: tsk_list.c:132
+#, c-format
+msgid "%.2f GiB"
+msgstr "%.2f GiB"
+
+#: tsk_list.c:137
+#, c-format
+msgid "%s/s"
+msgstr "%s/s"
+
+#: tsk_list.c:145
+msgid "Running"
+msgstr "Running"
+
+#: tsk_list.c:146
+msgid "Sleeping"
+msgstr "Sleeping"
+
+#: tsk_list.c:147
+msgid "Disk wait"
+msgstr "Disk wait"
+
+#: tsk_list.c:148
+msgid "Zombie"
+msgstr "Zombie"
+
+#: tsk_list.c:149
+msgid "Stopped"
+msgstr "Stopped"
+
+#: tsk_list.c:150
+msgid "Traced"
+msgstr "Traced"
+
+#: tsk_list.c:151 tsk_pie.c:166
+msgid "Idle"
+msgstr "Idle"
+
+#: tsk_list.c:152
+msgid "Dead"
+msgstr "Dead"
+
+#: tsk_list.c:742
+msgid "Processes"
+msgstr "Processes"
+
+#: tsk_pie.c:158
+msgid "Others"
+msgstr "Others"
+
+#: tsk_pie.c:173
+msgid "Available (free and cache)"
+msgstr "Available (free and cache)"
+
+#: tsk_pie.c:178
+msgid "Kernel and other"
+msgstr "Kernel and other"
+
+#: tsk_pie.c:275
+#, c-format
+msgid "of %s RAM"
+msgstr "of %s RAM"
+
+#: tsk_pie.c:299
+msgid ""
+"What the processes hold, with shared memory split fairly between them.\n"
+"Lower than the status bar: the kernel's own memory belongs to no process."
+msgstr ""
+"What the processes hold, with shared memory split fairly between them.\n"
+"Lower than the status bar: the kernel's own memory belongs to no process."
+
+#: tsk_pie.c:314
+#, c-format
+msgid "%s (%.1f%% of the RAM)"
+msgstr "%s (%.1f%% of the RAM)"
+
+#: tsk_pie.c:315
+#, c-format
+msgid "%.1f%% of the CPU"
+msgstr "%.1f%% of the CPU"
+
+#: tsk_pie.c:322
+msgid ""
+"Kernel memory (drivers, page tables, slab that can't be freed), tmpfs and "
+"GPU buffers: not owned by any process"
+msgstr ""
+"Kernel memory (drivers, page tables, slab that can't be freed), tmpfs and "
+"GPU buffers: not owned by any process"
+
+#: tsk_pie.c:415
+msgid "Resource usage - kitask"
+msgstr "Resource usage - kitask"
+
+#: tsk_pie.c:425
+msgid "Total CPU"
+msgstr "Total CPU"
+
+#: tsk_pie.c:426
+msgid "RAM"
+msgstr "RAM"
+
+#: tsk_pie.c:428
+msgid "Resource"
+msgstr "Resource"
+
+#: tsk_pie.c:432
+msgid "_Group by program"
+msgstr "_Group by program"
+
+#: tsk_pie.c:434
+msgid "Add up every process with the same name into one slice"
+msgstr "Add up every process with the same name into one slice"
+
+#: tsk_pie.c:438
+msgid "_Refresh every (s):"
+msgstr "_Refresh every (s):"
+
+#: tsk_prefs.c:116
+msgid "_Process list refresh:"
+msgstr "_Process list refresh:"
+
+#: tsk_prefs.c:117 tsk_prefs.c:119
+msgid "seconds"
+msgstr "seconds"
+
+#: tsk_prefs.c:118
+msgid "_Graphs refresh:"
+msgstr "_Graphs refresh:"
+
+#: tsk_prefs.c:120
+msgid "Graph _height:"
+msgstr "Graph _height:"
+
+#: tsk_prefs.c:121
+msgid "pixels"
+msgstr "pixels"
+
+#: tsk_prefs.c:122
+msgid "Graphs per _row:"
+msgstr "Graphs per _row:"
+
+#: tsk_prefs.c:123
+msgid "_Show the graphs above the list"
+msgstr "_Show the graphs above the list"
+
+#: tsk_prefs.c:126
+msgid "Hide _kernel threads"
+msgstr "Hide _kernel threads"
+
+#: tsk_prefs.c:128
+msgid "_Ask before ending, killing or pausing a process"
+msgstr "_Ask before ending, killing or pausing a process"
+
+#: tsk_prefs.c:131
+msgid ""
+"Columns that cost more to read (exclusive memory, GPU, network, disk, X11) "
+"are only read while they are shown, and only for processes that ran since "
+"the last refresh."
+msgstr ""
+"Columns that cost more to read (exclusive memory, GPU, network, disk, X11) "
+"are only read while they are shown, and only for processes that ran since "
+"the last refresh."
+
+#: tsk_prefs.c:162
+#, c-format
+msgid "%s (not available here)"
+msgstr "%s (not available here)"
+
+#: tsk_prefs.c:176
+msgid "KiB/s"
+msgstr "KiB/s"
+
+#: tsk_prefs.c:176
+msgid "MiB"
+msgstr "MiB"
+
+#: tsk_prefs.c:258
+msgid "One CPU core"
+msgstr "One CPU core"
+
+#: tsk_prefs.c:332
+msgid "Graphs shown"
+msgstr "Graphs shown"
+
+#: tsk_prefs.c:339
+msgid "_Add..."
+msgstr "_Add..."
+
+#: tsk_prefs.c:346
+msgid "Selected graph"
+msgstr "Selected graph"
+
+#: tsk_prefs.c:355
+msgid "A_utomatic"
+msgstr "A_utomatic"
+
+#: tsk_prefs.c:357
+#, no-c-format
+msgid ""
+"The total there is (RAM, VRAM, 100%), or the highest value on screen for "
+"traffic"
+msgstr ""
+"The total there is (RAM, VRAM, 100%), or the highest value on screen for "
+"traffic"
+
+#: tsk_prefs.c:362
+msgid "_Minimum:"
+msgstr "_Minimum:"
+
+#: tsk_prefs.c:370
+msgid "Ma_ximum:"
+msgstr "Ma_ximum:"
+
+#: tsk_prefs.c:379
+msgid "C_olor:"
+msgstr "C_olor:"
+
+#: tsk_prefs.c:510
+msgid "Columns"
+msgstr "Columns"
+
+#: tsk_prefs.c:519
+msgid ""
+"Columns can also be dragged by their header in the list, and right-clicking "
+"a header shows or hides them."
+msgstr ""
+"Columns can also be dragged by their header in the list, and right-clicking "
+"a header shows or hides them."
+
+#: tsk_prefs.c:575
+msgid "kitask Settings"
+msgstr "kitask Settings"
+
+#: tsk_prefs.c:580
+msgid "_General"
+msgstr "_General"
+
+#: tsk_prefs.c:581
+msgid "G_raphs"
+msgstr "G_raphs"
