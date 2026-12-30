@@ -19,7 +19,7 @@
 #include "../shared/xis_i18n.h"
 #include "../shared/xis_jobview.h"
 
-#define KIZIP_VERSION "0.2.0"
+#define KIZIP_VERSION "0.2.1"
 
 enum { COL_NAME, COL_SIZE, COL_MODIFIED, COL_N };
 

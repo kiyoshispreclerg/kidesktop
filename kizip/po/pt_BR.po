@@ -3,6 +3,8 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: kizip\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-30 19:40+0000\n"
 "PO-Revision-Date: 2026-12-24 18:53-0300\n"
 "Last-Translator: Muse (Meta AI)\n"
 "Language-Team: Portuguese (Brazil)\n"
@@ -12,27 +14,130 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n > 1);\n"
 
-#: kizip.c
-msgid "Name"
-msgstr "Nome"
+#: ../shared/xis_jobview.c:145
+msgid "Source"
+msgstr "Origem"
 
-#: kizip.c
-msgid "Size"
-msgstr "Tamanho"
+#: ../shared/xis_jobview.c:149
+msgid "Destination"
+msgstr "Destino"
 
-#: kizip.c
-msgid "Modified"
-msgstr "Modificado"
+#: kizip.c:194
+msgid "The operation failed"
+msgstr "A operação falhou"
 
-#: kizip.c
-msgid "Open a zip archive, or compress files."
-msgstr "Abra um arquivo zip, ou compacte arquivos."
+#: kizip.c:323
+#, c-format
+msgid "%d items, %s uncompressed"
+msgstr "%d itens, %s descompactado"
 
+#: kizip.c:339
+msgid "Could not run unzip"
+msgstr "Não foi possível executar o unzip"
+
+#: kizip.c:346
+msgid "Could not open the archive"
+msgstr "Não foi possível abrir o arquivo compactado"
+
+#: kizip.c:387
+msgid "Password required"
+msgstr "Senha necessária"
+
+#: kizip.c:393
+msgid "This archive is password-protected:"
+msgstr "Este arquivo compactado é protegido por senha:"
+
+#: kizip.c:411
+msgid "Extraction failed"
+msgstr "A extração falhou"
+
+#: kizip.c:438
+#, c-format
+msgid "Extracting %s"
+msgstr "Extraindo %s"
+
+#: kizip.c:451
+msgid "Could not list the archive"
+msgstr "Não foi possível listar o arquivo compactado"
+
+#: kizip.c:482
+#, c-format
+msgid "%d files already exist in the destination."
+msgstr "%d arquivos já existem no destino."
+
+#: kizip.c:483
+msgid "Skip existing"
+msgstr "Pular existentes"
+
+#: kizip.c:484
+msgid "Replace all"
+msgstr "Substituir todos"
+
+#: kizip.c:514
+msgid "Compression failed"
+msgstr "A compactação falhou"
+
+#: kizip.c:555
+msgid "Archive"
+msgstr "Arquivo"
+
+#: kizip.c:558
+msgid "Compress to"
+msgstr "Compactar para"
+
+#: kizip.c:601
+#, c-format
+msgid "Compressing to %s"
+msgstr "Compactando para %s"
+
+#: kizip.c:614
+msgid "Open archive"
+msgstr "Abrir arquivo compactado"
+
+#: kizip.c:619
+msgid "Zip archives"
+msgstr "Arquivos zip"
+
+#: kizip.c:636 kizip.c:803
+msgid "Extract to"
+msgstr "Extrair para"
+
+#: kizip.c:639 kizip.c:806
+msgid "Extract"
+msgstr "Extrair"
+
+#: kizip.c:655
+msgid "Files to compress"
+msgstr "Arquivos para compactar"
+
+#: kizip.c:658
+msgid "Compress"
+msgstr "Compactar"
+
+#: kizip.c:690
 msgid "_Open"
 msgstr "_Abrir"
 
+#: kizip.c:691
 msgid "_Extract"
 msgstr "_Extrair"
 
+#: kizip.c:692
 msgid "_Compress"
 msgstr "_Compactar"
+
+#: kizip.c:706
+msgid "Modified"
+msgstr "Modificado"
+
+#: kizip.c:706
+msgid "Name"
+msgstr "Nome"
+
+#: kizip.c:706
+msgid "Size"
+msgstr "Tamanho"
+
+#: kizip.c:718
+msgid "Open a zip archive, or compress files."
+msgstr "Abra um arquivo zip, ou compacte arquivos."

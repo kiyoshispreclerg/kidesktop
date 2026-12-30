@@ -1,0 +1,146 @@
+# SOME DESCRIPTIVE TITLE.
+# Copyright (C) YEAR THE PACKAGE'S COPYRIGHT HOLDER
+# This file is distributed under the same license as the kizip package.
+# FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
+#
+#, fuzzy
+msgid ""
+msgstr ""
+"Project-Id-Version: kizip\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-30 19:40+0000\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"Language: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=CHARSET\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#: ../shared/xis_jobview.c:145
+msgid "Source"
+msgstr ""
+
+#: ../shared/xis_jobview.c:149
+msgid "Destination"
+msgstr ""
+
+#: kizip.c:194
+msgid "The operation failed"
+msgstr ""
+
+#: kizip.c:323
+#, c-format
+msgid "%d items, %s uncompressed"
+msgstr ""
+
+#: kizip.c:339
+msgid "Could not run unzip"
+msgstr ""
+
+#: kizip.c:346
+msgid "Could not open the archive"
+msgstr ""
+
+#: kizip.c:387
+msgid "Password required"
+msgstr ""
+
+#: kizip.c:393
+msgid "This archive is password-protected:"
+msgstr ""
+
+#: kizip.c:411
+msgid "Extraction failed"
+msgstr ""
+
+#: kizip.c:438
+#, c-format
+msgid "Extracting %s"
+msgstr ""
+
+#: kizip.c:451
+msgid "Could not list the archive"
+msgstr ""
+
+#: kizip.c:482
+#, c-format
+msgid "%d files already exist in the destination."
+msgstr ""
+
+#: kizip.c:483
+msgid "Skip existing"
+msgstr ""
+
+#: kizip.c:484
+msgid "Replace all"
+msgstr ""
+
+#: kizip.c:514
+msgid "Compression failed"
+msgstr ""
+
+#: kizip.c:555
+msgid "Archive"
+msgstr ""
+
+#: kizip.c:558
+msgid "Compress to"
+msgstr ""
+
+#: kizip.c:601
+#, c-format
+msgid "Compressing to %s"
+msgstr ""
+
+#: kizip.c:614
+msgid "Open archive"
+msgstr ""
+
+#: kizip.c:619
+msgid "Zip archives"
+msgstr ""
+
+#: kizip.c:636 kizip.c:803
+msgid "Extract to"
+msgstr ""
+
+#: kizip.c:639 kizip.c:806
+msgid "Extract"
+msgstr ""
+
+#: kizip.c:655
+msgid "Files to compress"
+msgstr ""
+
+#: kizip.c:658
+msgid "Compress"
+msgstr ""
+
+#: kizip.c:690
+msgid "_Open"
+msgstr ""
+
+#: kizip.c:691
+msgid "_Extract"
+msgstr ""
+
+#: kizip.c:692
+msgid "_Compress"
+msgstr ""
+
+#: kizip.c:706
+msgid "Modified"
+msgstr ""
+
+#: kizip.c:706
+msgid "Name"
+msgstr ""
+
+#: kizip.c:706
+msgid "Size"
+msgstr ""
+
+#: kizip.c:718
+msgid "Open a zip archive, or compress files."
+msgstr ""
