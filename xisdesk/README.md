@@ -79,6 +79,16 @@ extend the range, Esc clears. **Enter** opens every selected icon.
 Losing keyboard focus clears the selection on every output (the
 context menu and the trash confirmation keep it).
 
+Thumbnails are read from the freedesktop cache, never generated:
+when the shared `ki-thumbnails.conf` (kiconf's Miniaturas tab, the
+same file kifiles applies — categories plus `allow_mime`/`deny_mime`)
+allows a file's type and a valid thumbnail already sits in
+`~/.cache/thumbnails/normal`, it is drawn instead of the theme icon.
+A cache miss, a stale thumbnail (source mtime moved on) or a type
+turned off all show the icon, and the cache is never touched. The
+config and the cache directory are watched, so toggling a type in
+kiconf and thumbnails kifiles generates later both apply live.
+
 Right-clicking an icon (or Menu/Shift+F10) opens a context menu —
 **Open** and **Move to trash**, counted ("Open (3 items)") when
 more than one icon is selected — drawn with kitheme's menu colors

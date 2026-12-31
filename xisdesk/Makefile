@@ -24,10 +24,13 @@ CFLAGS += -DKITHEME_DATADIR='"$(DATADIR)/kitheme"'
 # shared library to depend on at runtime). xis_icon.c is the themed
 # resolution xispanel also uses; xis_outputs.c the stable per-output
 # identity xisback uses; xis_launchfx.c the launch feedback. The
+# xis_thumbs_conf.c is the shared thumbnail-type config kifiles and
+# kiconf use (plain C, so reading it costs no toolkit). The
 # kitheme core (config/colors/drawing, no sample) is compiled in the
 # same way kiconf does it, for the selection colors.
 SHARED_SRC := ../shared/xis_icon.c ../shared/xis_icon_cache.c \
               ../shared/xis_outputs.c ../shared/xis_spawn.c \
+              ../shared/xis_thumbs_conf.c \
               ../shared/xis_safefile.c ../shared/xis_double_click.c ../shared/xis_launchfx.c \
               ../shared/xis_launchfx_conf.c \
               ../kitheme/core/kt_color.c ../kitheme/core/kt_config.c \

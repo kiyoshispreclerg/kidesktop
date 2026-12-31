@@ -45,6 +45,16 @@
  * around icons and labels; semi-transparent edges fringe a little in
  * that mode, which is the accepted cost of the fallback.
  *
+ * Thumbnails are read, never generated: when the shared
+ * ki-thumbnails.conf (kiconf's Miniaturas tab, the file kifiles
+ * applies) allows a file's type and a valid freedesktop thumbnail
+ * is already in ~/.cache/thumbnails/normal, that 128px PNG is
+ * drawn instead of the theme icon -- same decode cost as an icon,
+ * no generator, no toolkit. A cache miss, a stale thumbnail or a
+ * type turned off all show the icon; the cache dir and the config
+ * are watched, so thumbnails kifiles generates later and kiconf
+ * toggles both apply live.
+ *
  * No toolkit: Xlib + cairo + Pango, icons through shared/xis_icon --
  * the same themed resolution xispanel uses, so an app looks the same
  * on the desktop as in the panel. What GIO would have provided (mime
@@ -93,6 +103,7 @@
 #include "../shared/xis_spawn.h"
 #include "../shared/xis_double_click.h"
 #include "../shared/xis_i18n.h"
+#include "../shared/xis_thumbs_conf.h"
 
 #include <ctype.h>
 #include <dirent.h>
@@ -114,7 +125,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define XISDESK_VERSION "0.2.4"
+#define XISDESK_VERSION "0.2.5"
 #define MAX_ITEMS 512
 #define MAX_OUTPUT_CFGS 32
 /* Grid defaults mirror kifiles' icon view (margin 6, column spacing
@@ -139,6 +150,18 @@ typedef struct {
     int is_link;
     int is_desktop;
     int sel;        /* in the selection set (one output holds it) */
+    time_t mtime;   /* target's, for thumbnail cache validation */
+    const char *mime; /* from the extension table, NULL = no thumbnail */
+    /* Cached freedesktop thumbnail, resolved lazily at draw time and
+     * owned by the item (freed with it on reload). thumb_size /
+     * thumb_conf_gen / thumb_cache_gen record what the surface (or
+     * the miss) was resolved against: any of them moving
+     * re-resolves (a cache clear drops back to icons, a thumbnail
+     * generated later replaces the icon). */
+    cairo_surface_t *thumb;
+    int thumb_size;
+    unsigned thumb_conf_gen;
+    unsigned thumb_cache_gen;
 } Item;
 
 typedef struct {
@@ -351,6 +374,16 @@ struct App {
     ThemeWatch watch_kiconfd;
     ThemeWatch watch_central; /* <central theme dir>/colors */
     ThemeWatch watch_config;  /* xisdesk.conf itself */
+    ThemeWatch watch_thumbs;  /* ki-thumbnails.conf (shared with kifiles) */
+    ThemeWatch watch_thumb_cache; /* ~/.cache/thumbnails/normal itself,
+                                     watched via its parent so its
+                                     creation/deletion registers */
+    int thumb_cache_wd;       /* direct watch inside the cache dir */
+    XisThumbsConf thumbs_conf;
+    unsigned thumbs_conf_gen;  /* bumped on ki-thumbnails.conf reload */
+    unsigned thumbs_cache_gen; /* bumped when the cache dir changes */
+    int thumbs_conf_dirty;     /* pending conf reload at thumbs_due_ms */
+    uint64_t thumbs_due_ms;    /* pending thumbnail refresh, 0 = none */
     uint64_t theme_due_ms;    /* pending theme reload, 0 = none */
     uint64_t config_due_ms;   /* pending config reload, 0 = none */
 
@@ -876,8 +909,8 @@ static void resolve_output_font(App *app, const OutputCfg *cfg, OutputState *out
  * kitheme save atomically (write + rename), which replaces the inode
  * a direct file watch would be pinned to, and the file may not exist
  * yet at all. If the parent directory is missing too, watch the
- * grandparent for it appearing; the reload that event triggers
- * re-arms the watch one level closer. */
+ * nearest existing ancestor for it appearing; the reload that
+ * event triggers re-arms the watch one level closer. */
 static void arm_theme_watch(App *app, ThemeWatch *w, const char *path)
 {
     if (app->inotify_fd >= 0 && w->wd >= 0)
@@ -901,24 +934,71 @@ static void arm_theme_watch(App *app, ThemeWatch *w, const char *path)
         snprintf(dir, sizeof(dir), "/");
 
     struct stat st;
-    if (stat(dir, &st) != 0 || !S_ISDIR(st.st_mode)) {
-        /* Parent missing: watch its parent for the directory itself
-         * (e.g. ~/.config for ~/.config/kitheme/kitheme.conf). */
+    while (stat(dir, &st) != 0 || !S_ISDIR(st.st_mode)) {
+        /* Parent missing: watch the nearest existing ancestor for
+         * the first missing component appearing (e.g. ~/.config for
+         * ~/.config/kitheme/kitheme.conf, ~ for a not-yet-created
+         * ~/.cache/thumbnails/normal). The reload that event
+         * triggers re-arms one level closer, until the real parent
+         * is watched. */
         char *up = strrchr(dir, '/');
-        if (!up)
+        if (!up || up == dir)
             return;
         snprintf(w->name, sizeof(w->name), "%s", up + 1);
         *up = '\0';
         if (!dir[0])
             snprintf(dir, sizeof(dir), "/");
-        if (stat(dir, &st) != 0 || !S_ISDIR(st.st_mode))
-            return;
     }
     snprintf(w->dir, sizeof(w->dir), "%s", dir);
     w->wd = inotify_add_watch(app->inotify_fd, dir,
                               IN_MODIFY | IN_CLOSE_WRITE | IN_MOVED_TO |
                                   IN_CREATE | IN_DELETE | IN_ATTRIB |
                                   IN_MOVE_SELF | IN_DELETE_SELF);
+}
+
+/* ~/.cache/thumbnails/normal, the freedesktop cache kifiles fills
+ * (XDG_CACHE_HOME honored the way GLib's g_get_user_cache_dir does:
+ * absolute only). 0 when there is no home to anchor it to. */
+static int thumb_cache_dir(char *out, size_t outsz)
+{
+    const char *xdg = getenv("XDG_CACHE_HOME");
+    const char *home = getenv("HOME");
+    int n;
+    if (xdg && xdg[0] == '/')
+        n = snprintf(out, outsz, "%s/thumbnails/normal", xdg);
+    else if (home && *home)
+        n = snprintf(out, outsz, "%s/.cache/thumbnails/normal", home);
+    else
+        return 0;
+    return n > 0 && (size_t)n < outsz;
+}
+
+/* Watch the thumbnail cache dir so a thumbnail generated after the
+ * fact (kifiles opening the folder) appears without a folder
+ * reload. Two watches: the dir itself through its parent (the
+ * ThemeWatch mold, so creation/deletion of normal/ registers even
+ * when it does not exist yet -- arm_theme_watch climbs to the
+ * grandparent) and, when it exists, a direct watch inside it for
+ * the PNGs landing. Re-armed on every theme/config reload and on
+ * the parent-watch firing, which is what moves the watch one level
+ * closer as directories appear. */
+static void arm_thumb_cache_watch(App *app)
+{
+    char dir[PATH_MAX];
+    if (!thumb_cache_dir(dir, sizeof(dir)))
+        return;
+    arm_theme_watch(app, &app->watch_thumb_cache, dir);
+    if (app->inotify_fd >= 0 && app->thumb_cache_wd >= 0)
+        inotify_rm_watch(app->inotify_fd, app->thumb_cache_wd);
+    app->thumb_cache_wd = -1;
+    if (app->inotify_fd < 0)
+        return;
+    struct stat st;
+    if (stat(dir, &st) == 0 && S_ISDIR(st.st_mode))
+        app->thumb_cache_wd = inotify_add_watch(
+            app->inotify_fd, dir,
+            IN_CLOSE_WRITE | IN_MOVED_TO | IN_CREATE | IN_DELETE |
+                IN_ATTRIB | IN_MOVE_SELF | IN_DELETE_SELF);
 }
 
 static void arm_theme_watches(App *app)
@@ -937,6 +1017,12 @@ static void arm_theme_watches(App *app)
      * so atomic saves, creation and deletion all register. */
     config_path(path, sizeof(path));
     arm_theme_watch(app, &app->watch_config, path);
+    /* The shared thumbnail config: toggling a type in kiconf's
+     * Miniaturas tab shows/hides thumbnails live, cache untouched. */
+    char *thumbs_path = xis_thumbs_conf_path();
+    arm_theme_watch(app, &app->watch_thumbs, thumbs_path);
+    free(thumbs_path);
+    arm_thumb_cache_watch(app);
 }
 
 static int theme_watch_hit(const ThemeWatch *w, const struct inotify_event *iev)
@@ -961,6 +1047,8 @@ static void free_items(OutputState *out)
         free(out->items[i].icon);
         free(out->items[i].exec);
         free(out->items[i].url);
+        if (out->items[i].thumb)
+            cairo_surface_destroy(out->items[i].thumb);
     }
     free(out->items);
     out->items = NULL;
@@ -1061,25 +1149,71 @@ static void parse_desktop_file(Item *it)
     free(type);
 }
 
+/* Extension heuristic, icon and MIME in one table: the icon is what
+ * shows when there is no thumbnail, the MIME is what the shared
+ * ki-thumbnails.conf categories and allow/deny lists are matched
+ * against (NULL = never a thumbnail: audio, archives, scripts...).
+ * Without GIO there is no sniffing, so an unknown or misleading
+ * extension simply gets no thumbnail -- the icon, as before. */
 static const struct {
     const char *ext;
     const char *icon;
+    const char *mime;
 } kExtIcons[] = {
-    { "png", "image-x-generic" },  { "jpg", "image-x-generic" },  { "jpeg", "image-x-generic" },
-    { "gif", "image-x-generic" },  { "webp", "image-x-generic" }, { "bmp", "image-x-generic" },
-    { "svg", "image-x-svg" },      { "mp3", "audio-x-generic" },  { "ogg", "audio-x-generic" },
-    { "flac", "audio-x-generic" }, { "wav", "audio-x-generic" },  { "mp4", "video-x-generic" },
-    { "mkv", "video-x-generic" },  { "webm", "video-x-generic" }, { "avi", "video-x-generic" },
-    { "pdf", "application-pdf" },  { "txt", "text-x-generic" },   { "md", "text-x-generic" },
-    { "log", "text-x-generic" },   { "zip", "package-x-generic" }, { "tar", "package-x-generic" },
-    { "gz", "package-x-generic" }, { "xz", "package-x-generic" }, { "bz2", "package-x-generic" },
-    { "7z", "package-x-generic" }, { "rar", "package-x-generic" }, { "deb", "package-x-generic" },
-    { "odt", "x-office-document" }, { "doc", "x-office-document" }, { "docx", "x-office-document" },
-    { "ods", "x-office-spreadsheet" }, { "xls", "x-office-spreadsheet" },
-    { "xlsx", "x-office-spreadsheet" }, { "odp", "x-office-presentation" },
-    { "ppt", "x-office-presentation" }, { "pptx", "x-office-presentation" },
-    { "html", "text-html" },       { "htm", "text-html" },        { "sh", "application-x-shellscript" },
-    { "iso", "application-x-cd-image" }, { "img", "application-x-cd-image" },
+    { "png", "image-x-generic", "image/png" },
+    { "jpg", "image-x-generic", "image/jpeg" },
+    { "jpeg", "image-x-generic", "image/jpeg" },
+    { "gif", "image-x-generic", "image/gif" },
+    { "webp", "image-x-generic", "image/webp" },
+    { "bmp", "image-x-generic", "image/bmp" },
+    { "svg", "image-x-svg", "image/svg+xml" },
+    { "tif", "image-x-generic", "image/tiff" },
+    { "tiff", "image-x-generic", "image/tiff" },
+    { "avif", "image-x-generic", "image/avif" },
+    { "heic", "image-x-generic", "image/heic" },
+    { "mp3", "audio-x-generic", NULL },
+    { "ogg", "audio-x-generic", NULL },
+    { "flac", "audio-x-generic", NULL },
+    { "wav", "audio-x-generic", NULL },
+    { "mp4", "video-x-generic", "video/mp4" },
+    { "m4v", "video-x-generic", "video/mp4" },
+    { "mkv", "video-x-generic", "video/x-matroska" },
+    { "webm", "video-x-generic", "video/webm" },
+    { "avi", "video-x-generic", "video/x-msvideo" },
+    { "mov", "video-x-generic", "video/quicktime" },
+    { "mpg", "video-x-generic", "video/mpeg" },
+    { "mpeg", "video-x-generic", "video/mpeg" },
+    { "ogv", "video-x-generic", "video/ogg" },
+    { "pdf", "application-pdf", "application/pdf" },
+    { "epub", "application-epub+zip", "application/epub+zip" },
+    { "txt", "text-x-generic", NULL },
+    { "md", "text-x-generic", NULL },
+    { "log", "text-x-generic", NULL },
+    { "zip", "package-x-generic", NULL },
+    { "tar", "package-x-generic", NULL },
+    { "gz", "package-x-generic", NULL },
+    { "xz", "package-x-generic", NULL },
+    { "bz2", "package-x-generic", NULL },
+    { "7z", "package-x-generic", NULL },
+    { "rar", "package-x-generic", NULL },
+    { "deb", "package-x-generic", NULL },
+    { "odt", "x-office-document", "application/vnd.oasis.opendocument.text" },
+    { "doc", "x-office-document", "application/msword" },
+    { "docx", "x-office-document",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document" },
+    { "ods", "x-office-spreadsheet", "application/vnd.oasis.opendocument.spreadsheet" },
+    { "xls", "x-office-spreadsheet", "application/vnd.ms-excel" },
+    { "xlsx", "x-office-spreadsheet",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" },
+    { "odp", "x-office-presentation", "application/vnd.oasis.opendocument.presentation" },
+    { "ppt", "x-office-presentation", "application/vnd.ms-powerpoint" },
+    { "pptx", "x-office-presentation",
+      "application/vnd.openxmlformats-officedocument.presentationml.presentation" },
+    { "html", "text-html", NULL },
+    { "htm", "text-html", NULL },
+    { "sh", "application-x-shellscript", NULL },
+    { "iso", "application-x-cd-image", "application/x-cd-image" },
+    { "img", "application-x-cd-image", "application/x-cd-image" },
 };
 
 static const char *icon_for_extension(const char *filename)
@@ -1091,6 +1225,18 @@ static const char *icon_for_extension(const char *filename)
     for (size_t i = 0; i < sizeof(kExtIcons) / sizeof(kExtIcons[0]); i++)
         if (strcasecmp(ext, kExtIcons[i].ext) == 0)
             return kExtIcons[i].icon;
+    return NULL;
+}
+
+static const char *mime_for_extension(const char *filename)
+{
+    const char *dot = strrchr(filename, '.');
+    if (!dot || dot == filename || !dot[1])
+        return NULL;
+    const char *ext = dot + 1;
+    for (size_t i = 0; i < sizeof(kExtIcons) / sizeof(kExtIcons[0]); i++)
+        if (strcasecmp(ext, kExtIcons[i].ext) == 0)
+            return kExtIcons[i].mime;
     return NULL;
 }
 
@@ -1185,6 +1331,8 @@ static void load_items(OutputState *out)
         it->label = xstrdup(de->d_name);
         it->is_dir = is_dir;
         it->is_link = is_link;
+        it->mtime = have_stat ? st.st_mtime : lst.st_mtime;
+        it->mime = is_dir ? NULL : mime_for_extension(de->d_name);
         it->is_desktop = !is_dir && has_suffix_ci(de->d_name, ".desktop");
 
         if (is_dir)
@@ -1403,6 +1551,213 @@ static void draw_label(App *app, OutputState *out, cairo_t *cr, const char *text
     g_object_unref(layout);
 }
 
+/* ------------------------------------------------------------------ */
+/* thumbnails: read the freedesktop cache, never generate             */
+/* ------------------------------------------------------------------ */
+
+/* Defined with the trash code below; the thumbnail URI needs the
+ * same percent-encoding. */
+static void percent_encode_path(const char *in, char *out, size_t outsz);
+
+/* MD5 (RFC 1321), the thumbnail cache key. Small and local on
+ * purpose: kifiles gets it from GLib, and pulling a crypto library
+ * in for one hash of a URI would be the heaviest thing in xisdesk. */
+typedef struct {
+    uint32_t a, b, c, d;
+    uint64_t len;
+    unsigned char buf[64];
+    size_t buflen;
+} Md5;
+
+static const uint32_t kMd5K[64] = {
+    0xd76aa478, 0xe8c7b756, 0x242070db, 0xc1bdceee, 0xf57c0faf, 0x4787c62a,
+    0xa8304613, 0xfd469501, 0x698098d8, 0x8b44f7af, 0xffff5bb1, 0x895cd7be,
+    0x6b901122, 0xfd987193, 0xa679438e, 0x49b40821, 0xf61e2562, 0xc040b340,
+    0x265e5a51, 0xe9b6c7aa, 0xd62f105d, 0x02441453, 0xd8a1e681, 0xe7d3fbc8,
+    0x21e1cde6, 0xc33707d6, 0xf4d50d87, 0x455a14ed, 0xa9e3e905, 0xfcefa3f8,
+    0x676f02d9, 0x8d2a4c8a, 0xfffa3942, 0x8771f681, 0x6d9d6122, 0xfde5380c,
+    0xa4beea44, 0x4bdecfa9, 0xf6bb4b60, 0xbebfbc70, 0x289b7ec6, 0xeaa127fa,
+    0xd4ef3085, 0x04881d05, 0xd9d4d039, 0xe6db99e5, 0x1fa27cf8, 0xc4ac5665,
+    0xf4292244, 0x432aff97, 0xab9423a7, 0xfc93a039, 0x655b59c3, 0x8f0ccc92,
+    0xffeff47d, 0x85845dd1, 0x6fa87e4f, 0xfe2ce6e0, 0xa3014314, 0x4e0811a1,
+    0xf7537e82, 0xbd3af235, 0x2ad7d2bb, 0xeb86d391,
+};
+static const int kMd5S[64] = {
+    7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
+    5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,
+    4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23,
+    6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21,
+};
+
+static void md5_block(Md5 *m, const unsigned char *p)
+{
+    uint32_t w[16];
+    for (int i = 0; i < 16; i++)
+        w[i] = (uint32_t)p[i * 4] | ((uint32_t)p[i * 4 + 1] << 8) |
+               ((uint32_t)p[i * 4 + 2] << 16) | ((uint32_t)p[i * 4 + 3] << 24);
+    uint32_t a = m->a, b = m->b, c = m->c, d = m->d;
+    for (int i = 0; i < 64; i++) {
+        uint32_t f;
+        int g;
+        if (i < 16)      { f = (b & c) | (~b & d);          g = i; }
+        else if (i < 32) { f = (d & b) | (~d & c);          g = (5 * i + 1) % 16; }
+        else if (i < 48) { f = b ^ c ^ d;                   g = (3 * i + 5) % 16; }
+        else             { f = c ^ (b | ~d);                g = (7 * i) % 16; }
+        uint32_t tmp = d;
+        d = c;
+        c = b;
+        uint32_t x = a + f + kMd5K[i] + w[g];
+        b += (x << kMd5S[i]) | (x >> (32 - kMd5S[i]));
+        a = tmp;
+    }
+    m->a += a; m->b += b; m->c += c; m->d += d;
+}
+
+static void md5_hex(const char *data, char out[33])
+{
+    Md5 m = { 0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0, {0}, 0 };
+    const unsigned char *p = (const unsigned char *)data;
+    size_t len = strlen(data);
+    m.len = len;
+    while (len >= 64) {
+        md5_block(&m, p);
+        p += 64;
+        len -= 64;
+    }
+    memcpy(m.buf, p, len);
+    m.buflen = len;
+    m.buf[m.buflen++] = 0x80;
+    if (m.buflen > 56) {
+        memset(m.buf + m.buflen, 0, 64 - m.buflen);
+        md5_block(&m, m.buf);
+        m.buflen = 0;
+    }
+    memset(m.buf + m.buflen, 0, 56 - m.buflen);
+    uint64_t bits = m.len * 8;
+    for (int i = 0; i < 8; i++)
+        m.buf[56 + i] = (unsigned char)(bits >> (8 * i));
+    md5_block(&m, m.buf);
+    static const char hex[] = "0123456789abcdef";
+    uint32_t words[4] = { m.a, m.b, m.c, m.d };
+    for (int i = 0; i < 4; i++)
+        for (int j = 0; j < 4; j++) {
+            unsigned char byte = (unsigned char)(words[i] >> (8 * j));
+            out[(i * 4 + j) * 2] = hex[byte >> 4];
+            out[(i * 4 + j) * 2 + 1] = hex[byte & 15];
+        }
+    out[32] = '\0';
+}
+
+/* Validate a cached thumbnail PNG against the file it claims to
+ * depict: the freedesktop spec's tEXt Thumb::URI must be the URI we
+ * hashed and Thumb::MTime the source's current mtime, the same
+ * check kifiles makes. Chunks are walked only until IDAT (the tEXt
+ * chunks sit before it); anything malformed, missing or stale is
+ * simply not a thumbnail -- the icon shows instead, never a wrong
+ * or outdated image. */
+static int thumb_png_valid(const char *png_path, const char *uri, time_t mtime)
+{
+    FILE *f = fopen(png_path, "rb");
+    if (!f)
+        return 0;
+    unsigned char hdr[8];
+    static const unsigned char png_sig[8] = { 137, 80, 78, 71, 13, 10, 26, 10 };
+    int ok = 0, have_uri = 0, have_mtime = 0;
+    if (fread(hdr, 1, 8, f) != 8 || memcmp(hdr, png_sig, 8) != 0)
+        goto done;
+    for (;;) {
+        unsigned char ch[8];
+        if (fread(ch, 1, 8, f) != 8)
+            break;
+        uint32_t clen = ((uint32_t)ch[0] << 24) | ((uint32_t)ch[1] << 16) |
+                        ((uint32_t)ch[2] << 8) | ch[3];
+        if (clen > 1u << 20)
+            break; /* no sane tEXt is a megabyte */
+        if (memcmp(ch + 4, "IDAT", 4) == 0 || memcmp(ch + 4, "IEND", 4) == 0)
+            break;
+        if (memcmp(ch + 4, "tEXt", 4) == 0) {
+            char *data = malloc((size_t)clen + 1);
+            if (!data)
+                break;
+            if (fread(data, 1, clen, f) != clen) {
+                free(data);
+                break;
+            }
+            data[clen] = '\0';
+            const char *val = strchr(data, '\0');
+            val = (val && val < data + clen) ? val + 1 : "";
+            if (strcmp(data, "Thumb::URI") == 0)
+                have_uri = strcmp(val, uri) == 0;
+            else if (strcmp(data, "Thumb::MTime") == 0)
+                have_mtime = strtoll(val, NULL, 10) == (long long)mtime;
+            free(data);
+            if (fseek(f, 4, SEEK_CUR) != 0) /* CRC */
+                break;
+        } else if (fseek(f, (long)clen + 4, SEEK_CUR) != 0) {
+            break;
+        }
+    }
+    ok = have_uri && have_mtime;
+done:
+    fclose(f);
+    return ok;
+}
+
+/* The item's thumbnail surface, or NULL for the theme icon.
+ * Resolution is lazy (first draw at a given size/config/cache
+ * generation) and read-only: xisdesk never generates a thumbnail,
+ * it only decodes the 128px PNG kifiles (or any freedesktop
+ * thumbnailer) already cached -- the same cost as an icon. The
+ * shared config is consulted before the cache, so a type turned
+ * off in kiconf shows its icon even with a thumbnail cached, and
+ * the cache is left untouched. The surface is shrunk to icon_size
+ * exactly (a thumbnail is final raster, the icon path's 2x fetch
+ * headroom would just quadruple the RAM: 9KB/item at 48px). */
+static cairo_surface_t *item_thumb(App *app, OutputState *out, Item *it)
+{
+    if (!it->mime || it->is_dir)
+        return NULL;
+    if (it->thumb_size == out->icon_size &&
+        it->thumb_conf_gen == app->thumbs_conf_gen &&
+        it->thumb_cache_gen == app->thumbs_cache_gen)
+        return it->thumb;
+
+    if (it->thumb) {
+        cairo_surface_destroy(it->thumb);
+        it->thumb = NULL;
+    }
+    it->thumb_size = out->icon_size;
+    it->thumb_conf_gen = app->thumbs_conf_gen;
+    it->thumb_cache_gen = app->thumbs_cache_gen;
+
+    if (!xis_thumbs_conf_allows(&app->thumbs_conf, it->mime))
+        return NULL;
+    char dir[PATH_MAX];
+    if (!thumb_cache_dir(dir, sizeof(dir)))
+        return NULL;
+    char encoded[PATH_MAX * 3];
+    percent_encode_path(it->path, encoded, sizeof(encoded));
+    char uri[PATH_MAX * 3 + 8];
+    snprintf(uri, sizeof(uri), "file://%s", encoded);
+    char hash[33];
+    md5_hex(uri, hash);
+    char png[PATH_MAX];
+    if (snprintf(png, sizeof(png), "%s/%s.png", dir, hash) >= (int)sizeof(png))
+        return NULL;
+    if (!thumb_png_valid(png, uri, it->mtime))
+        return NULL;
+    /* The cache is PNG by spec, so cairo decodes it directly -- no
+     * Imlib2 loader involved. A corrupt file that passed the chunk
+     * walk still just falls back to the icon. */
+    cairo_surface_t *surf = cairo_image_surface_create_from_png(png);
+    if (cairo_surface_status(surf) != CAIRO_STATUS_SUCCESS) {
+        cairo_surface_destroy(surf);
+        return NULL;
+    }
+    it->thumb = xis_icon_shrink(surf, out->icon_size);
+    return it->thumb;
+}
+
 static void render_scene(App *app, OutputState *out, cairo_t *cr)
 {
     cairo_save(cr);
@@ -1437,7 +1792,9 @@ static void render_scene(App *app, OutputState *out, cairo_t *cr)
             cairo_stroke(cr);
         }
 
-        cairo_surface_t *surf = icon_surface(app, out, it->icon);
+        cairo_surface_t *surf = item_thumb(app, out, it);
+        if (!surf)
+            surf = icon_surface(app, out, it->icon);
         double ix = cx + (out->cell_w - out->icon_size) / 2.0;
         xis_icon_draw_scaled(cr, surf, ix, cy, out->icon_size);
 
@@ -4018,12 +4375,16 @@ int main(int argc, char **argv)
     app.watch_kiconfd.wd = -1;
     app.watch_central.wd = -1;
     app.watch_config.wd = -1;
+    app.watch_thumbs.wd = -1;
+    app.watch_thumb_cache.wd = -1;
+    app.thumb_cache_wd = -1;
     app.menu.hover = -1;
     app.confirm.pid = -1;
     app.delegate.pid = -1;
     app.confirm.pipe_fd = -1;
     load_config(&app);
     load_theme_state(&app);
+    xis_thumbs_conf_load(&app.thumbs_conf, NULL);
 
     int do_dump = 0;
     int do_replace = 0;
@@ -4144,6 +4505,23 @@ int main(int argc, char **argv)
             apply_theme_reload(&app);
             continue;
         }
+        if (app.thumbs_due_ms && now >= app.thumbs_due_ms) {
+            app.thumbs_due_ms = 0;
+            if (app.thumbs_conf_dirty) {
+                app.thumbs_conf_dirty = 0;
+                xis_thumbs_conf_free(&app.thumbs_conf);
+                xis_thumbs_conf_load(&app.thumbs_conf, NULL);
+                app.thumbs_conf_gen++;
+            }
+            /* Re-resolve thumbnails against the cache/config as
+             * they are now. Items and selection are untouched --
+             * this is a repaint, not a folder reload. */
+            app.thumbs_cache_gen++;
+            arm_thumb_cache_watch(&app);
+            for (int i = 0; i < app.n_outs; i++)
+                redraw(&app, &app.outs[i]);
+            continue;
+        }
         if (app.dock_due_ms && now >= app.dock_due_ms) {
             app.dock_due_ms = 0;
             refresh_docks(&app);
@@ -4176,6 +4554,8 @@ int main(int argc, char **argv)
             due = app.theme_due_ms;
         if (app.config_due_ms && (!due || app.config_due_ms < due))
             due = app.config_due_ms;
+        if (app.thumbs_due_ms && (!due || app.thumbs_due_ms < due))
+            due = app.thumbs_due_ms;
         for (int i = 0; i < app.n_outs; i++)
             if (app.outs[i].reload_due_ms &&
                 (!due || app.outs[i].reload_due_ms < due))
@@ -4231,6 +4611,15 @@ int main(int argc, char **argv)
                             app.outs[i].reload_due_ms = now_ms() + 100;
                     if (theme_watch_hit(&app.watch_config, iev))
                         app.config_due_ms = now_ms() + THEME_RELOAD_DEBOUNCE_MS;
+                    if (theme_watch_hit(&app.watch_thumbs, iev)) {
+                        app.thumbs_conf_dirty = 1;
+                        app.thumbs_due_ms = now_ms() + THEME_RELOAD_DEBOUNCE_MS;
+                    }
+                    if (iev->wd == app.thumb_cache_wd ||
+                        theme_watch_hit(&app.watch_thumb_cache, iev))
+                        /* Debounce bursts: kifiles generating a
+                         * folder of thumbnails is one refresh. */
+                        app.thumbs_due_ms = now_ms() + 300;
                     if (theme_watch_hit(&app.watch_kitheme, iev) ||
                         theme_watch_hit(&app.watch_kiconfd, iev) ||
                         theme_watch_hit(&app.watch_central, iev))
