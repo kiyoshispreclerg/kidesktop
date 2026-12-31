@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: kiconf\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-30 19:36+0000\n"
+"POT-Creation-Date: 2026-12-31 01:34+0000\n"
 "PO-Revision-Date: 2026-10-01 13:53-0300\n"
 "Last-Translator: Automatically generated\n"
 "Language-Team: none\n"
@@ -13,7 +13,7 @@ msgstr ""
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
 #: common.c:347 common.c:353 tabs/associations.c:315 tabs/autostart.c:359
-#: tabs/effects.c:1247 tabs/menu.c:430 tabs/panels.c:1191 tabs/panels.c:1430
+#: tabs/effects.c:1247 tabs/menu.c:430 tabs/panels.c:1193 tabs/panels.c:1432
 #: tabs/users.c:407 xiskeycapture.c:284
 msgid "_OK"
 msgstr "_OK"
@@ -22,11 +22,10 @@ msgstr "_OK"
 msgid "_Fechar"
 msgstr "_Close"
 
-#: common.c:353 tabs/associations.c:315 tabs/autostart.c:359
-#: tabs/effects.c:645 tabs/effects.c:1246 tabs/kitheme.c:292 tabs/menu.c:429
-#: tabs/panels.c:1190 tabs/panels.c:1429 tabs/sounds.c:222 tabs/users.c:339
-#: tabs/users.c:407 tabs/users.c:468 tabs/wallpaper.c:984 tabs/xisdesk.c:360
-#: xiskeycapture.c:283
+#: common.c:353 tabs/associations.c:315 tabs/autostart.c:359 tabs/effects.c:645
+#: tabs/effects.c:1246 tabs/kitheme.c:292 tabs/menu.c:429 tabs/panels.c:1192
+#: tabs/panels.c:1431 tabs/sounds.c:222 tabs/users.c:339 tabs/users.c:407
+#: tabs/users.c:468 tabs/wallpaper.c:984 tabs/xisdesk.c:360 xiskeycapture.c:283
 msgid "_Cancelar"
 msgstr "_Cancel"
 
@@ -62,8 +61,7 @@ msgid ""
 "Barramento de sessao (D-Bus) + ambiente de ativacao (vale a partir do "
 "proximo login)"
 msgstr ""
-"Session bus (D-Bus) + activation environment (takes effect at the next "
-"login)"
+"Session bus (D-Bus) + activation environment (takes effect at the next login)"
 
 #: common.c:756
 msgid "Acessibilidade (barramento AT-SPI; vale a partir do proximo login)"
@@ -161,7 +159,7 @@ msgstr "Input"
 msgid "Wallpaper"
 msgstr "Wallpaper"
 
-#: kiconf.c:172 tabs/panels.c:2237
+#: kiconf.c:172 tabs/panels.c:2239
 msgid "Paineis"
 msgstr "Panels"
 
@@ -210,14 +208,18 @@ msgid "Acoes de arquivos"
 msgstr "File actions"
 
 #: kiconf.c:184
+msgid "Miniaturas"
+msgstr "Thumbnails"
+
+#: kiconf.c:185
 msgid "Lancador"
 msgstr "Launcher"
 
-#: kiconf.c:185
+#: kiconf.c:186
 msgid "Iniciar automaticamente"
 msgstr "Autostart"
 
-#: kiconf.c:186 tabs/effects.c:805 tabs/effects.c:811 tabs/effects.c:816
+#: kiconf.c:187 tabs/effects.c:805 tabs/effects.c:811 tabs/effects.c:816
 #: tabs/effects.c:821 tabs/effects.c:828 tabs/effects.c:835 tabs/effects.c:842
 #: tabs/effects.c:849 tabs/effects.c:854 tabs/effects.c:860 tabs/effects.c:868
 #: tabs/effects.c:877 tabs/effects.c:887 tabs/effects.c:893 tabs/effects.c:927
@@ -225,54 +227,54 @@ msgstr "Autostart"
 msgid "Eventos"
 msgstr "Events"
 
-#: kiconf.c:187
+#: kiconf.c:188
 msgid "Historico"
 msgstr "History"
 
-#: kiconf.c:188
+#: kiconf.c:189
 msgid "Sons"
 msgstr "Sounds"
 
-#: kiconf.c:189 tabs/users.c:527
+#: kiconf.c:190 tabs/users.c:527
 msgid "Usuarios"
 msgstr "Users"
 
-#: kiconf.c:190 tabs/services.c:402
+#: kiconf.c:191 tabs/services.c:402
 msgid "Servicos"
 msgstr "Services"
 
-#: kiconf.c:191
+#: kiconf.c:192
 msgid "Login"
 msgstr "Login"
 
-#: kiconf.c:192
+#: kiconf.c:193
 msgid "Acessibilidade"
 msgstr "Accessibility"
 
-#: kiconf.c:193
+#: kiconf.c:194
 msgid "Bloqueio de tela"
 msgstr "Screen lock"
 
-#: kiconf.c:250
+#: kiconf.c:251
 msgid "_Voltar"
 msgstr "_Back"
 
-#: kiconf.c:279 tabs/accessibility.c:511 tabs/appearance.c:853
-#: tabs/autostart.c:511 tabs/autostart.c:549 tabs/disks.c:358
-#: tabs/energy.c:452 tabs/history.c:382 tabs/history.c:449 tabs/input.c:889
-#: tabs/kitheme.c:610 tabs/launcher.c:197 tabs/lock.c:195 tabs/login.c:701
-#: tabs/permissions.c:1201 tabs/permissions.c:1314 tabs/programs.c:305
-#: tabs/screens.c:2440 tabs/shortcuts.c:1471 tabs/system.c:819
+#: kiconf.c:280 tabs/accessibility.c:511 tabs/appearance.c:853
+#: tabs/autostart.c:511 tabs/autostart.c:549 tabs/disks.c:358 tabs/energy.c:452
+#: tabs/history.c:382 tabs/history.c:449 tabs/input.c:889 tabs/kitheme.c:610
+#: tabs/launcher.c:197 tabs/lock.c:195 tabs/login.c:701 tabs/permissions.c:1201
+#: tabs/permissions.c:1314 tabs/programs.c:305 tabs/screens.c:2440
+#: tabs/shortcuts.c:1471 tabs/system.c:819 tabs/thumbnails.c:206
 #: tabs/users.c:566
 msgid "Aplicar"
 msgstr "Apply"
 
-#: kiconf.c:279 tabs/effects.c:1733 tabs/events.c:323 tabs/sounds.c:382
+#: kiconf.c:280 tabs/effects.c:1733 tabs/events.c:323 tabs/sounds.c:382
 #: tabs/system.c:805
 msgid "Salvar"
 msgstr "Save"
 
-#: kiconf.c:317
+#: kiconf.c:318
 msgid ""
 "Ha alteracoes nao aplicadas nesta aba. Tem certeza que deseja sair sem "
 "aplica-las?"
@@ -280,47 +282,47 @@ msgstr ""
 "There are unapplied changes in this tab. Are you sure you want to quit "
 "without applying them?"
 
-#: kiconf.c:319
+#: kiconf.c:320
 msgid "Continuar editando"
 msgstr "Keep editing"
 
-#: kiconf.c:320
+#: kiconf.c:321
 msgid "Sair sem aplicar"
 msgstr "Leave without applying"
 
-#: kiconf.c:322 tabs/users.c:555 tabs/users.c:557
+#: kiconf.c:323 tabs/users.c:555 tabs/users.c:557
 msgid "Alteracoes pendentes"
 msgstr "Pending changes"
 
-#: kiconf.c:498
+#: kiconf.c:499
 msgid "Personalizacao"
 msgstr "Personalization"
 
-#: kiconf.c:499
+#: kiconf.c:500
 msgid "Hardware e entrada"
 msgstr "Hardware and input"
 
-#: kiconf.c:500
+#: kiconf.c:501
 msgid "Programas"
 msgstr "Programs"
 
-#: kiconf.c:501
+#: kiconf.c:502
 msgid "Sistema e seguranca"
 msgstr "System and security"
 
-#: kiconf.c:532 tabs/menu.c:143 tabs/menu.c:444
+#: kiconf.c:533 tabs/menu.c:143 tabs/menu.c:444
 msgid "Outros"
 msgstr "Other"
 
-#: kiconf.c:632
+#: kiconf.c:633
 msgid "Nenhum modulo encontrado."
 msgstr "No modules found."
 
-#: kiconf.c:688
+#: kiconf.c:689
 msgid "Filtrar modulos"
 msgstr "Filter modules"
 
-#: kiconf.c:973 kiconf.c:985
+#: kiconf.c:974 kiconf.c:986
 msgid "Inicio"
 msgstr "Home"
 
@@ -341,8 +343,7 @@ msgstr "Module %s did not create a page"
 
 #: tabs/accessibility.c:449
 msgid ""
-"Teclas de aderencia: Shift, Ctrl e Alt ficam pressionados ate a proxima "
-"tecla"
+"Teclas de aderencia: Shift, Ctrl e Alt ficam pressionados ate a proxima tecla"
 msgstr "Sticky keys: Shift, Ctrl and Alt stay pressed until the next key"
 
 #: tabs/accessibility.c:452
@@ -453,15 +454,20 @@ msgstr "KiDesktop theme (kiwm, xispanel)"
 
 #: tabs/appearance.c:731
 msgid ""
-"kiwm e xispanel leem primeiro seu proprio tema (kiwm.conf/xispanel.conf); qualquer\n"
-"arquivo que faltar la (ou a ausencia de um tema proprio) cai neste tema central antes\n"
-"de usar a aparencia padrao embutida. xisserve nao usa isso -- so recebe cores via\n"
+"kiwm e xispanel leem primeiro seu proprio tema (kiwm.conf/xispanel.conf); "
+"qualquer\n"
+"arquivo que faltar la (ou a ausencia de um tema proprio) cai neste tema "
+"central antes\n"
+"de usar a aparencia padrao embutida. xisserve nao usa isso -- so recebe "
+"cores via\n"
 "argumentos de quem o chama. Procurado em /usr/share/kidesktop/themes,\n"
 "~/.local/share/kidesktop/themes e na pasta themes/ do codigo-fonte."
 msgstr ""
 "kiwm and xispanel read their own theme first (kiwm.conf/xispanel.conf); any\n"
-"file missing there (or no theme of their own) falls back to this central theme before\n"
-"the built-in default look. xisserve doesn't use it -- it only gets colors through\n"
+"file missing there (or no theme of their own) falls back to this central "
+"theme before\n"
+"the built-in default look. xisserve doesn't use it -- it only gets colors "
+"through\n"
 "its caller's arguments. Looked up in /usr/share/kidesktop/themes,\n"
 "~/.local/share/kidesktop/themes and the source tree's themes/ folder."
 
@@ -577,10 +583,15 @@ msgstr "Export themes/colors/icons/cursor to other desktops (GTK/Qt)"
 #: tabs/appearance.c:844
 msgid ""
 "Quando desligado (padrao), essa aparencia so vale para a sessao KiDesktop.\n"
-"Quando ligado, kiconfd tambem escreve em ~/.gtkrc-2.0, ~/.config/gtk-3.0 e gtk-4.0/settings.ini e ~/.config/qt5ct/qt6ct -- os mesmos arquivos que outros desktops (ex.: KDE Plasma) usam, entao apps GTK/Qt tambem mudam de visual la."
+"Quando ligado, kiconfd tambem escreve em ~/.gtkrc-2.0, ~/.config/gtk-3.0 e "
+"gtk-4.0/settings.ini e ~/.config/qt5ct/qt6ct -- os mesmos arquivos que "
+"outros desktops (ex.: KDE Plasma) usam, entao apps GTK/Qt tambem mudam de "
+"visual la."
 msgstr ""
 "When off (the default), this look only applies to the KiDesktop session.\n"
-"When on, kiconfd also writes ~/.gtkrc-2.0, ~/.config/gtk-3.0 and gtk-4.0/settings.ini and ~/.config/qt5ct/qt6ct -- the same files other desktops (e.g. KDE Plasma) use, so GTK/Qt apps change their look there too."
+"When on, kiconfd also writes ~/.gtkrc-2.0, ~/.config/gtk-3.0 and gtk-4.0/"
+"settings.ini and ~/.config/qt5ct/qt6ct -- the same files other desktops (e."
+"g. KDE Plasma) use, so GTK/Qt apps change their look there too."
 
 #: tabs/appearance.c:851
 msgid "Importar da sessao atual"
@@ -639,7 +650,7 @@ msgstr "Could not write ~/.xsessionrc."
 msgid "Adicionar programa de inicio automatico"
 msgstr "Add autostart program"
 
-#: tabs/autostart.c:364 tabs/menu.c:458 tabs/panels.c:1440
+#: tabs/autostart.c:364 tabs/menu.c:458 tabs/panels.c:1442
 #: tabs/permissions.c:1177
 msgid "Nome:"
 msgstr "Name:"
@@ -676,7 +687,7 @@ msgstr "Program"
 msgid "Adicionar..."
 msgstr "Add..."
 
-#: tabs/autostart.c:548 tabs/events.c:322 tabs/panels.c:1698
+#: tabs/autostart.c:548 tabs/events.c:322 tabs/panels.c:1700
 #: tabs/permissions.c:1199 tabs/shortcuts.c:1430 tabs/system.c:804
 msgid "Remover"
 msgstr "Remove"
@@ -710,8 +721,7 @@ msgid "Atraso (ms):"
 msgstr "Delay (ms):"
 
 #: tabs/corners.c:255
-msgid ""
-"Tempo que o mouse precisa ficar no canto. Passar de raspao nao dispara."
+msgid "Tempo que o mouse precisa ficar no canto. Passar de raspao nao dispara."
 msgstr ""
 "How long the mouse must stay in the corner. Brushing past it does not "
 "trigger."
@@ -788,8 +798,8 @@ msgstr "Known disks"
 
 #: tabs/disks.c:317
 msgid ""
-"Os marcados sao montados automaticamente sempre que forem conectados. Discos"
-" do sistema e os montados pelo /etc/fstab nao aparecem aqui."
+"Os marcados sao montados automaticamente sempre que forem conectados. Discos "
+"do sistema e os montados pelo /etc/fstab nao aparecem aqui."
 msgstr ""
 "Checked ones are mounted automatically whenever they are connected. System "
 "disks and those mounted by /etc/fstab are not listed here."
@@ -802,11 +812,11 @@ msgstr "Mount"
 msgid "Disco"
 msgstr "Disk"
 
-#: tabs/disks.c:328 tabs/events.c:299 tabs/panels.c:1800
+#: tabs/disks.c:328 tabs/events.c:299 tabs/panels.c:1802
 msgid "Nome"
 msgstr "Name"
 
-#: tabs/disks.c:328 tabs/panels.c:1840 tabs/permissions.c:1169
+#: tabs/disks.c:328 tabs/panels.c:1842 tabs/permissions.c:1169
 #: tabs/permissions.c:1330 tabs/permissions.c:1399
 msgid "Tipo"
 msgstr "Type"
@@ -849,8 +859,8 @@ msgstr "Apply the \"%s\" template?"
 
 #: tabs/effects.c:527
 msgid ""
-"Ele substitui o efeito da lista e tambem as configuracoes gerais, a sombra e"
-" os cantos ativos. Nada e gravado ate clicar em Aplicar."
+"Ele substitui o efeito da lista e tambem as configuracoes gerais, a sombra e "
+"os cantos ativos. Nada e gravado ate clicar em Aplicar."
 msgstr ""
 "It replaces the effect in the list, as well as the general settings, the "
 "shadow and the hot corners. Nothing is saved until you click Apply."
@@ -861,16 +871,16 @@ msgid ""
 "Ele substitui os %d efeitos da lista e tambem as configuracoes gerais, a "
 "sombra e os cantos ativos. Nada e gravado ate clicar em Aplicar."
 msgstr ""
-"It replaces the %d effects in the list, as well as the general settings, the"
-" shadow and the hot corners. Nothing is saved until you click Apply."
+"It replaces the %d effects in the list, as well as the general settings, the "
+"shadow and the hot corners. Nothing is saved until you click Apply."
 
 #: tabs/effects.c:537
 msgid ""
 "Ele substitui as configuracoes gerais, a sombra e os cantos ativos. Nada e "
 "gravado ate clicar em Aplicar."
 msgstr ""
-"It replaces the general settings, the shadow and the hot corners. Nothing is"
-" saved until you click Apply."
+"It replaces the general settings, the shadow and the hot corners. Nothing is "
+"saved until you click Apply."
 
 #: tabs/effects.c:624
 msgid "(nenhum modelo encontrado)"
@@ -1232,7 +1242,7 @@ msgstr "Skybox opacity"
 msgid "Skybox: giros da imagem por volta do cubo"
 msgstr "Skybox: image turns per cube turn"
 
-#: tabs/effects.c:1137 tabs/panels.c:973 tabs/services.c:267
+#: tabs/effects.c:1137 tabs/panels.c:975 tabs/services.c:267
 msgid "?"
 msgstr "?"
 
@@ -1264,7 +1274,7 @@ msgstr "Effect"
 msgid "Instancia"
 msgstr "Instance"
 
-#: tabs/effects.c:1382 tabs/panels.c:1844
+#: tabs/effects.c:1382 tabs/panels.c:1846
 msgid "Opcoes"
 msgstr "Options"
 
@@ -1272,8 +1282,7 @@ msgstr "Options"
 msgid ""
 "kicomp nao esta em execucao -- estas configuracoes valem para a proxima vez "
 "que ele iniciar."
-msgstr ""
-"kicomp is not running -- these settings apply the next time it starts."
+msgstr "kicomp is not running -- these settings apply the next time it starts."
 
 #: tabs/effects.c:1550
 msgid "Efeitos habilitados:"
@@ -1375,8 +1384,8 @@ msgstr "Censored capture:"
 msgid ""
 "Oferece a gravadores de tela (kishot) uma imagem em que as janelas marcadas "
 "com \"Ocultar da captura de tela\" aparecem como uma cor chapada (fill) ou "
-"nem aparecem (hide). off = desligado: o gravador pinta retangulos pretos por"
-" conta propria."
+"nem aparecem (hide). off = desligado: o gravador pinta retangulos pretos por "
+"conta propria."
 msgstr ""
 "Offers screen recorders (kishot) an image where windows marked \"Hide from "
 "screen capture\" show as a flat color (fill) or don't show at all (hide). "
@@ -1412,11 +1421,11 @@ msgstr "When resizing:"
 
 #: tabs/effects.c:1630
 msgid ""
-"Enquanto o cliente nao redesenha no tamanho novo: manter a janela no tamanho"
-" antigo (padrao) ou esticar a imagem antiga pro tamanho novo."
+"Enquanto o cliente nao redesenha no tamanho novo: manter a janela no tamanho "
+"antigo (padrao) ou esticar a imagem antiga pro tamanho novo."
 msgstr ""
-"While the client has not redrawn at the new size: keep the window at the old"
-" size (default) or stretch the old image to the new size."
+"While the client has not redrawn at the new size: keep the window at the old "
+"size (default) or stretch the old image to the new size."
 
 #: tabs/effects.c:1631
 msgid "Geral"
@@ -1487,12 +1496,12 @@ msgstr "No shadow over maximized:"
 #: tabs/effects.c:1675
 msgid ""
 "Janelas que perdem a sombra enquanto outra janela maximizada (nos dois "
-"eixos) ou em tela cheia estiver na mesma saida (ex.: dock ou class:xispanel;"
-" aceita ! para excluir). Vazio = desligado."
+"eixos) ou em tela cheia estiver na mesma saida (ex.: dock ou class:xispanel; "
+"aceita ! para excluir). Vazio = desligado."
 msgstr ""
-"Windows that lose their shadow while another window maximized (both axes) or"
-" fullscreen is on the same output (e.g. dock or class:xispanel; ! excludes)."
-" Empty = disabled."
+"Windows that lose their shadow while another window maximized (both axes) or "
+"fullscreen is on the same output (e.g. dock or class:xispanel; ! excludes). "
+"Empty = disabled."
 
 #: tabs/effects.c:1679
 msgid "Usar valores proprios para janelas sem foco"
@@ -1709,13 +1718,13 @@ msgstr "Holiday"
 
 #: tabs/events.c:277
 msgid ""
-"Eventos e feriados pessoais mostrados na aba Calendario do xisserve. Data no"
-" formato AAAA-MM-DD -- para eventos recorrentes ela e so a data da primeira "
+"Eventos e feriados pessoais mostrados na aba Calendario do xisserve. Data no "
+"formato AAAA-MM-DD -- para eventos recorrentes ela e so a data da primeira "
 "ocorrencia (o ano e ignorado exceto em NONE/YEARLY)."
 msgstr ""
-"Personal events and holidays shown in xisserve's Calendar page. Date as "
-"YYYY-MM-DD -- for recurring events it is just the date of the first "
-"occurrence (the year is ignored except for NONE/YEARLY)."
+"Personal events and holidays shown in xisserve's Calendar page. Date as YYYY-"
+"MM-DD -- for recurring events it is just the date of the first occurrence "
+"(the year is ignored except for NONE/YEARLY)."
 
 #: tabs/events.c:306 tabs/services.c:403
 msgid "Descricao"
@@ -1739,8 +1748,7 @@ msgstr ""
 "here, so each one can be turned on or off."
 
 #: tabs/history.c:266
-msgid ""
-"kistory nao encontrado, ou kistoryd parado sem historico ainda gravado."
+msgid "kistory nao encontrado, ou kistoryd parado sem historico ainda gravado."
 msgstr "kistory not found, or kistoryd stopped with no history recorded yet."
 
 #: tabs/history.c:276
@@ -1815,8 +1823,8 @@ msgstr "Log without title:"
 
 #: tabs/history.c:377
 msgid ""
-"Regex (POSIX estendida); titulos de janela anonima/privada que baterem ficam"
-" sem titulo. Vazio por padrao."
+"Regex (POSIX estendida); titulos de janela anonima/privada que baterem ficam "
+"sem titulo. Vazio por padrao."
 msgstr ""
 "Regex (extended POSIX); anonymous/private window titles that match are "
 "logged without a title. Empty by default."
@@ -1858,8 +1866,8 @@ msgid ""
 "all: tudo em disco. favorites: so favoritos; o resto fica so em RAM. none: "
 "nada."
 msgstr ""
-"all: everything on disk. favorites: only favorites; the rest stays RAM-only."
-" none: nothing."
+"all: everything on disk. favorites: only favorites; the rest stays RAM-only. "
+"none: nothing."
 
 #: tabs/history.c:417
 msgid "Guardar no disco:"
@@ -1867,8 +1875,8 @@ msgstr "Keep on disk:"
 
 #: tabs/history.c:420
 msgid ""
-"simple: assume copias simples na hora. onexit: so quando o app fecha. never:"
-" nunca assume."
+"simple: assume copias simples na hora. onexit: so quando o app fecha. never: "
+"nunca assume."
 msgstr ""
 "simple: claim plain copies right away. onexit: only when the app closes. "
 "never: never claim."
@@ -1895,8 +1903,8 @@ msgstr "Extra mirroring (MB):"
 
 #: tabs/history.c:439
 msgid ""
-"Classes/nomes de programas cujas copias nunca sao registradas, separados por"
-" virgula."
+"Classes/nomes de programas cujas copias nunca sao registradas, separados por "
+"virgula."
 msgstr "Program classes/names whose copies are never logged, comma-separated."
 
 #: tabs/history.c:444
@@ -2036,8 +2044,7 @@ msgid "Variante:"
 msgstr "Variant:"
 
 #: tabs/input.c:874
-msgid ""
-"Opcoes XKB separadas por virgula, ex.: grp:alt_shift_toggle,ctrl:nocaps"
+msgid "Opcoes XKB separadas por virgula, ex.: grp:alt_shift_toggle,ctrl:nocaps"
 msgstr "Comma-separated XKB options, e.g. grp:alt_shift_toggle,ctrl:nocaps"
 
 #: tabs/input.c:875
@@ -2205,8 +2212,8 @@ msgid ""
 "Esquemas de cores: os instalados com o KiDesktop e os seus. Mudar uma cor "
 "abaixo deixa a lista em branco (personalizado)."
 msgstr ""
-"Color schemes: those installed with KiDesktop and your own. Changing a color"
-" below blanks the list (custom)."
+"Color schemes: those installed with KiDesktop and your own. Changing a color "
+"below blanks the list (custom)."
 
 #: tabs/kitheme.c:484
 msgid "Salvar como..."
@@ -2224,7 +2231,7 @@ msgstr "Main color (accent):"
 msgid "Gera a selecao, o destaque, a barra de progresso e o texto das dicas."
 msgstr "Sets the selection, accent, progress bar and tooltip text colors."
 
-#: tabs/kitheme.c:505 tabs/lock.c:155 tabs/panels.c:2301 tabs/windows.c:428
+#: tabs/kitheme.c:505 tabs/lock.c:155 tabs/panels.c:2303 tabs/windows.c:428
 msgid "Cor de fundo:"
 msgstr "Background color:"
 
@@ -2241,11 +2248,11 @@ msgstr "Advanced"
 
 #: tabs/kitheme.c:534
 msgid ""
-"Cada uma das cores. Mudar uma delas desliga as duas cores acima; fechar esta"
-" secao volta a usa-las."
+"Cada uma das cores. Mudar uma delas desliga as duas cores acima; fechar esta "
+"secao volta a usa-las."
 msgstr ""
-"Every color on its own. Changing one turns off the two colors above; closing"
-" this section goes back to them."
+"Every color on its own. Changing one turns off the two colors above; closing "
+"this section goes back to them."
 
 #: tabs/kitheme.c:546
 msgid "Arredondamento (px):"
@@ -2413,8 +2420,8 @@ msgid ""
 "Se a busca for o nome de um arquivo ou pasta, lista os programas associados "
 "a ele (como o Abrir com do kifiles)."
 msgstr ""
-"If the search is the name of a file or folder, lists the programs associated"
-" with it (like kifiles' Open With)."
+"If the search is the name of a file or folder, lists the programs associated "
+"with it (like kifiles' Open With)."
 
 #: tabs/launcher.c:142
 msgid "Nao foi possivel salvar xisserve.conf"
@@ -2453,8 +2460,8 @@ msgid ""
 "Zoom e fade sobre o icone do item lancado. Ampliacao e duracao ficam em "
 "Efeitos do compositor. Precisa de compositor."
 msgstr ""
-"Zoom and fade over the launched item's icon. Zoom factor and duration are in"
-" Compositor effects. Needs a compositor."
+"Zoom and fade over the launched item's icon. Zoom factor and duration are in "
+"Compositor effects. Needs a compositor."
 
 #: tabs/launcher.c:193
 msgid "Resultados"
@@ -2576,8 +2583,8 @@ msgstr "Pick an existing user for automatic login."
 #: tabs/login.c:594
 #, c-format
 msgid ""
-"Com o login automatico, qualquer pessoa que ligar este computador entra como"
-" %s sem senha. Ativar?"
+"Com o login automatico, qualquer pessoa que ligar este computador entra como "
+"%s sem senha. Ativar?"
 msgstr ""
 "With automatic login, anyone who turns this computer on is signed in as %s "
 "without a password. Enable it?"
@@ -2711,21 +2718,21 @@ msgid ""
 "Alterar os campos de cima de um programa do sistema cria uma copia pessoal "
 "dele, que tem prioridade sobre estas opcoes."
 msgstr ""
-"Applied only when the program is opened inside the KiDesktop session (panel,"
-" launcher, file manager...). Variables as NAME=value separated by spaces; "
-"the arguments go before any opened files. Changing the fields above for a "
-"system program creates a personal copy of it, which takes precedence over "
-"these options."
+"Applied only when the program is opened inside the KiDesktop session (panel, "
+"launcher, file manager...). Variables as NAME=value separated by spaces; the "
+"arguments go before any opened files. Changing the fields above for a system "
+"program creates a personal copy of it, which takes precedence over these "
+"options."
 
 #: tabs/menu.c:489
 msgid ""
-"Atencao: este programa tem uma copia pessoal em ~/.local/share/applications,"
-" que tem prioridade sobre estas opcoes. Elas so valem se essa copia deixar "
-"de existir."
+"Atencao: este programa tem uma copia pessoal em ~/.local/share/applications, "
+"que tem prioridade sobre estas opcoes. Elas so valem se essa copia deixar de "
+"existir."
 msgstr ""
 "Warning: this program has a personal copy in ~/.local/share/applications, "
-"which takes precedence over these options. They only apply once that copy no"
-" longer exists."
+"which takes precedence over these options. They only apply once that copy no "
+"longer exists."
 
 #: tabs/menu.c:496
 msgid "Somente no KiDesktop"
@@ -2748,7 +2755,7 @@ msgstr "Filter programs"
 msgid "Filtrar:"
 msgstr "Filter:"
 
-#: tabs/menu.c:695 tabs/panels.c:2149
+#: tabs/menu.c:695 tabs/panels.c:2151
 msgid "Visivel"
 msgstr "Visible"
 
@@ -2760,52 +2767,52 @@ msgstr "New..."
 msgid "Editar..."
 msgstr "Edit..."
 
-#: tabs/panels.c:484 tabs/panels.c:485 tabs/panels.c:950 tabs/windows.c:421
+#: tabs/panels.c:485 tabs/panels.c:486 tabs/panels.c:952 tabs/windows.c:421
 #: tabs/windows.c:430 tabs/windows.c:471
 msgid "Definir:"
 msgstr "Set:"
 
-#: tabs/panels.c:486
+#: tabs/panels.c:487
 msgid "Espacamento entre widgets (px)"
 msgstr "Spacing between widgets (px)"
 
-#: tabs/panels.c:496
+#: tabs/panels.c:497
 msgid "Fonte (global)"
 msgstr "Font (global)"
 
-#: tabs/panels.c:497
+#: tabs/panels.c:498
 msgid "Tamanho da fonte (px)"
 msgstr "Font size (px)"
 
-#: tabs/panels.c:498
+#: tabs/panels.c:499
 msgid "Tema de icones (global)"
 msgstr "Icon theme (global)"
 
-#: tabs/panels.c:499
+#: tabs/panels.c:500
 msgid "Cor de destaque"
 msgstr "Accent color"
 
-#: tabs/panels.c:500
+#: tabs/panels.c:501
 msgid "Pasta de tema bitmap"
 msgstr "Bitmap theme folder"
 
-#: tabs/panels.c:501
+#: tabs/panels.c:502
 msgid "Cantos via XShape (global)"
 msgstr "Corners via XShape (global)"
 
-#: tabs/panels.c:505
+#: tabs/panels.c:506
 msgid ""
 "Familia da fonte, ex: Noto Sans. Vazio = sans-serif do Fontconfig. Vale pro "
 "xispanel inteiro: o primeiro painel que definir ganha."
 msgstr ""
-"Font family, e.g. Noto Sans. Empty = Fontconfig's sans-serif. Applies to all"
-" of xispanel: the first panel that sets it wins."
+"Font family, e.g. Noto Sans. Empty = Fontconfig's sans-serif. Applies to all "
+"of xispanel: the first panel that sets it wins."
 
-#: tabs/panels.c:506
+#: tabs/panels.c:507
 msgid "Tamanho do texto em pixels. Vazio = cada widget usa o seu."
 msgstr "Text size in pixels. Empty = each widget uses its own."
 
-#: tabs/panels.c:507
+#: tabs/panels.c:508
 msgid ""
 "Nome do tema de icones, ex: breeze. Vale pro xispanel inteiro: o primeiro "
 "painel que definir ganha."
@@ -2813,11 +2820,11 @@ msgstr ""
 "Icon theme name, e.g. breeze. Applies to all of xispanel: the first panel "
 "that sets it wins."
 
-#: tabs/panels.c:508
+#: tabs/panels.c:509
 msgid "Cor do destaque ao passar o mouse. Vazio = cor do texto translucida."
 msgstr "Hover highlight color. Empty = translucent text color."
 
-#: tabs/panels.c:509
+#: tabs/panels.c:510
 msgid ""
 "Pasta com bg.png/btns.png (mesmo formato dos temas do kiwm). Vazio = so "
 "cores."
@@ -2825,7 +2832,7 @@ msgstr ""
 "Folder with bg.png/btns.png (same format as kiwm themes). Empty = colors "
 "only."
 
-#: tabs/panels.c:510
+#: tabs/panels.c:511
 msgid ""
 "Arredondar cantos com XShape mesmo com compositor. Vale pro xispanel "
 "inteiro: o primeiro painel que definir ganha."
@@ -2833,308 +2840,308 @@ msgstr ""
 "Round corners with XShape even with a compositor. Applies to all of "
 "xispanel: the first panel that sets it wins."
 
-#: tabs/panels.c:517
+#: tabs/panels.c:518
 msgid "Tamanho fixo (px, 0 = elastico)"
 msgstr "Fixed size (px, 0 = stretch)"
 
-#: tabs/panels.c:520
+#: tabs/panels.c:521
 msgid "Formato (strftime)"
 msgstr "Format (strftime)"
 
-#: tabs/panels.c:521
+#: tabs/panels.c:522
 msgid "Iniciar linhas com maiuscula"
 msgstr "Start lines with a capital letter"
 
-#: tabs/panels.c:522 tabs/panels.c:577
+#: tabs/panels.c:523 tabs/panels.c:578
 msgid "Tamanho da fonte (px, 0 = automatico)"
 msgstr "Font size (px, 0 = automatic)"
 
-#: tabs/panels.c:523
+#: tabs/panels.c:524
 msgid "Fuso horario (vazio = do sistema)"
 msgstr "Time zone (empty = the system's)"
 
-#: tabs/panels.c:524
+#: tabs/panels.c:525
 msgid "Fusos extras na dica (separados por virgula)"
 msgstr "Extra time zones in the tooltip (comma-separated)"
 
-#: tabs/panels.c:525 tabs/panels.c:639
+#: tabs/panels.c:526 tabs/panels.c:640
 msgid "Comando ao clicar"
 msgstr "Command on click"
 
-#: tabs/panels.c:528 tabs/panels.c:642 tabs/wallpaper.c:1452
+#: tabs/panels.c:529 tabs/panels.c:643 tabs/wallpaper.c:1452
 msgid "Modo"
 msgstr "Mode"
 
-#: tabs/panels.c:529
+#: tabs/panels.c:530
 msgid "Emblema de area de trabalho"
 msgstr "Workspace badge"
 
-#: tabs/panels.c:530
+#: tabs/panels.c:531
 msgid "Indicador de janela aberta"
 msgstr "Open window indicator"
 
-#: tabs/panels.c:531
+#: tabs/panels.c:532
 msgid "Espessura/diametro do indicador (px)"
 msgstr "Indicator thickness/diameter (px)"
 
-#: tabs/panels.c:532
+#: tabs/panels.c:533
 msgid "Lado do indicador"
 msgstr "Indicator side"
 
-#: tabs/panels.c:533 tabs/panels.c:584 tabs/panels.c:644
+#: tabs/panels.c:534 tabs/panels.c:585 tabs/panels.c:645
 msgid "So a area de trabalho atual"
 msgstr "Only the current workspace"
 
-#: tabs/panels.c:534 tabs/panels.c:585 tabs/panels.c:645
+#: tabs/panels.c:535 tabs/panels.c:586 tabs/panels.c:646
 msgid "So esta tela"
 msgstr "Only this screen"
 
-#: tabs/panels.c:535
+#: tabs/panels.c:536
 msgid "So janelas minimizadas"
 msgstr "Only minimized windows"
 
-#: tabs/panels.c:536
+#: tabs/panels.c:537
 msgid "Espacamento do icone (px)"
 msgstr "Icon padding (px)"
 
-#: tabs/panels.c:537
+#: tabs/panels.c:538
 msgid "Miniaturas na dica"
 msgstr "Thumbnails in the tooltip"
 
-#: tabs/panels.c:541
+#: tabs/panels.c:542
 msgid "Largura maxima da miniatura (px; vazio = 200)"
 msgstr "Maximum thumbnail width (px; empty = 200)"
 
-#: tabs/panels.c:542
+#: tabs/panels.c:543
 msgid "Altura maxima da miniatura (px; vazio = 130)"
 msgstr "Maximum thumbnail height (px; empty = 130)"
 
-#: tabs/panels.c:548
+#: tabs/panels.c:549
 msgid "Miniatura ao vivo de janela fora da tela"
 msgstr "Live thumbnail of off-screen windows"
 
-#: tabs/panels.c:549
+#: tabs/panels.c:550
 msgid "Agrupar por aplicativo"
 msgstr "Group by application"
 
-#: tabs/panels.c:550
+#: tabs/panels.c:551
 msgid "Apps fixados no inicio (wm_class1,wm_class2,...)"
 msgstr "Apps pinned at the start (wm_class1,wm_class2,...)"
 
-#: tabs/panels.c:551
+#: tabs/panels.c:552
 msgid "Bloco de fixados antes das janelas normais"
 msgstr "Pinned block before the regular windows"
 
-#: tabs/panels.c:552
+#: tabs/panels.c:553
 msgid "Animar icone fixado ao lancar"
 msgstr "Animate pinned icon on launch"
 
-#: tabs/panels.c:553
+#: tabs/panels.c:554
 msgid "Itens recentes na lista do app (0 = ocultar)"
 msgstr "Recent items in the app's list (0 = hide)"
 
-#: tabs/panels.c:559
+#: tabs/panels.c:560
 msgid "Arquivo de apps fixados (gerado ao fixar o primeiro)"
 msgstr "Pinned apps file (created when the first one is pinned)"
 
-#: tabs/panels.c:562
+#: tabs/panels.c:563
 msgid "So as areas de trabalho desta tela"
 msgstr "Only this screen's workspaces"
 
-#: tabs/panels.c:563
+#: tabs/panels.c:564
 msgid "Desenhar contorno das janelas"
 msgstr "Draw window outlines"
 
-#: tabs/panels.c:566
+#: tabs/panels.c:567
 msgid "Metrica"
 msgstr "Metric"
 
-#: tabs/panels.c:567
+#: tabs/panels.c:568
 msgid "Indice (nucleo/placa/sensor; vazio = padrao)"
 msgstr "Index (core/card/sensor; empty = default)"
 
-#: tabs/panels.c:568
+#: tabs/panels.c:569
 msgid "Estilo"
 msgstr "Style"
 
-#: tabs/panels.c:569
+#: tabs/panels.c:570
 msgid "Orientacao da barra"
 msgstr "Bar orientation"
 
-#: tabs/panels.c:570
+#: tabs/panels.c:571
 msgid "Largura (px, 0 = automatico)"
 msgstr "Width (px, 0 = automatic)"
 
-#: tabs/panels.c:571
+#: tabs/panels.c:572
 msgid "Intervalo de atualizacao (ms)"
 msgstr "Update interval (ms)"
 
-#: tabs/panels.c:572
+#: tabs/panels.c:573
 msgid "Cor da barra"
 msgstr "Bar color"
 
-#: tabs/panels.c:573
+#: tabs/panels.c:574
 msgid "Cor do fundo da barra"
 msgstr "Bar background color"
 
-#: tabs/panels.c:574
+#: tabs/panels.c:575
 msgid "Cor de alerta"
 msgstr "Alert color"
 
-#: tabs/panels.c:575
+#: tabs/panels.c:576
 msgid "Limiar de alerta (vazio = nunca muda de cor)"
 msgstr "Alert threshold (empty = never changes color)"
 
-#: tabs/panels.c:576
+#: tabs/panels.c:577
 msgid "Rotulo"
 msgstr "Label"
 
-#: tabs/panels.c:578
+#: tabs/panels.c:579
 msgid "Chip hwmon (vazio = automatico)"
 msgstr "hwmon chip (empty = automatic)"
 
-#: tabs/panels.c:581
+#: tabs/panels.c:582
 msgid "Botoes (lista separada por virgula)"
 msgstr "Buttons (comma-separated list)"
 
-#: tabs/panels.c:582
+#: tabs/panels.c:583
 msgid "Mostrar botoes"
 msgstr "Show buttons"
 
-#: tabs/panels.c:583
+#: tabs/panels.c:584
 msgid "Lado dos botoes"
 msgstr "Buttons side"
 
-#: tabs/panels.c:586
+#: tabs/panels.c:587
 msgid "Largura fixa (px ou NN%; vazio = automatica)"
 msgstr "Fixed width (px or NN%; empty = automatic)"
 
-#: tabs/panels.c:587
+#: tabs/panels.c:588
 msgid "Conteudo quando nao aplicavel"
 msgstr "Content when not applicable"
 
-#: tabs/panels.c:588
+#: tabs/panels.c:589
 msgid "Formato do relogio (se fallback=clock)"
 msgstr "Clock format (if fallback=clock)"
 
-#: tabs/panels.c:589
+#: tabs/panels.c:590
 msgid "Texto (se fallback=text)"
 msgstr "Text (if fallback=text)"
 
-#: tabs/panels.c:590
+#: tabs/panels.c:591
 msgid "Recolher botoes ate passar o mouse"
 msgstr "Collapse buttons until hovered"
 
-#: tabs/panels.c:593
+#: tabs/panels.c:594
 msgid "Espacamento dos icones (px)"
 msgstr "Icon spacing (px)"
 
-#: tabs/panels.c:594
+#: tabs/panels.c:595
 msgid "Linhas da grade de icones"
 msgstr "Icon grid rows"
 
-#: tabs/panels.c:597 tabs/panels.c:657
+#: tabs/panels.c:598 tabs/panels.c:658
 msgid "Icone (caminho)"
 msgstr "Icon (path)"
 
-#: tabs/panels.c:598 tabs/panels.c:652 tabs/panels.c:658
+#: tabs/panels.c:599 tabs/panels.c:653 tabs/panels.c:659
 msgid "Nome (dica)"
 msgstr "Name (tooltip)"
 
-#: tabs/panels.c:599
+#: tabs/panels.c:600
 msgid "Comando (clique esquerdo)"
 msgstr "Command (left click)"
 
-#: tabs/panels.c:600
+#: tabs/panels.c:601
 msgid "Comando (clique do meio)"
 msgstr "Command (middle click)"
 
-#: tabs/panels.c:601 tabs/panels.c:612
+#: tabs/panels.c:602 tabs/panels.c:613
 msgid "Comando (clique direito)"
 msgstr "Command (right click)"
 
-#: tabs/panels.c:602
+#: tabs/panels.c:603
 msgid "Comando (rolar para cima)"
 msgstr "Command (scroll up)"
 
-#: tabs/panels.c:603
+#: tabs/panels.c:604
 msgid "Comando (rolar para baixo)"
 msgstr "Command (scroll down)"
 
-#: tabs/panels.c:604
+#: tabs/panels.c:605
 msgid "Comando que informa o icone (nome ou caminho)"
 msgstr "Command that gives the icon (name or path)"
 
-#: tabs/panels.c:605
+#: tabs/panels.c:606
 msgid "Comando que informa o texto ao lado do icone"
 msgstr "Command that gives the text next to the icon"
 
-#: tabs/panels.c:606
+#: tabs/panels.c:607
 msgid "Comando que informa a dica"
 msgstr "Command that gives the tooltip"
 
-#: tabs/panels.c:607
+#: tabs/panels.c:608
 msgid "Intervalo dos comandos acima (ms)"
 msgstr "Interval of the commands above (ms)"
 
-#: tabs/panels.c:610
+#: tabs/panels.c:611
 msgid "Passo do volume (%)"
 msgstr "Volume step (%)"
 
-#: tabs/panels.c:611 tabs/panels.c:615 tabs/panels.c:619 tabs/panels.c:622
-#: tabs/panels.c:625 tabs/panels.c:628
+#: tabs/panels.c:612 tabs/panels.c:616 tabs/panels.c:620 tabs/panels.c:623
+#: tabs/panels.c:626 tabs/panels.c:629
 msgid "Comando ao clicar (xisserve)"
 msgstr "Command on click (xisserve)"
 
-#: tabs/panels.c:616
+#: tabs/panels.c:617
 msgid "Intervalo de leitura da bateria (ms)"
 msgstr "Battery polling interval (ms)"
 
-#: tabs/panels.c:629
+#: tabs/panels.c:630
 msgid "Abrir filtrado pelo app da janela ativa"
 msgstr "Open filtered by the active window's app"
 
-#: tabs/panels.c:632
+#: tabs/panels.c:633
 msgid "Teclas mostradas (caps,num)"
 msgstr "Keys shown (caps,num)"
 
-#: tabs/panels.c:633
+#: tabs/panels.c:634
 msgid "Teclas que sobem pra barra via inline=urgent (caps,num ou none)"
 msgstr "Keys raised to the bar through inline=urgent (caps,num or none)"
 
-#: tabs/panels.c:634
+#: tabs/panels.c:635
 msgid "Intervalo de leitura (ms)"
 msgstr "Polling interval (ms)"
 
-#: tabs/panels.c:637
+#: tabs/panels.c:638
 msgid "Canto dos alertas (toast)"
 msgstr "Corner for alerts (toast)"
 
-#: tabs/panels.c:638
+#: tabs/panels.c:639
 msgid "Duracao do alerta (ms)"
 msgstr "Alert duration (ms)"
 
-#: tabs/panels.c:643
+#: tabs/panels.c:644
 msgid "Manter o icone/espaco sem menu"
 msgstr "Keep the icon/space without a menu"
 
-#: tabs/panels.c:646
+#: tabs/panels.c:647
 msgid "So com foco real do teclado"
 msgstr "Only with real keyboard focus"
 
-#: tabs/panels.c:647 tabs/panels.c:653 tabs/panels.c:659 tabs/panels.c:667
+#: tabs/panels.c:648 tabs/panels.c:654 tabs/panels.c:660 tabs/panels.c:669
 msgid "Atalho global (opcional)"
 msgstr "Global shortcut (optional)"
 
-#: tabs/panels.c:650
+#: tabs/panels.c:651
 msgid "Pasta"
 msgstr "Folder"
 
-#: tabs/panels.c:651
+#: tabs/panels.c:652
 msgid "Icone (caminho; vazio = tema)"
 msgstr "Icon (path; empty = theme)"
 
-#: tabs/panels.c:656
+#: tabs/panels.c:657
 msgid "Comando (binario)"
 msgstr "Command (binary)"
 
@@ -3142,114 +3149,114 @@ msgstr "Command (binary)"
 msgid "Botoes de energia/sessao no lancador"
 msgstr "Power/session buttons in the launcher"
 
-#: tabs/panels.c:665
+#: tabs/panels.c:667
 msgid "Painel container que abre (nome)"
 msgstr "Container panel it opens (name)"
 
-#: tabs/panels.c:666
+#: tabs/panels.c:668
 msgid "Icone (caminho; vazio = setinha)"
 msgstr "Icon (path; empty = small arrow)"
 
-#: tabs/panels.c:673
+#: tabs/panels.c:675
 msgid "Espacamento entre widgets dentro (px; vazio = espacamento do painel)"
 msgstr "Spacing between the widgets inside (px; empty = the panel's spacing)"
 
-#: tabs/panels.c:683
+#: tabs/panels.c:685
 msgid "Mostrar no painel dono (inline)"
 msgstr "Show in the owning panel (inline)"
 
-#: tabs/panels.c:1189 tabs/panels.c:2283
+#: tabs/panels.c:1191 tabs/panels.c:2285
 msgid "Adicionar widget"
 msgstr "Add widget"
 
-#: tabs/panels.c:1189
+#: tabs/panels.c:1191
 msgid "Editar widget"
 msgstr "Edit widget"
 
-#: tabs/panels.c:1200
+#: tabs/panels.c:1202
 msgid "Tipo de widget:"
 msgstr "Widget type:"
 
-#: tabs/panels.c:1317
+#: tabs/panels.c:1319
 msgid "Borda"
 msgstr "Edge"
 
-#: tabs/panels.c:1318
+#: tabs/panels.c:1320
 msgid "Percentual da borda ocupado (1-100)"
 msgstr "Percentage of the edge taken (1-100)"
 
-#: tabs/panels.c:1319
+#: tabs/panels.c:1321
 msgid ""
 "Percentual minimo (0 = tamanho fixo; abaixo de pct = autoredimensionavel)"
 msgstr "Minimum percentage (0 = fixed size; below pct = auto-resizing)"
 
-#: tabs/panels.c:1320
+#: tabs/panels.c:1322
 msgid "Manter no tamanho maximo com janela maximizada (so com min_pct)"
 msgstr "Keep at maximum size with a maximized window (only with min_pct)"
 
-#: tabs/panels.c:1321
+#: tabs/panels.c:1323
 msgid "Alinhamento na borda (start = esquerda/topo)"
 msgstr "Alignment on the edge (start = left/top)"
 
-#: tabs/panels.c:1322
+#: tabs/panels.c:1324
 msgid "Espessura (px)"
 msgstr "Thickness (px)"
 
-#: tabs/panels.c:1323
+#: tabs/panels.c:1325
 msgid "Flutuar com o espacamento do kiwm"
 msgstr "Float with kiwm's window gap"
 
-#: tabs/panels.c:1324
+#: tabs/panels.c:1326
 msgid "Modo (container = popup de um widget container)"
 msgstr "Mode (container = popup of a container widget)"
 
-#: tabs/panels.c:1325
+#: tabs/panels.c:1327
 msgid "Disposicao (so mode=container)"
 msgstr "Layout (mode=container only)"
 
-#: tabs/panels.c:1326
+#: tabs/panels.c:1328
 msgid "Rotacao do conteudo (graus)"
 msgstr "Content rotation (degrees)"
 
-#: tabs/panels.c:1327
+#: tabs/panels.c:1329
 msgid "Atraso pra abrir dica (ms)"
 msgstr "Tooltip open delay (ms)"
 
-#: tabs/panels.c:1328
+#: tabs/panels.c:1330
 msgid "Atraso pra fechar dica (ms)"
 msgstr "Tooltip close delay (ms)"
 
-#: tabs/panels.c:1329
+#: tabs/panels.c:1331
 msgid "Reaproveitar janela da dica entre widgets"
 msgstr "Reuse the tooltip window between widgets"
 
-#: tabs/panels.c:1330
+#: tabs/panels.c:1332
 msgid "Espacamento extra da dica (px)"
 msgstr "Extra tooltip padding (px)"
 
-#: tabs/panels.c:1428 tabs/panels.c:2230
+#: tabs/panels.c:1430 tabs/panels.c:2232
 msgid "Adicionar painel"
 msgstr "Add panel"
 
-#: tabs/panels.c:1428
+#: tabs/panels.c:1430
 msgid "Editar painel"
 msgstr "Edit panel"
 
-#: tabs/panels.c:1442
+#: tabs/panels.c:1444
 msgid "Output:"
 msgstr "Output:"
 
-#: tabs/panels.c:1500 tabs/panels.c:1892 tabs/panels.c:2320
+#: tabs/panels.c:1502 tabs/panels.c:1894 tabs/panels.c:2322
 #, c-format
 msgid "Tema de '%s':"
 msgstr "Theme of '%s':"
 
-#: tabs/panels.c:1644
+#: tabs/panels.c:1646
 #, c-format
 msgid "%s (container)"
 msgstr "%s (container)"
 
-#: tabs/panels.c:1653
+#: tabs/panels.c:1655
 msgid ""
 "Um container so aceita monitor, tray, launcher, volume, energy, network, "
 "storage, clipboard, lockkeys, notif, folder e xisguard"
@@ -3257,27 +3264,27 @@ msgstr ""
 "A container only takes monitor, tray, launcher, volume, energy, network, "
 "storage, clipboard, lockkeys, notif, folder and xisguard"
 
-#: tabs/panels.c:1663
+#: tabs/panels.c:1665
 msgid "(nenhum outro painel)"
 msgstr "(no other panel)"
 
-#: tabs/panels.c:1691
+#: tabs/panels.c:1693
 msgid "Copiar para..."
 msgstr "Copy to..."
 
-#: tabs/panels.c:1694
+#: tabs/panels.c:1696
 msgid "Enviar para..."
 msgstr "Move to..."
 
-#: tabs/panels.c:1800
+#: tabs/panels.c:1802
 msgid "Output"
 msgstr "Output"
 
-#: tabs/panels.c:2156
+#: tabs/panels.c:2158
 msgid "Icone"
 msgstr "Icon"
 
-#: tabs/panels.c:2159
+#: tabs/panels.c:2161
 msgid ""
 "Arraste pra reordenar; desmarque pra ocultar. Icones cinzentos sao de "
 "programas fechados: o lugar deles fica guardado."
@@ -3285,47 +3292,47 @@ msgstr ""
 "Drag to reorder; uncheck to hide. Grayed-out icons belong to closed "
 "programs: their place is kept."
 
-#: tabs/panels.c:2167
+#: tabs/panels.c:2169
 msgid "Atualizar icones"
 msgstr "Refresh icons"
 
-#: tabs/panels.c:2175
+#: tabs/panels.c:2177
 msgid "Bandeja do sistema (ordem e visibilidade)"
 msgstr "System tray (order and visibility)"
 
-#: tabs/panels.c:2231
+#: tabs/panels.c:2233
 msgid "Remover painel"
 msgstr "Remove panel"
 
-#: tabs/panels.c:2284
+#: tabs/panels.c:2286
 msgid "Remover widget"
 msgstr "Remove widget"
 
-#: tabs/panels.c:2290
+#: tabs/panels.c:2292
 msgid ""
 "Ctrl+clique seleciona varios; clique direito copia ou envia os selecionados "
 "pra outro painel"
 msgstr ""
-"Ctrl+click selects several; right-click copies or moves the selected ones to"
-" another panel"
+"Ctrl+click selects several; right-click copies or moves the selected ones to "
+"another panel"
 
-#: tabs/panels.c:2292
+#: tabs/panels.c:2294
 msgid "Widgets do painel selecionado"
 msgstr "Widgets of the selected panel"
 
-#: tabs/panels.c:2307 tabs/windows.c:437
+#: tabs/panels.c:2309 tabs/windows.c:437
 msgid "Cor do texto:"
 msgstr "Text color:"
 
-#: tabs/panels.c:2314
+#: tabs/panels.c:2316
 msgid "Espacamento (px):"
 msgstr "Spacing (px):"
 
-#: tabs/panels.c:2346
+#: tabs/panels.c:2348
 msgid "Tema (cores/fonte do painel selecionado)"
 msgstr "Theme (colors/font of the selected panel)"
 
-#: tabs/panels.c:2364
+#: tabs/panels.c:2366
 msgid "Salvar e recarregar xispanel"
 msgstr "Save and reload xispanel"
 
@@ -3421,8 +3428,8 @@ msgid ""
 "e podem ser fechados."
 msgstr ""
 "This change resets the authorizations already granted: xisguard reloads the "
-"rules in the server, and open programs that depended on them lose access and"
-" may be closed."
+"rules in the server, and open programs that depended on them lose access and "
+"may be closed."
 
 #: tabs/permissions.c:762
 msgid ""
@@ -3439,11 +3446,13 @@ msgstr "There are no duplicate rules in perms.conf."
 msgid ""
 "Remover %d linha(s) duplicada(s) do perms.conf?\n"
 "\n"
-"A primeira ocorrencia de cada regra fica, e comentarios e as demais linhas nao mudam. As regras em vigor nao mudam."
+"A primeira ocorrencia de cada regra fica, e comentarios e as demais linhas "
+"nao mudam. As regras em vigor nao mudam."
 msgstr ""
 "Remove %d duplicate line(s) from perms.conf?\n"
 "\n"
-"The first occurrence of each rule stays, and comments and the other lines do not change. The rules in effect do not change."
+"The first occurrence of each rule stays, and comments and the other lines do "
+"not change. The rules in effect do not change."
 
 #: tabs/permissions.c:784
 msgid "O xisguard nao conseguiu remover as duplicadas do perms.conf."
@@ -3548,8 +3557,7 @@ msgstr "Existing namespaces"
 
 #: tabs/permissions.c:1259
 msgid ""
-"xisguard inacessivel (daemon parado, ou socket de controle ainda nao "
-"existe)."
+"xisguard inacessivel (daemon parado, ou socket de controle ainda nao existe)."
 msgstr ""
 "xisguard unreachable (daemon stopped, or the control socket doesn't exist "
 "yet)."
@@ -3571,8 +3579,7 @@ msgid "Modo seguro"
 msgstr "Secure mode"
 
 #: tabs/permissions.c:1277
-msgid ""
-"Regras de usuario desligadas; novas regras permanentes pedem senha root"
+msgid "Regras de usuario desligadas; novas regras permanentes pedem senha root"
 msgstr "User rules are off; new permanent rules ask for the root password"
 
 #: tabs/permissions.c:1282
@@ -3590,8 +3597,8 @@ msgid ""
 "instalacoes novas). Programas que ja ganharam acesso so o perdem ao "
 "reconectar."
 msgstr ""
-"XisGuard allows every action but programs keep being logged. It is saved and"
-" also applies to the next sessions (the default on new installs). Programs "
+"XisGuard allows every action but programs keep being logged. It is saved and "
+"also applies to the next sessions (the default on new installs). Programs "
 "that were already granted access only lose it when they reconnect."
 
 #: tabs/permissions.c:1310 tabs/permissions.c:1323
@@ -3983,8 +3990,8 @@ msgstr "Built-in system shortcuts"
 
 #: tabs/shortcuts.c:1479
 msgid ""
-"kiwm, efeitos ativos do kicomp, widgets do xispanel que aceitam hotkey= -- o"
-" icone de desfazer restaura o padrao da linha; em branco = sem atalho"
+"kiwm, efeitos ativos do kicomp, widgets do xispanel que aceitam hotkey= -- o "
+"icone de desfazer restaura o padrao da linha; em branco = sem atalho"
 msgstr ""
 "kiwm, kicomp's active effects, xispanel widgets that take hotkey= -- the "
 "undo icon restores the row's default; blank = no shortcut"
@@ -4269,6 +4276,73 @@ msgstr "Additional time zones"
 msgid "Mostrados na aba Calendario do xisserve"
 msgstr "Shown in xisserve's Calendar tab"
 
+#: tabs/thumbnails.c:79
+#, c-format
+msgid "%u miniaturas em cache, %s"
+msgstr "%u thumbnails in cache, %s"
+
+#: tabs/thumbnails.c:115
+#, c-format
+msgid ""
+"Apagar as %u miniaturas em cache (%s)? Elas serao geradas de novo quando "
+"forem necessarias. Isso nao pode ser desfeito."
+msgstr "Delete the %u cached thumbnails (%s)? They will be generated again when needed. This cannot be undone."
+
+#: tabs/thumbnails.c:133
+msgid "Cache de miniaturas limpo."
+msgstr "Thumbnail cache cleared."
+
+#: tabs/thumbnails.c:152
+msgid "Salvo. O kifiles aplica na hora, sem reiniciar."
+msgstr "Saved. kifiles applies it at once, no restart needed."
+
+#: tabs/thumbnails.c:156
+msgid "Nao foi possivel salvar ki-thumbnails.conf."
+msgstr "Could not save ki-thumbnails.conf."
+
+#: tabs/thumbnails.c:171
+msgid ""
+"Quais tipos de arquivo mostram miniatura nas listagens, em vez do icone do "
+"tema. Vale para o kifiles e, quando ele mostrar miniaturas, para os icones "
+"da area de trabalho. Desligar um tipo nao apaga o cache: religar traz as "
+"miniaturas de volta na hora."
+msgstr "Which file types show a thumbnail in listings instead of the theme icon. Applies to kifiles and, once it shows thumbnails, to the desktop icons. Switching a type off does not delete the cache: switching it back on brings the thumbnails right back."
+
+#: tabs/thumbnails.c:180
+msgid "Imagens"
+msgstr "Images"
+
+#: tabs/thumbnails.c:181
+msgid "Videos"
+msgstr "Videos"
+
+#: tabs/thumbnails.c:182
+msgid "PDFs e documentos"
+msgstr "PDFs and documents"
+
+#: tabs/thumbnails.c:183
+msgid "Outros tipos (miniaturas de programas externos)"
+msgstr "Other types (thumbnails from external programs)"
+
+#: tabs/thumbnails.c:192
+msgid ""
+"Para refinar por tipo exato, edite allow_mime/deny_mime em ~/.config/ki-"
+"thumbnails.conf (lista de tipos MIME separados por virgula; deny_mime vence "
+"allow_mime, que vence as categorias)."
+msgstr "To refine by exact type, edit allow_mime/deny_mime in ~/.config/ki-thumbnails.conf (a comma-separated list of MIME types; deny_mime wins over allow_mime, which wins over the categories)."
+
+#: tabs/thumbnails.c:198
+msgid "Tipos de arquivo"
+msgstr "File types"
+
+#: tabs/thumbnails.c:215
+msgid "Limpar cache"
+msgstr "Clear cache"
+
+#: tabs/thumbnails.c:218
+msgid "Cache de miniaturas"
+msgstr "Thumbnail cache"
+
 #: tabs/users.c:178
 #, c-format
 msgid "Definir nova senha de %s"
@@ -4347,8 +4421,8 @@ msgid ""
 "Nome de usuario invalido: use letras minusculas, numeros, '_' e '-', "
 "comecando por letra."
 msgstr ""
-"Invalid user name: use lowercase letters, digits, '_' and '-', starting with"
-" a letter."
+"Invalid user name: use lowercase letters, digits, '_' and '-', starting with "
+"a letter."
 
 #: tabs/users.c:350
 msgid "Ja existe um usuario com esse nome."
@@ -4612,8 +4686,8 @@ msgid ""
 "Clique numa tela pra escolher qual editar; arraste uma imagem ou pasta pra "
 "cima dela pra defini-la"
 msgstr ""
-"Click a display to choose which one to edit; drag an image or folder onto it"
-" to set it"
+"Click a display to choose which one to edit; drag an image or folder onto it "
+"to set it"
 
 #: tabs/wallpaper.c:1442
 msgid "Carregar apenas o wallpaper atual (economiza memoria)"
@@ -4624,8 +4698,8 @@ msgid ""
 "Wallpapers de desktops ocultos nao ficam na memoria; sao recarregados ao "
 "trocar de desktop. Salvo e aplicado ao iniciar o xisback."
 msgstr ""
-"Wallpapers of hidden desktops are not kept in memory; they are reloaded when"
-" switching desktops. Saved and applied when xisback starts."
+"Wallpapers of hidden desktops are not kept in memory; they are reloaded when "
+"switching desktops. Saved and applied when xisback starts."
 
 #: tabs/wallpaper.c:1452
 msgid "Caminho"
@@ -5105,16 +5179,16 @@ msgstr "Esc cancels. A single key works too: press it, then Enter."
 #~ "login."
 #~ msgstr ""
 #~ "Installed applications that register themselves to start with the session "
-#~ "(fcitx, opensnitch, ...), plus the ones you add. Takes effect from the next "
-#~ "login."
+#~ "(fcitx, opensnitch, ...), plus the ones you add. Takes effect from the "
+#~ "next login."
 
 #~ msgid ""
 #~ "Discos e dispositivos removiveis que ja estiveram conectados a este "
 #~ "computador. Os marcados sao montados automaticamente sempre que forem "
 #~ "conectados, inclusive se ja estiverem conectados ao iniciar a sessao. A "
 #~ "montagem e feita pelo udisks, no mesmo lugar que o KDE e o GNOME usam (em "
-#~ "geral /media/USUARIO/NOME). Os discos do sistema e os montados pelo "
-#~ "/etc/fstab nao aparecem aqui."
+#~ "geral /media/USUARIO/NOME). Os discos do sistema e os montados pelo /etc/"
+#~ "fstab nao aparecem aqui."
 #~ msgstr ""
 #~ "Disks and removable devices that have been connected to this computer. "
 #~ "Checked ones are mounted automatically whenever they are connected, "
@@ -5131,22 +5205,23 @@ msgstr "Esc cancels. A single key works too: press it, then Enter."
 #~ "duplicidade. A tampa depende do UPower; o botao precisa que o servidor X "
 #~ "entregue a tecla de energia."
 #~ msgstr ""
-#~ "\"System default\" changes nothing (logind/acpid decide). Any other option "
-#~ "is handled by kiconfd, which also stops logind from acting a second time. "
-#~ "The lid needs UPower; the button needs the X server to deliver the power "
-#~ "key."
+#~ "\"System default\" changes nothing (logind/acpid decide). Any other "
+#~ "option is handled by kiconfd, which also stops logind from acting a "
+#~ "second time. The lid needs UPower; the button needs the X server to "
+#~ "deliver the power key."
 
 #~ msgid "KickHotkeysOnRelease -- troca layout de teclado ao soltar o atalho"
-#~ msgstr "KickHotkeysOnRelease -- switches keyboard layout on shortcut release"
+#~ msgstr ""
+#~ "KickHotkeysOnRelease -- switches keyboard layout on shortcut release"
 
 #~ msgid ""
-#~ "O bloqueio de tela usa o i3lock, que so aceita opcoes de linha de comando; "
-#~ "aqui elas ficam guardadas em ~/.config/kilock.conf. O tempo parado ate "
-#~ "bloquear e o do protetor de tela, na aba Energia."
+#~ "O bloqueio de tela usa o i3lock, que so aceita opcoes de linha de "
+#~ "comando; aqui elas ficam guardadas em ~/.config/kilock.conf. O tempo "
+#~ "parado ate bloquear e o do protetor de tela, na aba Energia."
 #~ msgstr ""
-#~ "Screen lock uses i3lock, which only accepts command-line options; here they "
-#~ "are stored in ~/.config/kilock.conf. The idle time before locking is the "
-#~ "screensaver's, in the Energy tab."
+#~ "Screen lock uses i3lock, which only accepts command-line options; here "
+#~ "they are stored in ~/.config/kilock.conf. The idle time before locking is "
+#~ "the screensaver's, in the Energy tab."
 
 #, c-format
 #~ msgid ""
@@ -5157,22 +5232,22 @@ msgstr "Esc cancels. A single key works too: press it, then Enter."
 #~ "manager is not restarted, so the current session is not ended)."
 
 #~ msgid ""
-#~ "Gerenciador de login (SDDM, LightDM ou SLiM). Ver as configuracoes nao exige"
-#~ " senha; gravar pede a senha de administrador."
+#~ "Gerenciador de login (SDDM, LightDM ou SLiM). Ver as configuracoes nao "
+#~ "exige senha; gravar pede a senha de administrador."
 #~ msgstr ""
 #~ "Login manager (SDDM, LightDM or SLiM). Viewing the settings needs no "
 #~ "password; saving asks for the administrator password."
 
 #~ msgid ""
-#~ "Ocultar/editar uma entrada do sistema cria uma copia em "
-#~ "~/.local/share/applications -- o arquivo original nunca e alterado. "
-#~ "\"Excluir\" so funciona em entradas ja criadas pelo usuario. As opcoes "
-#~ "\"Somente no KiDesktop\" ficam em ~/.local/share/kidesktop."
+#~ "Ocultar/editar uma entrada do sistema cria uma copia em ~/.local/share/"
+#~ "applications -- o arquivo original nunca e alterado. \"Excluir\" so "
+#~ "funciona em entradas ja criadas pelo usuario. As opcoes \"Somente no "
+#~ "KiDesktop\" ficam em ~/.local/share/kidesktop."
 #~ msgstr ""
-#~ "Hiding/editing a system entry creates a copy in ~/.local/share/applications "
-#~ "-- the original file is never changed. \"Delete\" only works on entries "
-#~ "already created by the user. The \"KiDesktop only\" options live in "
-#~ "~/.local/share/kidesktop."
+#~ "Hiding/editing a system entry creates a copy in ~/.local/share/"
+#~ "applications -- the original file is never changed. \"Delete\" only works "
+#~ "on entries already created by the user. The \"KiDesktop only\" options "
+#~ "live in ~/.local/share/kidesktop."
 
 #~ msgid ""
 #~ "Editor direto de xispanel.conf (PANEL/WIDGET/THEME). Opcoes sao\n"
@@ -5186,9 +5261,9 @@ msgstr "Esc cancels. A single key works too: press it, then Enter."
 #~ "%s (e xnotify.conf) -- %d regra(s) em %d arquivo(s), na ordem em que o X "
 #~ "server as aplica. Editar pede autorizacao (polkit) e recarrega o X server."
 #~ msgstr ""
-#~ "%s (and xnotify.conf) -- %d rule(s) in %d file(s), in the order the X server"
-#~ " applies them. Editing asks for authorization (polkit) and reloads the X "
-#~ "server."
+#~ "%s (and xnotify.conf) -- %d rule(s) in %d file(s), in the order the X "
+#~ "server applies them. Editing asks for authorization (polkit) and reloads "
+#~ "the X server."
 
 #, c-format
 #~ msgid "xisguard conectado."
@@ -5218,7 +5293,8 @@ msgstr "Esc cancels. A single key works too: press it, then Enter."
 #~ msgstr "Always ignored (KiDesktop): %s"
 
 #~ msgid "Sessao (kisession.conf -- \"(automatico)\" usa o primeiro instalado)"
-#~ msgstr "Session (kisession.conf -- \"(automatic)\" uses the first one installed)"
+#~ msgstr ""
+#~ "Session (kisession.conf -- \"(automatic)\" uses the first one installed)"
 
 #~ msgid ""
 #~ "Arraste as caixas pra reposicionar. Aplicar tambem grava o layout pra ser "
@@ -5240,16 +5316,16 @@ msgstr "Esc cancels. A single key works too: press it, then Enter."
 #~ "Sons dos eventos do desktop. Escolher um tema muda todos de uma vez; na "
 #~ "lista abaixo cada evento pode ter um arquivo proprio ou ficar silencioso."
 #~ msgstr ""
-#~ "Desktop event sounds. Picking a theme changes them all at once; in the list "
-#~ "below each event can have its own file or be silent."
+#~ "Desktop event sounds. Picking a theme changes them all at once; in the "
+#~ "list below each event can have its own file or be silent."
 
 #~ msgid ""
 #~ "Contas de usuario do sistema. As alteracoes ficam numa fila e so sao "
 #~ "executadas ao clicar em Aplicar, quando a senha de administrador e pedida "
 #~ "uma unica vez."
 #~ msgstr ""
-#~ "System user accounts. Changes are queued and only run when you click Apply, "
-#~ "when the administrator password is asked once."
+#~ "System user accounts. Changes are queued and only run when you click "
+#~ "Apply, when the administrator password is asked once."
 
 #~ msgid "kiwm esta em execucao."
 #~ msgstr "kiwm is running."
@@ -5258,22 +5334,22 @@ msgstr "Esc cancels. A single key works too: press it, then Enter."
 #~ msgstr "Drawing responds to DPI and scale"
 
 #~ msgid ""
-#~ "Cada tela aparece do tamanho que ocupa na area de trabalho, que a DPI define"
-#~ " (DPI 144 = 2/3 do modo, DPI 72 = 4/3)."
+#~ "Cada tela aparece do tamanho que ocupa na area de trabalho, que a DPI "
+#~ "define (DPI 144 = 2/3 do modo, DPI 72 = 4/3)."
 #~ msgstr ""
-#~ "Each screen is drawn at the size it takes up on the desktop, which its DPI "
-#~ "sets (DPI 144 = 2/3 of the mode, DPI 72 = 4/3)."
+#~ "Each screen is drawn at the size it takes up on the desktop, which its "
+#~ "DPI sets (DPI 144 = 2/3 of the mode, DPI 72 = 4/3)."
 
 #~ msgid ""
-#~ "Escala (--scale) aumenta ou diminui a caixa; DPI >= 96 a encolhe (precisa de"
-#~ " X-INPUT-SCALE e do X-DENSITY do compositor)."
+#~ "Escala (--scale) aumenta ou diminui a caixa; DPI >= 96 a encolhe (precisa "
+#~ "de X-INPUT-SCALE e do X-DENSITY do compositor)."
 #~ msgstr ""
-#~ "Scale (--scale) grows or shrinks the box; DPI >= 96 shrinks it (needs "
-#~ "X-INPUT-SCALE and the compositor's X-DENSITY)."
+#~ "Scale (--scale) grows or shrinks the box; DPI >= 96 shrinks it (needs X-"
+#~ "INPUT-SCALE and the compositor's X-DENSITY)."
 
 #~ msgid ""
-#~ "DPI nao entra no desenho: falta X-INPUT-SCALE ou um compositor com "
-#~ "X-DENSITY."
+#~ "DPI nao entra no desenho: falta X-INPUT-SCALE ou um compositor com X-"
+#~ "DENSITY."
 #~ msgstr ""
 #~ "DPI is not drawn: X-INPUT-SCALE or a compositor with X-DENSITY is missing."
 
@@ -5303,11 +5379,11 @@ msgstr "Esc cancels. A single key works too: press it, then Enter."
 #~ msgstr "Night light schedule saved."
 
 #~ msgid ""
-#~ "Vale a partir do proximo login. Ctrl+Alt+Tab foca o painel para usa-lo pelo "
-#~ "teclado (focus_key= no xispanel.conf)."
+#~ "Vale a partir do proximo login. Ctrl+Alt+Tab foca o painel para usa-lo "
+#~ "pelo teclado (focus_key= no xispanel.conf)."
 #~ msgstr ""
-#~ "Takes effect at the next login. Ctrl+Alt+Tab focuses the panel for keyboard "
-#~ "use (focus_key= in xispanel.conf)."
+#~ "Takes effect at the next login. Ctrl+Alt+Tab focuses the panel for "
+#~ "keyboard use (focus_key= in xispanel.conf)."
 
 #~ msgid "Leve"
 #~ msgstr "Slight"
