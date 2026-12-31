@@ -1102,3 +1102,19 @@ msgstr "Thumbnails"
 #: kifiles.c:1986
 msgid "Show or hide thumbnails"
 msgstr "Show or hide thumbnails"
+
+#: kifiles.c:2494
+msgid "_Open Desktop Folder"
+msgstr "_Open Desktop Folder"
+
+#: kifiles.c:2504
+msgid "_Next Wallpaper"
+msgstr "_Next Wallpaper"
+
+#: kifiles.c:2507
+msgid "_Configure Desktop..."
+msgstr "_Configure Desktop..."
+
+#: kifiles.c:2512
+msgid "Configure _Panels..."
+msgstr "Configure _Panels..."

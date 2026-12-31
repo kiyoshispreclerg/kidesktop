@@ -8,7 +8,7 @@
 #include "../shared/xis_sound.h"
 #include "../shared/xis_jobview.h"
 
-#define KIFILES_VERSION "0.1.47"
+#define KIFILES_VERSION "0.1.48"
 
 typedef enum { KF_VIEW_ICONS, KF_VIEW_LIST } KfViewMode;
 typedef enum { KF_SORT_NAME, KF_SORT_SIZE, KF_SORT_MTIME, KF_SORT_TYPE, KF_SORT_EXT,
@@ -169,7 +169,7 @@ struct KfApp {
     gboolean quitting;          /* window closed, waiting for the jobs to finish */
     gboolean updating_ui;       /* suppress action callbacks while syncing */
     GHashTable *cut_uris;       /* URIs on our clipboard waiting to be moved (kf_clip.c), NULL if none */
-    /* --context-menu/--trash: an ephemeral process with no pane, no
+    /* --context-menu/--trash/--desktop-menu: an ephemeral process with no pane, no
      * session and a hidden window; the menu acts on ctx_sel inside
      * ctx_dir instead of the active pane's selection. clip_owned
      * keeps it alive while it serves the clipboard (kf_clip.c). */

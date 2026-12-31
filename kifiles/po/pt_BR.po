@@ -1100,3 +1100,19 @@ msgstr "Miniaturas"
 #: kifiles.c:1986
 msgid "Show or hide thumbnails"
 msgstr "Mostrar/ocultar miniaturas"
+
+#: kifiles.c:2494
+msgid "_Open Desktop Folder"
+msgstr "_Abrir pasta da área de trabalho"
+
+#: kifiles.c:2504
+msgid "_Next Wallpaper"
+msgstr "_Próximo wallpaper"
+
+#: kifiles.c:2507
+msgid "_Configure Desktop..."
+msgstr "_Configurar área de trabalho..."
+
+#: kifiles.c:2512
+msgid "Configure _Panels..."
+msgstr "Configurar _painéis..."

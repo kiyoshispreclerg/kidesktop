@@ -9,6 +9,8 @@
 #include "../shared/xis_i18n.h"
 #include "../shared/xis_winstate.h"
 #include "../shared/xis_appchooser.h"
+#include "../shared/xis_outputs.h"
+#include <gdk/gdkx.h>
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -205,6 +207,7 @@ static void update_actions(KfApp *app)
         gtk_action_set_sensitive(act(app, "Duplicate"), sel > 0);
         gtk_action_set_sensitive(act(app, "CopyPath"), sel > 0);
         gtk_action_set_sensitive(act(app, "Paste"), TRUE);
+        gtk_action_set_sensitive(act(app, "NewFolder"), app->ctx_dir != NULL);
         gtk_action_set_sensitive(act(app, "OpenTerminal"), native);
         gtk_action_set_sensitive(act(app, "Properties"), TRUE);
         return;
@@ -551,8 +554,8 @@ static void a_detach_tab(GtkAction *a, gpointer d) { (void)a; kf_tabs_detach(((K
 static void a_next_tab(GtkAction *a, gpointer d) { (void)a; kf_tabs_step(d, +1); }
 static void a_prev_tab(GtkAction *a, gpointer d) { (void)a; kf_tabs_step(d, -1); }
 
-static void a_new_folder(GtkAction *a, gpointer d) { (void)a; kf_ops_new_folder(d, active(d)->dir); }
-static void a_new_file(GtkAction *a, gpointer d) { (void)a; kf_ops_new_file(d, active(d)->dir); }
+static void a_new_folder(GtkAction *a, gpointer d) { (void)a; kf_ops_new_folder(d, app_dir(d)); }
+static void a_new_file(GtkAction *a, gpointer d) { (void)a; kf_ops_new_file(d, app_dir(d)); }
 
 static void a_rename(GtkAction *a, gpointer d)
 {
@@ -2163,7 +2166,7 @@ static GFile *file_from_arg(const char *arg)
     return f;
 }
 
-/* ---- --context-menu / --trash: ephemeral, no session -----------------------
+/* ---- --context-menu / --trash / --desktop-menu: ephemeral, no session -----------------------
  * Another program (xisdesk) hands us a selection and a point; we show
  * the same item menu the window would, run what was picked, and stay
  * alive invisibly while a job runs, a dialog is open, or we own the
@@ -2214,7 +2217,305 @@ static gboolean ctx_poll(gpointer data)
     return G_SOURCE_CONTINUE;
 }
 
-static int run_context_mode(gboolean trash_only, int x, int y, GFile *dir, GList *sel)
+/* ---- --desktop-menu: the empty-desktop right-click menu ------------------
+ * xisback's default right-click action runs `kifiles --desktop-menu`
+ * (click point and output arrive as XISBACK_CLICK_X/Y and
+ * XISBACK_OUTPUT). The menu is generic -- next wallpaper, configure
+ * desktop/panels -- plus, when the clicked output actually shows
+ * desktop icons, the folder items for the folder xisdesk shows
+ * there. Which folder that is comes from a plain parse of
+ * xisdesk.conf (a few key=value lines; reading it costs nothing next
+ * to starting GTK), mirroring xisdesk's own resolution: a section's
+ * enabled= wins either way, then outputs = primary|all|list, folder
+ * from the section, else the global desktop_dir, else
+ * XDG_DESKTOP_DIR, else ~/Desktop. An output without icons (or a
+ * folder that does not exist) gets the generic menu only. */
+
+typedef struct {
+    char id[XIS_OUTPUT_STR_LEN];
+    int has_enabled;
+    int enabled;
+    char *dir;                  /* desktop_dir, expanded, or NULL */
+} DeskSection;
+
+static char *desk_expand_home(const char *val)
+{
+    const char *home = g_get_home_dir();
+    if (home && val[0] == '~' && (val[1] == '/' || val[1] == '\0'))
+        return g_strconcat(home, val + 1, NULL);
+    return g_strdup(val);
+}
+
+static char *desk_user_dirs_folder(void)
+{
+    char *path = g_build_filename(g_get_user_config_dir(), "user-dirs.dirs", NULL);
+    char *contents = NULL;
+    char *out = NULL;
+    if (g_file_get_contents(path, &contents, NULL, NULL)) {
+        char **lines = g_strsplit(contents, "\n", -1);
+        for (char **l = lines; *l && !out; l++) {
+            char *eq = strchr(*l, '=');
+            if (!eq)
+                continue;
+            *eq = '\0';
+            if (strcmp(g_strstrip(*l), "XDG_DESKTOP_DIR") != 0)
+                continue;
+            char *val = g_strstrip(eq + 1);
+            size_t len = strlen(val);
+            if (len >= 2 && val[0] == '"' && val[len - 1] == '"') {
+                val[len - 1] = '\0';
+                val++;
+            }
+            const char *home = g_get_home_dir();
+            if (home && strncmp(val, "$HOME", 5) == 0 &&
+                (val[5] == '/' || val[5] == '\0'))
+                out = g_strconcat(home, val + 5, NULL);
+            else if (val[0] == '/')
+                out = g_strdup(val);
+        }
+        g_strfreev(lines);
+        g_free(contents);
+    }
+    g_free(path);
+    return out;
+}
+
+/* The desktop folder for the click at (x, y), or NULL for the
+ * generic menu. */
+static GFile *desktop_folder_for_click(int x, int y)
+{
+    enum { MODE_PRIMARY, MODE_ALL, MODE_LIST } mode = MODE_PRIMARY;
+    GPtrArray *list = g_ptr_array_new_with_free_func(g_free);
+    GArray *sections = g_array_new(FALSE, FALSE, sizeof(DeskSection));
+    char *global_dir = NULL;
+
+    char *conf = g_build_filename(g_get_user_config_dir(), "xisdesk.conf", NULL);
+    char *contents = NULL;
+    if (g_file_get_contents(conf, &contents, NULL, NULL)) {
+        DeskSection *section = NULL;
+        int unknown_section = 0;
+        char **lines = g_strsplit(contents, "\n", -1);
+        for (char **l = lines; *l; l++) {
+            char *hash = strchr(*l, '#');
+            if (hash)
+                *hash = '\0';
+            char *line = g_strstrip(*l);
+            if (!*line)
+                continue;
+            if (line[0] == '[') {
+                section = NULL;
+                unknown_section = 1;
+                size_t len = strlen(line);
+                if (len > 9 && line[len - 1] == ']' &&
+                    strncmp(line, "[output:", 8) == 0) {
+                    line[len - 1] = '\0';
+                    char *id = g_strstrip(line + 8);
+                    if (*id) {
+                        DeskSection s;
+                        memset(&s, 0, sizeof(s));
+                        g_strlcpy(s.id, id, sizeof(s.id));
+                        g_array_append_val(sections, s);
+                        section = &g_array_index(sections, DeskSection,
+                                                 sections->len - 1);
+                        unknown_section = 0;
+                    }
+                }
+                continue;
+            }
+            if (unknown_section)
+                continue;
+            char *eq = strchr(line, '=');
+            if (!eq)
+                continue;
+            *eq = '\0';
+            char *key = g_strstrip(line);
+            char *val = g_strstrip(eq + 1);
+            if (section) {
+                if (strcmp(key, "enabled") == 0) {
+                    section->has_enabled = 1;
+                    section->enabled = atoi(val) != 0 ||
+                        g_ascii_strcasecmp(val, "true") == 0 ||
+                        g_ascii_strcasecmp(val, "yes") == 0 ||
+                        g_ascii_strcasecmp(val, "on") == 0;
+                } else if (strcmp(key, "desktop_dir") == 0) {
+                    g_free(section->dir);
+                    section->dir = desk_expand_home(val);
+                }
+            } else if (strcmp(key, "outputs") == 0) {
+                g_ptr_array_set_size(list, 0);
+                if (!*val || g_ascii_strcasecmp(val, "primary") == 0)
+                    mode = MODE_PRIMARY;
+                else if (g_ascii_strcasecmp(val, "all") == 0)
+                    mode = MODE_ALL;
+                else {
+                    mode = MODE_LIST;
+                    char **toks = g_strsplit(val, ",", -1);
+                    for (char **t = toks; *t; t++) {
+                        char *tok = g_strstrip(*t);
+                        if (*tok)
+                            g_ptr_array_add(list, g_strdup(tok));
+                    }
+                    g_strfreev(toks);
+                    if (list->len == 0)
+                        mode = MODE_PRIMARY;
+                }
+            } else if (strcmp(key, "desktop_dir") == 0) {
+                g_free(global_dir);
+                global_dir = desk_expand_home(val);
+            }
+        }
+        g_strfreev(lines);
+        g_free(contents);
+    }
+    g_free(conf);
+
+    /* The clicked output: XISBACK_OUTPUT names the layer xisback
+     * took the click on (an "edid:..." id or a connector name, the
+     * same identities xisdesk.conf uses); resolve it against the
+     * live outputs so a section/list entry in either form matches.
+     * Without it (run by hand) only the point is known. */
+    const char *clicked = getenv("XISBACK_OUTPUT");
+    XisOutput outs[XIS_MAX_OUTPUTS];
+    int n_outs = xis_list_outputs(GDK_DISPLAY_XDISPLAY(gdk_display_get_default()),
+                                  outs, XIS_MAX_OUTPUTS, 1);
+    const XisOutput *real = NULL;
+    if (clicked && *clicked && strcmp(clicked, "*") != 0)
+        for (int i = 0; i < n_outs && !real; i++)
+            if (xis_output_matches(&outs[i], clicked))
+                real = &outs[i];
+
+    DeskSection *section = NULL;
+    for (guint i = 0; i < sections->len && !section; i++) {
+        DeskSection *s = &g_array_index(sections, DeskSection, i);
+        if ((real && xis_output_matches(real, s->id)) ||
+            (clicked && strcmp(clicked, s->id) == 0))
+            section = s;
+    }
+
+    int enabled;
+    if (section && section->has_enabled) {
+        enabled = section->enabled;
+    } else if (mode == MODE_ALL) {
+        enabled = 1;
+    } else if (mode == MODE_LIST) {
+        enabled = 0;
+        for (guint i = 0; i < list->len && !enabled; i++) {
+            const char *id = g_ptr_array_index(list, i);
+            enabled = (real && xis_output_matches(real, id)) ||
+                      (clicked && strcmp(clicked, id) == 0);
+        }
+    } else {
+        /* Primary only (also the no-config default): the click
+         * point inside the primary monitor's geometry. */
+        GdkScreen *screen = gdk_screen_get_default();
+        GdkRectangle geo;
+        gdk_screen_get_monitor_geometry(screen,
+                                        gdk_screen_get_primary_monitor(screen),
+                                        &geo);
+        enabled = x >= geo.x && x < geo.x + geo.width &&
+                  y >= geo.y && y < geo.y + geo.height;
+    }
+
+    GFile *folder = NULL;
+    if (enabled) {
+        char *dir = NULL;
+        if (section && section->dir && *section->dir)
+            dir = g_strdup(section->dir);
+        else if (global_dir && *global_dir)
+            dir = g_strdup(global_dir);
+        else
+            dir = desk_user_dirs_folder();
+        if (!dir)
+            dir = g_build_filename(g_get_home_dir(), "Desktop", NULL);
+        if (g_file_test(dir, G_FILE_TEST_IS_DIR))
+            folder = g_file_new_for_path(dir);
+        g_free(dir);
+    }
+
+    for (guint i = 0; i < sections->len; i++)
+        g_free(g_array_index(sections, DeskSection, i).dir);
+    g_array_free(sections, TRUE);
+    g_ptr_array_free(list, TRUE);
+    g_free(global_dir);
+    return folder;
+}
+
+static gboolean clipboard_has_files(KfApp *app)
+{
+    GtkClipboard *cb = gtk_widget_get_clipboard(app->win, GDK_SELECTION_CLIPBOARD);
+    GdkAtom *targets = NULL;
+    gint n = 0;
+    gboolean has = FALSE;
+    if (gtk_clipboard_wait_for_targets(cb, &targets, &n)) {
+        GdkAtom gnome = gdk_atom_intern_static_string("x-special/gnome-copied-files");
+        GdkAtom uris = gdk_atom_intern_static_string("text/uri-list");
+        for (gint i = 0; i < n && !has; i++)
+            has = targets[i] == gnome || targets[i] == uris;
+        g_free(targets);
+    }
+    return has;
+}
+
+static void on_desktop_open_folder(GtkMenuItem *mi, gpointer d)
+{
+    (void)mi;
+    KfApp *app = d;
+    if (app->ctx_dir)
+        open_folder_external(app->ctx_dir);
+}
+
+static void on_desktop_spawn(GtkMenuItem *mi, gpointer d)
+{
+    (void)d;
+    char **argv = g_object_get_data(G_OBJECT(mi), "kf-desktop-argv");
+    spawn_detached(NULL, argv);
+}
+
+static GtkWidget *desktop_spawn_item(const char *label, const char *prog,
+                                     const char *arg1, const char *arg2)
+{
+    GtkWidget *mi = gtk_menu_item_new_with_mnemonic(label);
+    char **argv = g_new0(char *, 4);
+    argv[0] = g_strdup(prog);
+    argv[1] = g_strdup(arg1);
+    argv[2] = g_strdup(arg2);
+    g_object_set_data_full(G_OBJECT(mi), "kf-desktop-argv", argv,
+                           (GDestroyNotify)g_strfreev);
+    g_signal_connect(mi, "activate", G_CALLBACK(on_desktop_spawn), NULL);
+    return mi;
+}
+
+/* `dir` is the clicked output's desktop folder, or NULL when that
+ * output shows no icons: then only the generic items. */
+static GtkWidget *build_desktop_menu(KfApp *app, GFile *dir)
+{
+    GtkWidget *menu = gtk_menu_new();
+    if (dir) {
+        GtkWidget *open = gtk_menu_item_new_with_mnemonic(_("_Open Desktop Folder"));
+        g_signal_connect(open, "activate", G_CALLBACK(on_desktop_open_folder), app);
+        gtk_menu_shell_append(GTK_MENU_SHELL(menu), open);
+        add_action_item(app, menu, "NewFolder");
+        if (clipboard_has_files(app))
+            add_action_item(app, menu, "Paste");
+        add_sep(menu);
+    }
+    /* xisback --next reacts to XISBACK_OUTPUT, inherited as-is. */
+    gtk_menu_shell_append(GTK_MENU_SHELL(menu),
+        desktop_spawn_item(_("_Next Wallpaper"), "xisback", "--next", NULL));
+    add_sep(menu);
+    gtk_menu_shell_append(GTK_MENU_SHELL(menu),
+        desktop_spawn_item(_("_Configure Desktop..."), "kiconf", "--tab", "Wallpaper"));
+    /* No external xispanel edit-mode trigger exists yet (it is
+     * entered from the panel menu), so this opens kiconf's panels
+     * tab, the same place the left-click default leads. */
+    gtk_menu_shell_append(GTK_MENU_SHELL(menu),
+        desktop_spawn_item(_("Configure _Panels..."), "kiconf", "--tab", "Paineis"));
+    return menu;
+}
+
+enum ctx_mode { CTX_ITEMS, CTX_TRASH, CTX_DESKTOP };
+
+static int run_context_mode(enum ctx_mode mode, int x, int y, GFile *dir, GList *sel)
 {
     KfApp *app = g_new0(KfApp, 1);
     the_app = app;
@@ -2245,8 +2546,8 @@ static int run_context_mode(gboolean trash_only, int x, int y, GFile *dir, GList
     g_object_unref(ag);
     update_actions(app);
 
-    ctx_menu_done = trash_only;
-    if (!trash_only) {
+    ctx_menu_done = mode == CTX_TRASH;
+    if (mode != CTX_TRASH) {
         /* The caller spawned us from its button press, so the
          * button may still be down and its window holds the
          * implicit grab; a menu popup then never grabs and never
@@ -2260,14 +2561,15 @@ static int run_context_mode(gboolean trash_only, int x, int y, GFile *dir, GList
             g_usleep(50000);
         }
     }
-    if (trash_only) {
+    if (mode == CTX_TRASH) {
         /* Same trash as the menu item: no confirmation, jobview
          * progress through kf_ops like inside the window. */
         GList *files = app_selected(app);
         kf_ops_trash(app, files);
         kf_files_free(files);
     } else {
-        GtkWidget *menu = build_item_menu(app, sel, FALSE);
+        GtkWidget *menu = mode == CTX_DESKTOP ? build_desktop_menu(app, dir)
+                                              : build_item_menu(app, sel, FALSE);
         int pt[2] = { x, y };
         gtk_widget_show_all(menu);
         g_signal_connect(menu, "selection-done", G_CALLBACK(ctx_selection_done), NULL);
@@ -2286,7 +2588,8 @@ int main(int argc, char **argv)
      * gtk_init() dying on its own when there is no display. */
     gboolean ephemeral = FALSE;
     for (int i = 1; i < argc; i++)
-        if (!strcmp(argv[i], "--context-menu") || !strcmp(argv[i], "--trash"))
+        if (!strcmp(argv[i], "--context-menu") || !strcmp(argv[i], "--trash") ||
+            !strcmp(argv[i], "--desktop-menu"))
             ephemeral = TRUE;
     if (ephemeral) {
         if (!gtk_init_check(&argc, &argv))
@@ -2297,14 +2600,48 @@ int main(int argc, char **argv)
     setlocale(LC_NUMERIC, "C");     /* gtk_init() resets LC_ALL */
 
     if (ephemeral) {
-        gboolean trash_only = FALSE;
+        enum ctx_mode mode = CTX_ITEMS;
         long x = 0, y = 0;
         GFile *dir = NULL;
         GList *sel = NULL;
         int i = 1;
         if (!strcmp(argv[i], "--trash")) {
-            trash_only = TRUE;
+            mode = CTX_TRASH;
             i++;
+        } else if (!strcmp(argv[i], "--desktop-menu")) {
+            mode = CTX_DESKTOP;
+            i++;
+            if (i < argc) {
+                /* Explicit point; without one, xisback's click
+                 * environment, else wherever the pointer is. */
+                if (i + 1 >= argc)
+                    return 2;
+                char *end;
+                x = strtol(argv[i], &end, 10);
+                if (*end)
+                    return 2;
+                y = strtol(argv[i + 1], &end, 10);
+                if (*end)
+                    return 2;
+                i += 2;
+                if (i < argc)
+                    return 2;
+            } else {
+                const char *ex = getenv("XISBACK_CLICK_X");
+                const char *ey = getenv("XISBACK_CLICK_Y");
+                if (ex && ey) {
+                    x = strtol(ex, NULL, 10);
+                    y = strtol(ey, NULL, 10);
+                } else {
+                    gint px = 0, py = 0;
+                    gdk_display_get_pointer(gdk_display_get_default(),
+                                            NULL, &px, &py, NULL);
+                    x = px;
+                    y = py;
+                }
+            }
+            dir = desktop_folder_for_click((int)x, (int)y);
+            return run_context_mode(mode, (int)x, (int)y, dir, NULL);
         } else {
             i++;                    /* --context-menu */
             if (i + 1 >= argc)
@@ -2332,7 +2669,7 @@ int main(int argc, char **argv)
             dir = g_file_get_parent(sel->data);
         if (!dir)
             dir = g_file_new_for_path(g_get_home_dir());
-        return run_context_mode(trash_only, (int)x, (int)y, dir, sel);
+        return run_context_mode(mode, (int)x, (int)y, dir, sel);
     }
 
     gboolean new_window = FALSE;
@@ -2344,13 +2681,16 @@ int main(int argc, char **argv)
         } else if (!strcmp(argv[i], "-h") || !strcmp(argv[i], "--help")) {
             printf("kifiles %s - file manager\n\nUsage: kifiles [-n|--new-window] [FOLDER|URI...]\n"
                    "       kifiles --context-menu X Y [--desktop-dir FOLDER] [--] PATH...\n"
-                   "       kifiles --trash [--] PATH...\n\n"
+                   "       kifiles --trash [--] PATH...\n"
+                   "       kifiles --desktop-menu [X Y]\n\n"
                    "Folders open as tabs after the previous session's tabs, in the running\n"
                    "kifiles when there is one; --new-window always starts a window of its own.\n"
                    "--context-menu shows the file context menu for PATH... at root\n"
                    "coordinates X Y and runs the chosen action, without opening a\n"
-                   "window; --trash moves PATH... to the trash. Both exit 2 when\n"
-                   "they cannot start at all.\n",
+                   "window; --trash moves PATH... to the trash; --desktop-menu shows\n"
+                   "the empty-desktop menu (folder items when the clicked output,\n"
+                   "from XISBACK_OUTPUT/XISBACK_CLICK_X/Y when X Y are omitted,\n"
+                   "shows desktop icons). All exit 2 when they cannot start.\n",
                    KIFILES_VERSION);
             return 0;
         } else if (!strcmp(argv[i], "-v") || !strcmp(argv[i], "--version")) {

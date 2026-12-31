@@ -59,6 +59,14 @@ are used when installed).
   (1 symlink), 5 files (2 symlinks)" -- and, for a single selected symlink, its
   target; free space of the current device with a bar
 
+- Ephemeral menu modes for the desktop layer, no window and no session:
+  `--context-menu X Y PATH...` (the file menu, used by xisdesk),
+  `--trash PATH...`, and `--desktop-menu [X Y]` (the empty-desktop
+  right-click menu xisback runs by default: open/new folder/paste for
+  the folder xisdesk shows on the clicked output, next wallpaper,
+  configure desktop/panels; generic items only on outputs without
+  desktop icons)
+
 ## Thumbnails
 
 Freedesktop thumbnail cache (`~/.cache/thumbnails/{normal,large}`), shared with
