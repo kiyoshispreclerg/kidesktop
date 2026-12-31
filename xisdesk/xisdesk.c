@@ -64,14 +64,13 @@
  *
  * Selection is a set on one output at a time: Ctrl+click toggles,
  * Shift+click ranges from the anchor, Ctrl+A takes the visible
- * grid. Right-clicking an icon (or Menu/Shift+F10) opens a small
- * kitheme-drawn context menu -- Open, and Move to trash -- acting
- * on the whole selection; Delete does the same as the menu's
- * trash entry. Trashing
- * is the freedesktop trash, done by hand (no GIO), and only after
- * confirmation through `xisserve --question` -- no toolkit in this
- * process, and nothing is deleted when the dialog is dismissed or
- * xisserve cannot run. kisession starts xisdesk as a supervised
+ * grid. Right-clicking an icon (or Menu/Shift+F10) delegates to
+ * kifiles --context-menu, and Delete to kifiles --trash, acting on
+ * the whole selection: file operations are kifiles'. When kifiles
+ * cannot start, a small kitheme-drawn menu (Open / Move to trash)
+ * and the hand-done freedesktop trash with confirmation through
+ * `xisserve --question` take over, so the desktop stays usable
+ * without kifiles. kisession starts xisdesk as a supervised
  * service by default (SERVICE xisdesk 0 turns it off).
  */
 
@@ -115,7 +114,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define XISDESK_VERSION "0.2.3"
+#define XISDESK_VERSION "0.2.4"
 #define MAX_ITEMS 512
 #define MAX_OUTPUT_CFGS 32
 /* Grid defaults mirror kifiles' icon view (margin 6, column spacing
@@ -277,6 +276,23 @@ typedef struct {
     size_t len;
 } ConfirmState;
 
+/* A delegated kifiles child (--context-menu or --trash), pid < 0 =
+ * none. The selection and where it came from are kept so a child
+ * that never opened (exec failed, or kifiles exited 2) can fall
+ * back to the built-in menu / confirmed trash. One at a time: a
+ * second right-click while one is pending is ignored. */
+typedef struct {
+    pid_t pid;
+    int trash; /* 0 = context menu, 1 = trash */
+    SelTarget *targets;
+    int n_targets;
+    int idx;   /* clicked/cursor item, for the fallback menu */
+    int rx, ry;
+    char desktop_dir[PATH_MAX];
+    char out_name[XIS_OUTPUT_STR_LEN];
+    char out_id[XIS_OUTPUT_STR_LEN];
+} DelegateState;
+
 struct App {
     /* config */
     int icon_size;
@@ -340,6 +356,7 @@ struct App {
 
     MenuState menu;
     ConfirmState confirm;
+    DelegateState delegate;
 };
 
 static void menu_close(App *app);
@@ -3269,15 +3286,142 @@ static void request_trash(App *app, SelTarget *targets, int n_targets,
     c->buf[0] = '\0';
 }
 
-static void request_trash_selection(App *app, OutputState *out)
+/* ------------------------------------------------------------------ */
+/* delegating the menu and the trash to kifiles                        */
+/* ------------------------------------------------------------------ */
+
+/* xisdesk only shows icons: the file menu and file operations are
+ * kifiles'. Right-click runs `kifiles --context-menu X Y
+ * --desktop-dir DIR -- PATH...`, Delete runs `kifiles --trash --
+ * PATH...` (no confirmation, kifiles' own behavior). If the child
+ * never opens -- exec fails (127) or kifiles exits 2 -- the
+ * built-in two-item menu and the confirmed trash below take over,
+ * so the desktop stays usable without kifiles. The built-in paths
+ * stay until the delegated ones are proven on a real session. */
+
+static pid_t spawn_kifiles(char *const argv[])
 {
+    pid_t pid = fork();
+    if (pid == 0) {
+        execvp("kifiles", argv);
+        _exit(127);
+    }
+    return pid;
+}
+
+static void delegate_menu(App *app, OutputState *out, int idx, int rx, int ry)
+{
+    DelegateState *d = &app->delegate;
+    if (d->pid >= 0)
+        return; /* one delegated menu/trash at a time */
     int n = 0;
     SelTarget *targets = collect_targets(out, &n);
     if (n == 0) {
         free_targets(targets, n);
         return;
     }
-    request_trash(app, targets, n, out->desktop_dir, out->name, out->id);
+    char xs[16], ys[16];
+    snprintf(xs, sizeof(xs), "%d", rx);
+    snprintf(ys, sizeof(ys), "%d", ry);
+    char **argv = xrealloc(NULL, (size_t)(n + 8) * sizeof(char *));
+    int a = 0;
+    argv[a++] = "kifiles";
+    argv[a++] = "--context-menu";
+    argv[a++] = xs;
+    argv[a++] = ys;
+    argv[a++] = "--desktop-dir";
+    argv[a++] = out->desktop_dir;
+    argv[a++] = "--";
+    for (int i = 0; i < n; i++)
+        argv[a++] = targets[i].path;
+    argv[a] = NULL;
+    pid_t pid = spawn_kifiles(argv);
+    free(argv);
+    if (pid < 0) {
+        free_targets(targets, n);
+        menu_open(app, out, idx, rx, ry);
+        return;
+    }
+    d->pid = pid;
+    d->trash = 0;
+    d->targets = targets;
+    d->n_targets = n;
+    d->idx = idx;
+    d->rx = rx;
+    d->ry = ry;
+    snprintf(d->desktop_dir, sizeof(d->desktop_dir), "%s", out->desktop_dir);
+    snprintf(d->out_name, sizeof(d->out_name), "%s", out->name);
+    snprintf(d->out_id, sizeof(d->out_id), "%s", out->id);
+}
+
+static void delegate_trash_selection(App *app, OutputState *out)
+{
+    DelegateState *d = &app->delegate;
+    if (d->pid >= 0)
+        return;
+    int n = 0;
+    SelTarget *targets = collect_targets(out, &n);
+    if (n == 0) {
+        free_targets(targets, n);
+        return;
+    }
+    char **argv = xrealloc(NULL, (size_t)(n + 4) * sizeof(char *));
+    int a = 0;
+    argv[a++] = "kifiles";
+    argv[a++] = "--trash";
+    argv[a++] = "--";
+    for (int i = 0; i < n; i++)
+        argv[a++] = targets[i].path;
+    argv[a] = NULL;
+    pid_t pid = spawn_kifiles(argv);
+    free(argv);
+    if (pid < 0) {
+        request_trash(app, targets, n, out->desktop_dir, out->name, out->id);
+        return;
+    }
+    d->pid = pid;
+    d->trash = 1;
+    d->targets = targets;
+    d->n_targets = n;
+    d->idx = -1;
+    snprintf(d->desktop_dir, sizeof(d->desktop_dir), "%s", out->desktop_dir);
+    snprintf(d->out_name, sizeof(d->out_name), "%s", out->name);
+    snprintf(d->out_id, sizeof(d->out_id), "%s", out->id);
+}
+
+/* The delegated child ended. Exit 2/127 means it never opened:
+ * fall back. Anything else means kifiles handled it (or is still
+ * the clipboard owner no longer -- either way, done). Called from
+ * the loop's reaper with the child's status. */
+static void delegate_reaped(App *app, int status)
+{
+    DelegateState *d = &app->delegate;
+    SelTarget *targets = d->targets;
+    int n = d->n_targets;
+    int trash = d->trash, idx = d->idx, rx = d->rx, ry = d->ry;
+    char desktop_dir[PATH_MAX], out_name[XIS_OUTPUT_STR_LEN],
+        out_id[XIS_OUTPUT_STR_LEN];
+    snprintf(desktop_dir, sizeof(desktop_dir), "%s", d->desktop_dir);
+    snprintf(out_name, sizeof(out_name), "%s", d->out_name);
+    snprintf(out_id, sizeof(out_id), "%s", d->out_id);
+    d->pid = -1;
+    d->targets = NULL;
+    d->n_targets = 0;
+
+    int never_opened = WIFEXITED(status) &&
+                       (WEXITSTATUS(status) == 2 || WEXITSTATUS(status) == 127);
+    if (!never_opened) {
+        free_targets(targets, n);
+        return;
+    }
+    if (trash) {
+        request_trash(app, targets, n, desktop_dir, out_name, out_id);
+        return;
+    }
+    free_targets(targets, n);
+    OutputState *out = output_by_identity(app, out_name, out_id);
+    if (out)
+        menu_open(app, out, idx, rx, ry);
 }
 
 /* ------------------------------------------------------------------ */
@@ -3338,7 +3482,7 @@ static void handle_button(App *app, OutputState *out, XButtonEvent *ev)
             out->selected = idx;
         out->last_click_item = -1;
         redraw(app, out);
-        menu_open(app, out, idx, ev->x_root, ev->y_root);
+        delegate_menu(app, out, idx, ev->x_root, ev->y_root);
         return;
     }
     int ctrl = (ev->state & ControlMask) != 0;
@@ -3410,7 +3554,7 @@ static void handle_key(App *app, OutputState *out, XKeyEvent *ev)
         return;
     case XK_Delete:
     case XK_KP_Delete:
-        request_trash_selection(app, out);
+        delegate_trash_selection(app, out);
         return;
     case XK_Menu:
     case XK_F10: {
@@ -3430,7 +3574,7 @@ static void handle_key(App *app, OutputState *out, XKeyEvent *ev)
         if (idx >= 0) {
             int cx, cy;
             cell_rect(out, idx, &cx, &cy);
-            menu_open(app, out, idx, out->win_x + cx + out->cell_w / 2,
+            delegate_menu(app, out, idx, out->win_x + cx + out->cell_w / 2,
                       out->win_y + cy + out->icon_size);
         }
         return;
@@ -3504,7 +3648,8 @@ static void handle_focus_out(App *app, XFocusChangeEvent *ev)
         return;
     if (ev->detail == NotifyInferior)
         return;
-    if (app->menu.win != None || app->confirm.pid >= 0)
+    if (app->menu.win != None || app->confirm.pid >= 0 ||
+        app->delegate.pid >= 0)
         return;
     Window focus = None;
     int revert = RevertToNone;
@@ -3642,9 +3787,9 @@ static void usage(FILE *out)
             "--dump-items prints output<TAB>label<TAB>icon<TAB>path\n"
             "per item of every enabled output, then exits.\n"
             "Ctrl+click toggles selection, Shift+click ranges,\n"
-            "Ctrl+A selects all. Right-click for Open / Move to\n"
-            "trash; Delete trashes the selection after\n"
-            "confirmation.\n"
+            "Ctrl+A selects all. Right-click opens kifiles' file\n"
+            "menu for the selection; Delete moves it to the trash\n"
+            "through kifiles.\n"
             "See README.md.\n"));
 }
 
@@ -3875,6 +4020,7 @@ int main(int argc, char **argv)
     app.watch_config.wd = -1;
     app.menu.hover = -1;
     app.confirm.pid = -1;
+    app.delegate.pid = -1;
     app.confirm.pipe_fd = -1;
     load_config(&app);
     load_theme_state(&app);
@@ -3967,8 +4113,14 @@ int main(int argc, char **argv)
     while (!g_stop) {
         /* Reap children (confirmation dialog, error dialogs); the
          * confirmation decision itself comes from its stdout pipe. */
-        while (waitpid(-1, NULL, WNOHANG) > 0)
-            ;
+        for (;;) {
+            int status;
+            pid_t pid = waitpid(-1, &status, WNOHANG);
+            if (pid <= 0)
+                break;
+            if (pid == app.delegate.pid)
+                delegate_reaped(&app, status);
+        }
         confirm_poll(&app);
         while (XPending(app.dpy) > 0) {
             XEvent ev;
@@ -4034,7 +4186,7 @@ int main(int argc, char **argv)
                 timeout_ms = t;
         }
 
-        if (app.confirm.pid >= 0 &&
+        if ((app.confirm.pid >= 0 || app.delegate.pid >= 0) &&
             (timeout_ms < 0 || timeout_ms > 100))
             timeout_ms = 100;
         struct pollfd fds[3];
