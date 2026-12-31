@@ -8,9 +8,17 @@
  *
  * The log is read straight from the day files, like the kistory CLI, not
  * through kistoryd: it works whether the daemon runs or not. The last
- * KISTORY search_days (default 30) are parsed once into a de-duplicated
+ * KISTORY search_days (default 30) are parsed into a de-duplicated
  * in-memory list and only re-read when a day file changed, so typing in
- * the launcher costs a scan of that list, not of the files.
+ * the launcher costs a scan of that list, not of the files. Parsing is
+ * sliced through idle callbacks (8ms a slice, the icons.c IconJob mold):
+ * 30 days of log is hundreds of ms of work, and doing it synchronously
+ * on the first search froze typing until it finished. The previous
+ * list keeps serving while a re-parse runs; the new one publishes
+ * atomically at the end and refreshes the visible results. Warming
+ * starts on the launcher's first show, so the parse is usually done
+ * before the query reaches MIN_QUERY_CHARS; a search that beats it
+ * simply shows no history results yet.
  *
  * xisserve.conf: "KISTORY\tsearch_days\t<n>", "KISTORY\tsearch_max\t<n>"
  * (default 6), "PLUGIN\tkistory\tno" turns it off.
@@ -29,6 +37,7 @@
 
 #define MIN_QUERY_CHARS 3
 #define RELOAD_CHECK_S 5
+#define PARSE_BUDGET_US 8000   /* per idle slice, icons.c's ICON_FILL_BUDGET_US */
 
 enum { HIT_FILE, HIT_WINDOW };
 
@@ -104,7 +113,7 @@ static GPtrArray *day_files(char *signature, size_t sigsz)
         for (size_t k = 0; k < sizeof(v); k++)
             h = (h ^ b[k]) * 1099511628211ULL;
     }
-    snprintf(signature, sigsz, "%u:%016llx", names->len, (unsigned long long)h);
+    snprintf(signature, sigsz, "%d:%u:%016llx", days, names->len, (unsigned long long)h);
     return names;
 }
 
@@ -174,61 +183,155 @@ static gint newest_first(gconstpointer a, gconstpointer b)
     return x->ts < y->ts ? 1 : x->ts > y->ts ? -1 : 0;
 }
 
+/* ---- sliced parse -------------------------------------------------------
+ * One job at a time. g_hits (the published list) is never touched while
+ * a job runs; the job builds its own hash and swaps it in at the end. */
+
+typedef struct {
+    GPtrArray *files;     /* day-file paths, oldest first */
+    guint next_file;
+    FILE *fp;             /* file being read, or NULL between files */
+    char *line;
+    size_t line_cap;
+    GHashTable *seen;     /* dedup hash; values move into g_hits at publish */
+    char signature[256];  /* what this parse is building from */
+    guint idle_id;
+} ParseJob;
+
+static ParseJob *g_parse;
+
+static void parse_job_free(ParseJob *job)
+{
+    if (job->idle_id)
+        g_source_remove(job->idle_id);
+    if (job->fp)
+        fclose(job->fp);
+    free(job->line);
+    g_ptr_array_free(job->files, TRUE);
+    if (job->seen) {
+        /* Hits not yet published are owned by the hash. */
+        GHashTableIter it;
+        gpointer k, v;
+        g_hash_table_iter_init(&it, job->seen);
+        while (g_hash_table_iter_next(&it, &k, &v))
+            hit_free(v);
+        g_hash_table_destroy(job->seen);
+    }
+    g_free(job);
+}
+
+static void parse_publish(ParseJob *job)
+{
+    GPtrArray *hits = g_ptr_array_new_with_free_func(hit_free);
+    GHashTableIter it;
+    gpointer k, v;
+    g_hash_table_iter_init(&it, job->seen);
+    while (g_hash_table_iter_next(&it, &k, &v))
+        g_ptr_array_add(hits, v);
+    g_hash_table_destroy(job->seen);
+    job->seen = NULL;   /* values moved into hits */
+    g_ptr_array_sort(hits, newest_first);
+
+    if (g_hits)
+        g_ptr_array_free(g_hits, TRUE);
+    g_hits = hits;
+    snprintf(g_signature, sizeof(g_signature), "%s", job->signature);
+    g_checked_at = time(NULL);
+}
+
+static gboolean parse_step(gpointer data)
+{
+    ParseJob *job = data;
+    gint64 deadline = g_get_monotonic_time() + PARSE_BUDGET_US;
+
+    for (;;) {
+        if (!job->fp) {
+            if (job->next_file >= job->files->len)
+                break;
+            job->fp = fopen(g_ptr_array_index(job->files, job->next_file++), "r");
+            if (!job->fp)
+                continue;
+        }
+        if (getline(&job->line, &job->line_cap, job->fp) <= 0) {
+            fclose(job->fp);
+            job->fp = NULL;
+            continue;
+        }
+        char *f[8];
+        split_line(job->line, f);
+        /* ts kind app exe desktop output subject detail */
+        time_t ts = parse_ts(f[0]);
+        if (!strcmp(f[1], "file")) {
+            add_hit(job->seen, HIT_FILE, f[6], f[2], f[3], ts);
+        } else if (!strcmp(f[1], "win_open")) {
+            add_hit(job->seen, HIT_WINDOW, f[6], f[2], f[3], ts);
+        } else if (!strcmp(f[1], "focus")) {
+            /* Every distinct title the window showed, " | "-separated. */
+            char **titles = g_strsplit(f[7], " | ", -1);
+            for (int t = 0; titles[t]; t++)
+                add_hit(job->seen, HIT_WINDOW, titles[t], f[2], f[3], ts);
+            g_strfreev(titles);
+        }
+        /* Checked after a line, not before: at least one line per slice
+         * always runs, so a pathological line can't stall the job. */
+        if (g_get_monotonic_time() >= deadline)
+            return TRUE;
+    }
+
+    g_parse = NULL;
+    job->idle_id = 0;
+    parse_publish(job);
+    parse_job_free(job);
+    /* History may now match the query already on screen; without this
+     * it would only appear on the next keystroke. */
+    xisserve_refresh_search_results();
+    return FALSE;
+}
+
+/* Starts a sliced re-parse if the day files (or search_days) changed
+ * since the published list was built. Cheap when nothing changed: the
+ * signature check is throttled to RELOAD_CHECK_S once a list exists,
+ * except while a parse is running, where every call re-checks so a
+ * config/log change mid-parse restarts it on the new signature instead
+ * of publishing a stale one. */
 static void reload_if_stale(void)
 {
     time_t now = time(NULL);
-    if (g_hits && now - g_checked_at < RELOAD_CHECK_S)
+    if (!g_parse && g_hits && now - g_checked_at < RELOAD_CHECK_S)
         return;
     g_checked_at = now;
 
     char sig[256];
     GPtrArray *files = day_files(sig, sizeof(sig));
-    if (g_hits && !strcmp(sig, g_signature)) {
+    if (g_parse && !strcmp(sig, g_parse->signature)) {
+        g_ptr_array_free(files, TRUE);
+        return;   /* already parsing exactly this */
+    }
+    if (!g_parse && g_hits && !strcmp(sig, g_signature)) {
         g_ptr_array_free(files, TRUE);
         return;
     }
-    snprintf(g_signature, sizeof(g_signature), "%s", sig);
-
-    /* Values owned by the hash table until they move into g_hits. */
-    GHashTable *seen = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
-    char *line = NULL;
-    size_t cap = 0;
-    for (guint i = 0; i < files->len; i++) {
-        FILE *fp = fopen(g_ptr_array_index(files, i), "r");
-        if (!fp)
-            continue;
-        while (getline(&line, &cap, fp) > 0) {
-            char *f[8];
-            split_line(line, f);
-            /* ts kind app exe desktop output subject detail */
-            time_t ts = parse_ts(f[0]);
-            if (!strcmp(f[1], "file")) {
-                add_hit(seen, HIT_FILE, f[6], f[2], f[3], ts);
-            } else if (!strcmp(f[1], "win_open")) {
-                add_hit(seen, HIT_WINDOW, f[6], f[2], f[3], ts);
-            } else if (!strcmp(f[1], "focus")) {
-                /* Every distinct title the window showed, " | "-separated. */
-                char **titles = g_strsplit(f[7], " | ", -1);
-                for (int t = 0; titles[t]; t++)
-                    add_hit(seen, HIT_WINDOW, titles[t], f[2], f[3], ts);
-                g_strfreev(titles);
-            }
-        }
-        fclose(fp);
+    if (g_parse) {
+        parse_job_free(g_parse);   /* superseded mid-parse */
+        g_parse = NULL;
     }
-    free(line);
-    g_ptr_array_free(files, TRUE);
 
-    if (g_hits)
-        g_ptr_array_free(g_hits, TRUE);
-    g_hits = g_ptr_array_new_with_free_func(hit_free);
-    GHashTableIter it;
-    gpointer k, v;
-    g_hash_table_iter_init(&it, seen);
-    while (g_hash_table_iter_next(&it, &k, &v))
-        g_ptr_array_add(g_hits, v);
-    g_hash_table_destroy(seen);
-    g_ptr_array_sort(g_hits, newest_first);
+    ParseJob *job = g_new0(ParseJob, 1);
+    job->files = files;
+    job->seen = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+    snprintf(job->signature, sizeof(job->signature), "%s", sig);
+    g_parse = job;
+    /* Below redraw/input, like the icon fill: typing and painting win,
+     * slices land in the gaps. */
+    job->idle_id = g_idle_add_full(G_PRIORITY_DEFAULT_IDLE, parse_step, job, NULL);
+}
+
+/* Called when the launcher shows (xisserve.c's show_launcher), so the
+ * first parse overlaps reading the favorites instead of the first
+ * search. No-op when the published list is already current. */
+void plugin_kistory_warm(void)
+{
+    reload_if_stale();
 }
 
 /* ---- activating a window hit ------------------------------------------- */

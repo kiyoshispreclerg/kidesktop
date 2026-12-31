@@ -80,12 +80,17 @@ typedef struct {
     GPtrArray *apps;      /* g_strdup'd bookmark:application name= values that opened this item */
 } RecentXbelItem;
 
-/* Parses recently-used.xbel into a fresh GPtrArray of RecentXbelItem*,
- * newest-modified first, skipping entries whose file no longer exists.
- * Caller owns the array: g_ptr_array_free(arr, TRUE) frees every item
- * too. Never NULL, empty if the file is missing or unparseable. Used by
- * xisserve.c's own "recent files opened with this app" context-menu
- * entries and by plugins/recent.c's search plugin. */
+/* The parsed recently-used.xbel: a GPtrArray of RecentXbelItem*,
+ * newest-modified first, skipping entries whose file no longer exists
+ * (existence is checked when the file is parsed, not per call). The
+ * parse is cached on the file's mtime+size -- this runs on every
+ * keystroke from two plugins, and re-parsing the whole XML each time
+ * was ~15ms a call. The array is BORROWED: do not free or mutate it or
+ * its items, and don't hold it across a later call (a changed file
+ * replaces the cache). Never NULL, empty if the file is missing or
+ * unparseable. Used by xisserve.c's own "recent files opened with this
+ * app" context-menu entries and by plugins/recent.c and
+ * plugins/openwith.c. */
 GPtrArray *xisserve_load_recent_xbel(void);
 
 /* Search plugin over the same recent-files list, filename/path
@@ -96,6 +101,16 @@ void plugin_recent_search(const char *query, GPtrArray *results);
  * (../kistory/), newest first -- opens the file, or activates the window
  * (reopens its program when it's closed). */
 void plugin_kistory_search(const char *query, GPtrArray *results);
+
+/* plugins/kistory.c: start its sliced log parse early (launcher shown),
+ * so the first search doesn't wait on it. No-op if already current. */
+void plugin_kistory_warm(void);
+
+/* Rebuilds the visible search results if the launcher is up with a
+ * query typed -- for a plugin whose data landed asynchronously (the
+ * kistory parse finishing) so its results appear without another
+ * keystroke. No-op otherwise. */
+void xisserve_refresh_search_results(void);
 
 /* plugins/openwith.c: when the query is the name of a file or folder,
  * one result per program associated with it (kifiles' "Open With" list). */

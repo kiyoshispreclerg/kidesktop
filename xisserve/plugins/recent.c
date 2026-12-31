@@ -48,6 +48,6 @@ void plugin_recent_search(const char *query, GPtrArray *results)
         g_ptr_array_add(results, e);
         shown++;
     }
-    g_ptr_array_free(recent, TRUE);
+    /* recent is the borrowed xbel cache -- not freed here */
     g_free(query_cf);
 }

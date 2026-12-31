@@ -61,7 +61,7 @@
 #include "../shared/xis_direction.h"
 #include "../shared/xis_safefile.h"
 
-#define XISSERVE_VERSION "0.2.39"
+#define XISSERVE_VERSION "0.2.40"
 
 #define WIN_WIDTH 520
 #define WIN_HEIGHT 460
@@ -1592,14 +1592,21 @@ static gint compare_recent_items_newest_first(gconstpointer a, gconstpointer b)
 }
 
 /* Parses $XDG_DATA_HOME (or ~/.local/share)/recently-used.xbel into a
- * fresh GPtrArray of RecentXbelItem*, newest-modified first, skipping
- * any entry whose file no longer exists. Caller owns the array --
- * g_ptr_array_free(arr, TRUE) frees every item too (recent_xbel_item_free
- * is its element free func). Never NULL, empty if the file is missing
- * or unparseable. */
+ * GPtrArray of RecentXbelItem*, newest-modified first, skipping any
+ * entry whose file no longer exists at parse time. Cached on the
+ * file's path+mtime+size and shared by every caller (the search
+ * plugins call this per keystroke; the XML parse plus a stat per
+ * bookmark was ~15ms a call, twice a keystroke). Borrowed -- see
+ * xisserve.h. Never NULL, empty if the file is missing or
+ * unparseable. */
 GPtrArray *xisserve_load_recent_xbel(void)
 {
-    GPtrArray *items = g_ptr_array_new_with_free_func(recent_xbel_item_free);
+    static GPtrArray *cache;
+    static char cache_path[PATH_MAX];
+    static time_t cache_mtime;
+    static long cache_mtime_ns;
+    static off_t cache_size;
+    static gboolean cache_valid;   /* FALSE = no cache, or file was missing */
 
     char path[PATH_MAX];
     const char *xdg_data_home = getenv("XDG_DATA_HOME");
@@ -1610,23 +1617,42 @@ GPtrArray *xisserve_load_recent_xbel(void)
         snprintf(path, sizeof(path), "%s/.local/share/recently-used.xbel", home ? home : "");
     }
 
+    struct stat st;
+    gboolean have_stat = stat(path, &st) == 0;
+    if (cache && !strcmp(path, cache_path) &&
+        have_stat == cache_valid &&
+        (!have_stat || (st.st_mtime == cache_mtime &&
+                        st.st_mtim.tv_nsec == cache_mtime_ns &&
+                        st.st_size == cache_size)))
+        return cache;
+
+    GPtrArray *items = g_ptr_array_new_with_free_func(recent_xbel_item_free);
     char *contents = NULL;
     gsize len = 0;
-    if (!g_file_get_contents(path, &contents, &len, NULL)) return items;
+    if (have_stat && g_file_get_contents(path, &contents, &len, NULL)) {
+        RecentXbelParseState pst;
+        pst.items = items;
+        pst.cur = NULL;
+        GMarkupParser parser = { recent_xbel_start, recent_xbel_end, NULL, NULL, NULL };
+        GMarkupParseContext *ctx = g_markup_parse_context_new(&parser, 0, &pst, NULL);
+        g_markup_parse_context_parse(ctx, contents, (gssize)len, NULL);
+        g_markup_parse_context_end_parse(ctx, NULL);
+        g_markup_parse_context_free(ctx);
+        g_free(contents);
+        if (pst.cur) recent_xbel_item_free(pst.cur); /* unterminated last <bookmark>, if any */
+        g_ptr_array_sort(items, compare_recent_items_newest_first);
+    }
 
-    RecentXbelParseState st;
-    st.items = items;
-    st.cur = NULL;
-    GMarkupParser parser = { recent_xbel_start, recent_xbel_end, NULL, NULL, NULL };
-    GMarkupParseContext *ctx = g_markup_parse_context_new(&parser, 0, &st, NULL);
-    g_markup_parse_context_parse(ctx, contents, (gssize)len, NULL);
-    g_markup_parse_context_end_parse(ctx, NULL);
-    g_markup_parse_context_free(ctx);
-    g_free(contents);
-    if (st.cur) recent_xbel_item_free(st.cur); /* unterminated last <bookmark>, if any */
-
-    g_ptr_array_sort(items, compare_recent_items_newest_first);
-    return items;
+    if (cache) g_ptr_array_free(cache, TRUE);
+    cache = items;
+    snprintf(cache_path, sizeof(cache_path), "%s", path);
+    cache_valid = have_stat;
+    if (have_stat) {
+        cache_mtime = st.st_mtime;
+        cache_mtime_ns = st.st_mtim.tv_nsec;
+        cache_size = st.st_size;
+    }
+    return cache;
 }
 
 /* TRUE if any of item's bookmark:application name= values plausibly
@@ -2621,8 +2647,11 @@ static void append_result_row(GtkListStore *store, ResultEntry *e)
  * selection/hover change, and after a favorite toggle. */
 static void select_result_path(GtkTreePath *path); /* defined below, by on_tree_button_press() */
 
+static gboolean g_rebuilding;
+
 static void rebuild_results(void)
 {
+    g_rebuilding = TRUE;
     const char *query = gtk_entry_get_text(GTK_ENTRY(g_entry));
     gboolean searching = query && *query;
 
@@ -2699,6 +2728,20 @@ static void rebuild_results(void)
         select_result_path(p);
         gtk_tree_path_free(p);
     }
+    g_rebuilding = FALSE;
+}
+
+/* See xisserve.h. The publish that calls this runs from idle, never
+ * from inside rebuild_results(), but the guard keeps that an
+ * invariant rather than an assumption. */
+void xisserve_refresh_search_results(void)
+{
+    if (g_rebuilding || !g_window || !GTK_WIDGET_VISIBLE(g_window) ||
+        g_shown_page != PAGE_LAUNCHER || !g_entry)
+        return;
+    const char *query = gtk_entry_get_text(GTK_ENTRY(g_entry));
+    if (query && *query)
+        rebuild_results();
 }
 
 static void on_grid_toggle(GtkToggleButton *btn, gpointer data); /* defined below */
@@ -3149,6 +3192,12 @@ static void show_launcher(void)
     load_config(); /* before either branch -- pages read settings too, see rescan_apps() */
 
     if (g_args.page == PAGE_LAUNCHER) {
+        /* Start the kistory log's sliced parse now, while the user is
+         * still looking at the favorites, instead of on the first
+         * search keystroke it can answer. */
+        for (int i = 0; i < N_SEARCH_PLUGINS; i++)
+            if (g_plugin_enabled[i] && !strcmp(kSearchPlugins[i].name, "kistory"))
+                plugin_kistory_warm();
         rescan_apps();
         gtk_entry_set_text(GTK_ENTRY(g_entry), "");
         snprintf(g_selected_category, sizeof(g_selected_category), "favorites");
@@ -3889,7 +3938,7 @@ static void show_result_context_menu(GtkTreeModel *model, GtkTreeIter *iter, gui
                 shown++;
             }
             if (shown > 0) gtk_menu_shell_append(GTK_MENU_SHELL(menu), gtk_separator_menu_item_new());
-            g_ptr_array_free(recent, TRUE);
+            /* recent is the borrowed xbel cache -- not freed here */
         }
 
         g_array_free(actions, TRUE);

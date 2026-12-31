@@ -137,7 +137,7 @@ static void collect_paths(const char *query, GPtrArray *paths, int max_files)
             g_free(base_cf);
             g_free(base);
         }
-        g_ptr_array_free(recent, TRUE);
+        /* recent is the borrowed xbel cache -- not freed here */
         g_free(q_cf);
     }
 }
