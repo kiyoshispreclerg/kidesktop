@@ -38,11 +38,18 @@ socket rather than xisback's `SET`-style protocol.
 {"cmd":"GET_JOBS"}
 {"cmd":"JOB_ACTION","id":<id>,"action":"cancel"|"suspend"|"resume"}
 {"cmd":"FOCUS"}
+{"cmd":"EDIT_MODE"}
 {"cmd":"QUIT"}
 ```
 
 - `PING` -> `{"ok":true,"pong":true}`
 - `GET_STATUS` -> `{"ok":true,"version":"0.1.0","panels":N}`
+- `EDIT_MODE` -> enters panel edit mode, the same state the panel
+  menu's edit entry reaches; `xispanel --edit-mode` sends it. Already
+  editing answers `{"ok":true}` without resetting anything; with no
+  panel to originate from (empty config) it answers `{"ok":false}` so
+  the caller can fall back (kifiles' desktop menu opens kiconf's
+  panels tab then).
 - `RELOAD` -> tears down every panel/widget and reloads
   `$XDG_CONFIG_HOME/xispanel.conf` from scratch, then reactivates every
   panel found in it. `{"ok":true}` on success.

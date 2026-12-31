@@ -102,7 +102,7 @@
 #include <unistd.h>
 #include "../shared/xis_safefile.h"
 
-#define XISPANEL_VERSION "0.9.8"
+#define XISPANEL_VERSION "0.9.9"
 #define MAX_PANELS 8
 #define LINE_MAX_LEN 2048
 /* 128KB, not 4KB: GET_NOTIFICATIONS can hand back up to NOTIFD_MAX (50)
@@ -6281,6 +6281,21 @@ static void handle_ipc_message(const char *req, char *resp, size_t resp_sz)
         json_get_int(req, "id", &id);
         json_get_str(req, "action", action, sizeof(action));
         snprintf(resp, resp_sz, "{\"ok\":%s}\n", jobviewd_action((unsigned int)id, action) ? "true" : "false");
+    } else if (strcmp(cmd, "EDIT_MODE") == 0) {
+        /* External entry into panel edit mode (kifiles --desktop-menu's
+         * "Configure Panels..."), same state the panel menu enters.
+         * Already editing is success, not a reset: the caller only
+         * wants the mode up. No panel to originate from (empty config)
+         * is the one failure, so the caller can fall back. */
+        if (!g_edit_active) {
+            for (int i = 0; i < MAX_PANELS; i++) {
+                if (g_panels[i].in_use && g_panels[i].mode != MODE_CONTAINER) {
+                    panel_edit_mode_enter(&g_panels[i]);
+                    break;
+                }
+            }
+        }
+        snprintf(resp, resp_sz, "{\"ok\":%s}\n", g_edit_active ? "true" : "false");
     } else if (strcmp(cmd, "FOCUS") == 0) {
         keynav_start(NULL);
         snprintf(resp, resp_sz, "{\"ok\":%s}\n", keynav_active() ? "true" : "false");
@@ -6316,12 +6331,19 @@ static int ipc_client_request(const char *sockpath, const char *req)
 
     char buf[IPC_MAX_LEN];
     ssize_t n;
+    int ok = 1;
     while ((n = read(fd, buf, sizeof(buf) - 1)) > 0) {
         buf[n] = 0;
         fputs(buf, stdout);
+        /* A daemon that answered {"ok":false} refused the command;
+         * callers scripting --edit-mode/--focus need that in the exit
+         * status, not only in the printed line. */
+        if (strstr(buf, "\"ok\":false")) {
+            ok = 0;
+        }
     }
     close(fd);
-    return 0;
+    return ok ? 0 : 1;
 }
 
 /* ------------------------------------------------------------------ */
@@ -7858,6 +7880,7 @@ static void usage(const char *prog)
             "  --reload    tell the running daemon to reload its config\n"
             "  --quit      stop the running daemon\n"
             "  --focus     focus the panel under the pointer for keyboard navigation\n"
+            "  --edit-mode enter panel edit mode in the running daemon\n"
             "  --version   print version and exit\n"
             "\n"
             "With no options, runs as the daemon (or does nothing but report\n"
@@ -7920,6 +7943,9 @@ int main(int argc, char **argv)
         }
         if (!strcmp(argv[1], "--focus")) {
             return ipc_client_request(sockpath, "{\"cmd\":\"FOCUS\"}\n");
+        }
+        if (!strcmp(argv[1], "--edit-mode")) {
+            return ipc_client_request(sockpath, "{\"cmd\":\"EDIT_MODE\"}\n");
         }
         if (!strcmp(argv[1], "--reload")) {
             return ipc_client_request(sockpath, "{\"cmd\":\"RELOAD\"}\n");

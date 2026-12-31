@@ -92,7 +92,8 @@ defaults (Fontconfig's `sans-serif`, dark panel colors). See
   load.
 - A control socket (see [PROTOCOL.md](PROTOCOL.md)) for `PING`,
   `GET_STATUS`, `RELOAD`, `OSD`, `GET_NOTIFICATIONS`,
-  `DELETE_NOTIFICATION`, `CLEAR_NOTIFICATIONS`, `QUIT`.
+  `DELETE_NOTIFICATION`, `CLEAR_NOTIFICATIONS`, `FOCUS`,
+  `EDIT_MODE`, `QUIT`.
 - More widget types beyond the ones described above: `pager` (desktop
   switcher grid), `monitor` (CPU/RAM/swap/GPU/VRAM/temperature reading,
   as text and/or a bar), `notif` (notification history bell with unread
@@ -166,6 +167,7 @@ always safe.
 ```
 xispanel --reload    # tell the running daemon to reload its config
 xispanel --quit      # stop the running daemon
+xispanel --edit-mode # enter panel edit mode
 xispanel --version
 ```
 
