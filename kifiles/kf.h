@@ -8,7 +8,7 @@
 #include "../shared/xis_sound.h"
 #include "../shared/xis_jobview.h"
 
-#define KIFILES_VERSION "0.1.45"
+#define KIFILES_VERSION "0.1.46"
 
 typedef enum { KF_VIEW_ICONS, KF_VIEW_LIST } KfViewMode;
 typedef enum { KF_SORT_NAME, KF_SORT_SIZE, KF_SORT_MTIME, KF_SORT_TYPE, KF_SORT_EXT,
@@ -234,6 +234,7 @@ char *kf_pane_selected_link_target(KfPane *p);
 gboolean kf_pane_file_info(KfPane *p, GFile *f, gboolean *is_dir, char **ctype);
 void kf_pane_request_thumbs(KfPane *p);
 void kf_pane_drop_thumbs(KfPane *p);       /* thumbnails turned off */
+void kf_pane_refresh_thumbs(KfPane *p);    /* ki-thumbnails.conf changed */
 
 void kf_files_free(GList *files);
 
@@ -280,7 +281,9 @@ void kf_ops_detach(KfApp *app);         /* the window is going away: unparent th
 
 /* kf_thumbs.c */
 typedef void (*KfThumbDone)(GFile *file, GdkPixbuf *pb, gpointer data);
-void kf_thumbs_init(void);
+/* on_conf_change (may be NULL) runs on the main loop when the shared
+ * ki-thumbnails.conf changes under us, after the new switches are in. */
+void kf_thumbs_init(void (*on_conf_change)(gpointer), gpointer data);
 void kf_thumbs_trim_soon(void);          /* return freed memory once no request is pending */
 gboolean kf_thumbs_supported(const char *ctype);
 /* cb runs on the main loop unless `cancel` was cancelled first; pb is NULL when

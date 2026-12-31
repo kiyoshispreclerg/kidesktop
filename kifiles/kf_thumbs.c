@@ -14,8 +14,17 @@
  *
  * Work happens in a small thread pool; results are delivered on the main
  * loop, and tasks whose cancellable fired (the user left the folder) are
- * dropped without a callback. */
+ * dropped without a callback.
+ *
+ * Which types get a thumbnail at all is the shared ki-thumbnails.conf
+ * (shared/xis_thumbs_conf.h, edited in kiconf): a type switched off
+ * there keeps its theme icon even when the cache already holds a
+ * thumbnail for it, and the cache is not touched. The file is
+ * monitored, so flipping a switch in kiconf applies to the open
+ * listings at once. */
 #include "kf.h"
+#include "../shared/xis_thumbs_conf.h"
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -42,6 +51,9 @@ static GThreadPool *pool;
 static GHashTable *gdk_mimes;       /* mime -> 1, formats gdk-pixbuf can read */
 static GHashTable *external;        /* mime -> exec template (char*) */
 static GHashTable *support_cache;   /* ctype -> GINT_TO_POINTER(1|2), main thread only */
+static XisThumbsConf thumbs_conf;   /* ki-thumbnails.conf, main thread only */
+static void (*conf_changed_cb)(gpointer);
+static gpointer conf_changed_data;
 
 static void load_thumbnailers(void)
 {
@@ -333,11 +345,46 @@ static void worker(gpointer data, gpointer user)
     g_idle_add(deliver, t);
 }
 
-void kf_thumbs_init(void)
+static void on_conf_monitor(GFileMonitor *mon, GFile *file, GFile *other,
+                            GFileMonitorEvent ev, gpointer data)
+{
+    (void)mon; (void)file; (void)other; (void)data;
+    if (ev != G_FILE_MONITOR_EVENT_CHANGED &&
+        ev != G_FILE_MONITOR_EVENT_CHANGES_DONE_HINT &&
+        ev != G_FILE_MONITOR_EVENT_CREATED &&
+        ev != G_FILE_MONITOR_EVENT_DELETED)
+        return;
+    /* The writer replaces the file atomically; CHANGES_DONE_HINT is
+     * the settled state. Reloading on every event of the burst is
+     * harmless (a tiny file) and keeps a plain in-place edit, which
+     * may never send the hint, working too. */
+    xis_thumbs_conf_free(&thumbs_conf);
+    xis_thumbs_conf_load(&thumbs_conf, NULL);
+    g_hash_table_remove_all(support_cache);
+    if (conf_changed_cb)
+        conf_changed_cb(conf_changed_data);
+}
+
+void kf_thumbs_init(void (*on_conf_change)(gpointer), gpointer data)
 {
 #ifdef __GLIBC__
     mallopt(M_MMAP_THRESHOLD, 128 * 1024);
 #endif
+    conf_changed_cb = on_conf_change;
+    conf_changed_data = data;
+    xis_thumbs_conf_load(&thumbs_conf, NULL);
+    char *conf_path = xis_thumbs_conf_path();
+    if (conf_path) {
+        GFile *conf_file = g_file_new_for_path(conf_path);
+        /* Monitoring a file that does not exist yet still reports its
+         * creation, so a first save in kiconf is picked up too. */
+        GFileMonitor *mon = g_file_monitor_file(conf_file, G_FILE_MONITOR_NONE,
+                                               NULL, NULL);
+        if (mon)
+            g_signal_connect(mon, "changed", G_CALLBACK(on_conf_monitor), NULL);
+        g_object_unref(conf_file);
+        free(conf_path);
+    }
     gdk_mimes = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
     GSList *fmts = gdk_pixbuf_get_formats();
     for (GSList *l = fmts; l; l = l->next) {
@@ -355,6 +402,10 @@ void kf_thumbs_init(void)
 gboolean kf_thumbs_supported(const char *ctype)
 {
     if (!ctype || !*ctype)
+        return FALSE;
+    /* The shared switches first: a type switched off in kiconf keeps
+     * its icon even when a thumbnail is already cached for it. */
+    if (!xis_thumbs_conf_allows(&thumbs_conf, ctype))
         return FALSE;
     gpointer v = g_hash_table_lookup(support_cache, ctype);
     if (v)

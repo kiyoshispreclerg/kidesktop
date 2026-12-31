@@ -608,6 +608,13 @@ static void each_pane(KfApp *app, void (*fn)(KfPane *))
     g_list_free(panes);
 }
 
+/* ki-thumbnails.conf flipped in kiconf: every pane re-decides which
+ * rows show a thumbnail and which go back to the theme icon. */
+static void on_thumbs_conf_changed(gpointer data)
+{
+    each_pane(data, kf_pane_refresh_thumbs);
+}
+
 /* View settings live per pane (the folder's effective settings). A
  * change in global mode updates the global defaults and every pane;
  * with per-folder settings on it touches only the active pane's folder
@@ -2051,7 +2058,7 @@ int main(int argc, char **argv)
     KfApp *app = g_new0(KfApp, 1);
     the_app = app;
     kf_config_load(&app->cfg);
-    kf_thumbs_init();
+    kf_thumbs_init(on_thumbs_conf_changed, app);
     kf_ops_init(app);
 
     app->win = gtk_window_new(GTK_WINDOW_TOPLEVEL);

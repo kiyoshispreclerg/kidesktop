@@ -1223,7 +1223,10 @@ static void on_thumb(GFile *file, GdkPixbuf *pb, gpointer data)
     KfPane *p = data;
     char *name = g_file_get_basename(file);
     GtkTreeIter it;
-    if (!p->vs.thumbnails) {
+    char *ctype = NULL;
+    if (row_iter(p, name, &it))
+        gtk_tree_model_get(GTK_TREE_MODEL(p->store), &it, KF_COL_CTYPE, &ctype, -1);
+    if (!p->vs.thumbnails || (ctype && !kf_thumbs_supported(ctype))) {
         if (row_iter(p, name, &it))
             gtk_list_store_set(p->store, &it, KF_COL_THSTATE, KF_TH_NONE, -1);
     } else if (row_iter(p, name, &it)) {
@@ -1235,6 +1238,7 @@ static void on_thumb(GFile *file, GdkPixbuf *pb, gpointer data)
             gtk_list_store_set(p->store, &it, KF_COL_THSTATE, KF_TH_NOTHUMB, -1);
         }
     }
+    g_free(ctype);
     g_free(name);
 }
 
@@ -1263,6 +1267,29 @@ void kf_pane_drop_thumbs(KfPane *p)
             gtk_list_store_set(p->store, &it, KF_COL_THSTATE, KF_TH_NONE, -1);
         ok = gtk_tree_model_iter_next(GTK_TREE_MODEL(p->store), &it);
     }
+}
+
+/* ki-thumbnails.conf changed under us: rows whose type was switched
+ * off go back to the theme icon (the cache keeps their thumbnails),
+ * rows that may show one again ask anew. */
+void kf_pane_refresh_thumbs(KfPane *p)
+{
+    GtkTreeIter it;
+    gboolean ok = gtk_tree_model_get_iter_first(GTK_TREE_MODEL(p->store), &it);
+    while (ok) {
+        int st = 0;
+        char *ctype = NULL;
+        gtk_tree_model_get(GTK_TREE_MODEL(p->store), &it,
+                           KF_COL_THSTATE, &st, KF_COL_CTYPE, &ctype, -1);
+        if (st == KF_TH_SHOWN && ctype && !kf_thumbs_supported(ctype))
+            row_drop_thumb(p, &it);
+        else if (st == KF_TH_NOTHUMB && ctype && kf_thumbs_supported(ctype))
+            gtk_list_store_set(p->store, &it, KF_COL_THSTATE, KF_TH_NONE, -1);
+        g_free(ctype);
+        ok = gtk_tree_model_iter_next(GTK_TREE_MODEL(p->store), &it);
+    }
+    if (p->vs.thumbnails)
+        kf_pane_request_thumbs(p);
 }
 
 static gboolean thumbs_idle_cb(gpointer data)
