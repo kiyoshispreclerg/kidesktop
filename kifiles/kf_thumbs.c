@@ -24,6 +24,7 @@
  * listings at once. */
 #include "kf.h"
 #include "../shared/xis_thumbs_conf.h"
+#include "../shared/xis_thumb_types.h"
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -54,44 +55,6 @@ static GHashTable *support_cache;   /* ctype -> GINT_TO_POINTER(1|2), main threa
 static XisThumbsConf thumbs_conf;   /* ki-thumbnails.conf, main thread only */
 static void (*conf_changed_cb)(gpointer);
 static gpointer conf_changed_data;
-
-static void load_thumbnailers(void)
-{
-    external = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
-    GPtrArray *dirs = g_ptr_array_new_with_free_func(g_free);
-    g_ptr_array_add(dirs, g_build_filename(g_get_user_data_dir(), "thumbnailers", NULL));
-    for (const char *const *d = g_get_system_data_dirs(); *d; d++)
-        g_ptr_array_add(dirs, g_build_filename(*d, "thumbnailers", NULL));
-    for (guint i = 0; i < dirs->len; i++) {
-        GDir *dir = g_dir_open(g_ptr_array_index(dirs, i), 0, NULL);
-        if (!dir)
-            continue;
-        const char *name;
-        while ((name = g_dir_read_name(dir))) {
-            if (!g_str_has_suffix(name, ".thumbnailer"))
-                continue;
-            char *path = g_build_filename(g_ptr_array_index(dirs, i), name, NULL);
-            GKeyFile *kf = g_key_file_new();
-            if (g_key_file_load_from_file(kf, path, G_KEY_FILE_NONE, NULL)) {
-                char *exec = g_key_file_get_string(kf, "Thumbnailer Entry", "Exec", NULL);
-                gsize n = 0;
-                char **mimes = g_key_file_get_string_list(kf, "Thumbnailer Entry", "MimeType", &n, NULL);
-                if (exec && mimes) {
-                    for (gsize k = 0; k < n; k++)
-                        /* earlier directories (the user's own) win */
-                        if (!g_hash_table_contains(external, mimes[k]))
-                            g_hash_table_insert(external, g_strdup(mimes[k]), g_strdup(exec));
-                }
-                g_free(exec);
-                g_strfreev(mimes);
-            }
-            g_key_file_free(kf);
-            g_free(path);
-        }
-        g_dir_close(dir);
-    }
-    g_ptr_array_free(dirs, TRUE);
-}
 
 static const char *external_for(const char *ctype)
 {
@@ -385,16 +348,20 @@ void kf_thumbs_init(void (*on_conf_change)(gpointer), gpointer data)
         g_object_unref(conf_file);
         free(conf_path);
     }
+    /* The shared enumeration: kiconf's Miniaturas tab lists exactly
+     * these types, so the two can never disagree about what has a
+     * generator. */
     gdk_mimes = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
-    GSList *fmts = gdk_pixbuf_get_formats();
-    for (GSList *l = fmts; l; l = l->next) {
-        char **mimes = gdk_pixbuf_format_get_mime_types(l->data);
-        for (char **m = mimes; m && *m; m++)
-            g_hash_table_replace(gdk_mimes, g_strdup(*m), GINT_TO_POINTER(1));
-        g_strfreev(mimes);
+    external = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+    XisThumbType *types = NULL;
+    int n_types = xis_thumb_types_list(&types);
+    for (int i = 0; i < n_types; i++) {
+        if (types[i].generators & XIS_THUMB_GEN_GDK)
+            g_hash_table_replace(gdk_mimes, g_strdup(types[i].mime), GINT_TO_POINTER(1));
+        if (types[i].exec)
+            g_hash_table_insert(external, g_strdup(types[i].mime), g_strdup(types[i].exec));
     }
-    g_slist_free(fmts);
-    load_thumbnailers();
+    xis_thumb_types_free(types, n_types);
     support_cache = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
     pool = g_thread_pool_new(worker, NULL, 2, FALSE, NULL);
 }

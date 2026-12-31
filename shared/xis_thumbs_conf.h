@@ -58,6 +58,20 @@ XisThumbCategory xis_thumbs_category(const char *ctype);
  * caller's business. */
 int xis_thumbs_conf_allows(const XisThumbsConf *c, const char *ctype);
 
+/* The category switch alone, ignoring the fine lists: what a type
+ * with no allow_mime/deny_mime entry follows. */
+int xis_thumbs_conf_category_on(const XisThumbsConf *c, const char *ctype);
+
+/* 1 when ctype is in allow_mime, 0 when in deny_mime, -1 when in
+ * neither (it follows its category). deny wins when hand edits put
+ * it in both, same as xis_thumbs_conf_allows(). */
+int xis_thumbs_conf_mime_state(const XisThumbsConf *c, const char *ctype);
+
+/* Set the fine state of one type, minimally: state 1 puts it in
+ * allow_mime, 0 in deny_mime, -1 removes it from both so it follows
+ * its category again. Other entries are left exactly as they are. */
+void xis_thumbs_conf_set_mime(XisThumbsConf *c, const char *ctype, int state);
+
 /* Writes the switches (and the MIME lists, when non-empty) back to
  * `path` (or the shared path when NULL), merging into the existing
  * file: comments, unknown keys and hand edits survive, only the

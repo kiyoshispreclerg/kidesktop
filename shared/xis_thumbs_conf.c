@@ -189,14 +189,8 @@ static int list_has(char *const *list, const char *ctype)
     return 0;
 }
 
-int xis_thumbs_conf_allows(const XisThumbsConf *c, const char *ctype)
+int xis_thumbs_conf_category_on(const XisThumbsConf *c, const char *ctype)
 {
-    if (!ctype || !*ctype)
-        return 0;
-    if (list_has(c->deny_mime, ctype))
-        return 0;
-    if (list_has(c->allow_mime, ctype))
-        return 1;
     switch (xis_thumbs_category(ctype)) {
     case XIS_THUMB_IMAGES: return c->images;
     case XIS_THUMB_VIDEOS: return c->videos;
@@ -204,6 +198,57 @@ int xis_thumbs_conf_allows(const XisThumbsConf *c, const char *ctype)
     case XIS_THUMB_OTHER: return c->other;
     }
     return c->other;
+}
+
+int xis_thumbs_conf_mime_state(const XisThumbsConf *c, const char *ctype)
+{
+    if (!ctype || !*ctype)
+        return -1;
+    if (list_has(c->deny_mime, ctype))
+        return 0;
+    if (list_has(c->allow_mime, ctype))
+        return 1;
+    return -1;
+}
+
+int xis_thumbs_conf_allows(const XisThumbsConf *c, const char *ctype)
+{
+    if (!ctype || !*ctype)
+        return 0;
+    int state = xis_thumbs_conf_mime_state(c, ctype);
+    if (state >= 0)
+        return state;
+    return xis_thumbs_conf_category_on(c, ctype);
+}
+
+static void list_remove(char ***list, const char *mime)
+{
+    if (!*list)
+        return;
+    int w = 0;
+    for (int r = 0; (*list)[r]; r++) {
+        if (!strcasecmp((*list)[r], mime))
+            free((*list)[r]);
+        else
+            (*list)[w++] = (*list)[r];
+    }
+    (*list)[w] = NULL;
+    if (!w) {
+        free(*list);
+        *list = NULL;
+    }
+}
+
+void xis_thumbs_conf_set_mime(XisThumbsConf *c, const char *ctype, int state)
+{
+    if (!ctype || !*ctype)
+        return;
+    list_remove(&c->allow_mime, ctype);
+    list_remove(&c->deny_mime, ctype);
+    if (state == 1)
+        list_add(&c->allow_mime, ctype);
+    else if (state == 0)
+        list_add(&c->deny_mime, ctype);
 }
 
 /* ---- saving, merged into whatever is already there ----------------------- */

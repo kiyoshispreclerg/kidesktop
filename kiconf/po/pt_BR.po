@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: kiconf\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-31 01:34+0000\n"
+"POT-Creation-Date: 2026-12-31 01:55+0000\n"
 "PO-Revision-Date: 2026-10-01 13:53-0300\n"
 "Last-Translator: Automatically generated\n"
 "Language-Team: none\n"
@@ -265,7 +265,7 @@ msgstr "_Voltar"
 #: tabs/history.c:382 tabs/history.c:449 tabs/input.c:889 tabs/kitheme.c:610
 #: tabs/launcher.c:197 tabs/lock.c:195 tabs/login.c:701 tabs/permissions.c:1201
 #: tabs/permissions.c:1314 tabs/programs.c:305 tabs/screens.c:2440
-#: tabs/shortcuts.c:1471 tabs/system.c:819 tabs/thumbnails.c:206
+#: tabs/shortcuts.c:1471 tabs/system.c:819 tabs/thumbnails.c:399
 #: tabs/users.c:566
 msgid "Aplicar"
 msgstr "Aplicar"
@@ -615,7 +615,7 @@ msgstr "Extensão:"
 msgid "Abrir com:"
 msgstr "Abrir com:"
 
-#: tabs/associations.c:366
+#: tabs/associations.c:366 tabs/thumbnails.c:328
 msgid "Buscar:"
 msgstr "Buscar:"
 
@@ -4293,70 +4293,92 @@ msgstr "Fusos horários adicionais"
 msgid "Mostrados na aba Calendario do xisserve"
 msgstr "Mostrados na aba Calendário do xisserve"
 
-#: tabs/thumbnails.c:79
+#: tabs/thumbnails.c:91
 #, c-format
 msgid "%u miniaturas em cache, %s"
 msgstr "%u miniaturas em cache, %s"
 
-#: tabs/thumbnails.c:115
+#: tabs/thumbnails.c:127
 #, c-format
 msgid ""
 "Apagar as %u miniaturas em cache (%s)? Elas serao geradas de novo quando "
 "forem necessarias. Isso nao pode ser desfeito."
-msgstr "Apagar as %u miniaturas em cache (%s)? Elas serao geradas de novo quando forem necessarias. Isso nao pode ser desfeito."
+msgstr ""
+"Apagar as %u miniaturas em cache (%s)? Elas serao geradas de novo quando "
+"forem necessarias. Isso nao pode ser desfeito."
 
-#: tabs/thumbnails.c:133
+#: tabs/thumbnails.c:145
 msgid "Cache de miniaturas limpo."
 msgstr "Cache de miniaturas limpo."
 
-#: tabs/thumbnails.c:152
+#: tabs/thumbnails.c:177
 msgid "Salvo. O kifiles aplica na hora, sem reiniciar."
 msgstr "Salvo. O kifiles aplica na hora, sem reiniciar."
 
-#: tabs/thumbnails.c:156
+#: tabs/thumbnails.c:181
 msgid "Nao foi possivel salvar ki-thumbnails.conf."
 msgstr "Nao foi possivel salvar ki-thumbnails.conf."
 
-#: tabs/thumbnails.c:171
+#: tabs/thumbnails.c:189 tabs/thumbnails.c:373
+msgid "Imagens"
+msgstr "Imagens"
+
+#: tabs/thumbnails.c:190 tabs/thumbnails.c:374
+msgid "Videos"
+msgstr "Videos"
+
+#: tabs/thumbnails.c:191 tabs/thumbnails.c:375
+msgid "PDFs e documentos"
+msgstr "PDFs e documentos"
+
+#: tabs/thumbnails.c:192
+msgid "Outros tipos"
+msgstr "Outros tipos"
+
+#: tabs/thumbnails.c:317
+msgid "Tipo MIME"
+msgstr "Tipo MIME"
+
+#: tabs/thumbnails.c:322
+msgid "Categoria"
+msgstr "Categoria"
+
+#: tabs/thumbnails.c:343
+msgid ""
+"Cada tipo segue a sua categoria, salvo excecao: desmarcar um tipo de "
+"categoria ligada (PNG, por exemplo) desliga so ele, e voltar ao estado da "
+"categoria remove a excecao."
+msgstr "Cada tipo segue a sua categoria, salvo exceção: desmarcar um tipo de categoria ligada (PNG, por exemplo) desliga só ele, e voltar ao estado da categoria remove a exceção."
+
+#: tabs/thumbnails.c:364
 msgid ""
 "Quais tipos de arquivo mostram miniatura nas listagens, em vez do icone do "
 "tema. Vale para o kifiles e, quando ele mostrar miniaturas, para os icones "
 "da area de trabalho. Desligar um tipo nao apaga o cache: religar traz as "
 "miniaturas de volta na hora."
-msgstr "Quais tipos de arquivo mostram miniatura nas listagens, em vez do icone do tema. Vale para o kifiles e, quando ele mostrar miniaturas, para os icones da area de trabalho. Desligar um tipo nao apaga o cache: religar traz as miniaturas de volta na hora."
+msgstr ""
+"Quais tipos de arquivo mostram miniatura nas listagens, em vez do icone do "
+"tema. Vale para o kifiles e, quando ele mostrar miniaturas, para os icones "
+"da area de trabalho. Desligar um tipo nao apaga o cache: religar traz as "
+"miniaturas de volta na hora."
 
-#: tabs/thumbnails.c:180
-msgid "Imagens"
-msgstr "Imagens"
-
-#: tabs/thumbnails.c:181
-msgid "Videos"
-msgstr "Videos"
-
-#: tabs/thumbnails.c:182
-msgid "PDFs e documentos"
-msgstr "PDFs e documentos"
-
-#: tabs/thumbnails.c:183
+#: tabs/thumbnails.c:376
 msgid "Outros tipos (miniaturas de programas externos)"
 msgstr "Outros tipos (miniaturas de programas externos)"
 
-#: tabs/thumbnails.c:192
-msgid ""
-"Para refinar por tipo exato, edite allow_mime/deny_mime em ~/.config/ki-"
-"thumbnails.conf (lista de tipos MIME separados por virgula; deny_mime vence "
-"allow_mime, que vence as categorias)."
-msgstr "Para refinar por tipo exato, edite allow_mime/deny_mime em ~/.config/ki-thumbnails.conf (lista de tipos MIME separados por virgula; deny_mime vence allow_mime, que vence as categorias)."
-
-#: tabs/thumbnails.c:198
+#: tabs/thumbnails.c:384
 msgid "Tipos de arquivo"
 msgstr "Tipos de arquivo"
 
-#: tabs/thumbnails.c:215
+#: tabs/thumbnails.c:387
+msgid "Tipos individuais"
+msgstr "Tipos individuais"
+
+#: tabs/thumbnails.c:408
 msgid "Limpar cache"
 msgstr "Limpar cache"
 
-#: tabs/thumbnails.c:218
+#: tabs/thumbnails.c:411
 msgid "Cache de miniaturas"
 msgstr "Cache de miniaturas"
 
@@ -5187,6 +5209,15 @@ msgstr "Atual: %s"
 #: xiskeycapture.c:303
 msgid "Esc cancela. Uma tecla sozinha tambem vale: aperte-a e depois Enter."
 msgstr "Esc cancela. Uma tecla sozinha também vale: aperte-a e depois Enter."
+
+#~ msgid ""
+#~ "Para refinar por tipo exato, edite allow_mime/deny_mime em ~/.config/ki-"
+#~ "thumbnails.conf (lista de tipos MIME separados por virgula; deny_mime "
+#~ "vence allow_mime, que vence as categorias)."
+#~ msgstr ""
+#~ "Para refinar por tipo exato, edite allow_mime/deny_mime em ~/.config/ki-"
+#~ "thumbnails.conf (lista de tipos MIME separados por virgula; deny_mime "
+#~ "vence allow_mime, que vence as categorias)."
 
 #~ msgid "Ampliacao do icone ao lancar (ex: 2.0; minimo 1.05)"
 #~ msgstr "Ampliação do ícone ao lançar (ex: 2.0; mínimo 1.05)"
