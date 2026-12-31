@@ -2603,6 +2603,67 @@ static int run_context_mode(enum ctx_mode mode, int x, int y, GFile *dir, GList 
     return 0;
 }
 
+/* ---- --thumbnail: generate thumbnails into the cache, then exit --------
+ * xisdesk shows cached thumbnails but never generates them (the
+ * decode of a full-size picture belongs in a process that dies and
+ * gives the memory back, not in the resident desktop layer). It
+ * hands us its cache misses in one batch; we run them through the
+ * same kf_thumbs machinery the window uses -- ki-thumbnails.conf
+ * switches, fail cache, size caps, EXIF orientation, .thumbnailer
+ * timeouts all apply unchanged -- and exit when the queue drains.
+ * No window, no session, no handover: a running kifiles is not
+ * disturbed. Unsupported or switched-off types, already-cached or
+ * previously-failed files and missing paths are all no-ops, so the
+ * only failure is bad use (exit 2, like the other ephemeral modes). */
+
+typedef struct {
+    GMainLoop *loop;
+    int remaining;
+} ThumbBatch;
+
+static void thumb_batch_done(GFile *file, GdkPixbuf *pb, gpointer data)
+{
+    (void)file;
+    (void)pb;               /* the cache file is the result */
+    ThumbBatch *b = data;
+    if (--b->remaining == 0)
+        g_main_loop_quit(b->loop);
+}
+
+static int run_thumbnail_mode(char **paths, int n_paths)
+{
+    kf_thumbs_init(NULL, NULL);
+    GCancellable *cancel = g_cancellable_new();
+    ThumbBatch batch = { NULL, 0 };
+    for (int i = 0; i < n_paths; i++) {
+        GFile *file = file_from_arg(paths[i]);
+        GFileInfo *info = g_file_query_info(
+            file, G_FILE_ATTRIBUTE_STANDARD_CONTENT_TYPE ","
+                  G_FILE_ATTRIBUTE_TIME_MODIFIED,
+            G_FILE_QUERY_INFO_NONE, NULL, NULL);
+        if (info) {
+            const char *ctype = g_file_info_get_content_type(info);
+            if (ctype && kf_thumbs_supported(ctype)) {
+                gint64 mtime = (gint64)g_file_info_get_attribute_uint64(
+                    info, G_FILE_ATTRIBUTE_TIME_MODIFIED);
+                batch.remaining++;
+                /* 128px: the "normal" cache xisdesk reads. */
+                kf_thumbs_request(file, ctype, mtime, 128, cancel,
+                                  thumb_batch_done, &batch);
+            }
+            g_object_unref(info);
+        }
+        g_object_unref(file);
+    }
+    if (batch.remaining > 0) {
+        batch.loop = g_main_loop_new(NULL, FALSE);
+        g_main_loop_run(batch.loop);
+        g_main_loop_unref(batch.loop);
+    }
+    g_object_unref(cancel);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     xis_i18n_init("kifiles");
@@ -2611,7 +2672,7 @@ int main(int argc, char **argv)
     gboolean ephemeral = FALSE;
     for (int i = 1; i < argc; i++)
         if (!strcmp(argv[i], "--context-menu") || !strcmp(argv[i], "--trash") ||
-            !strcmp(argv[i], "--desktop-menu"))
+            !strcmp(argv[i], "--desktop-menu") || !strcmp(argv[i], "--thumbnail"))
             ephemeral = TRUE;
     if (ephemeral) {
         if (!gtk_init_check(&argc, &argv))
@@ -2627,7 +2688,14 @@ int main(int argc, char **argv)
         GFile *dir = NULL;
         GList *sel = NULL;
         int i = 1;
-        if (!strcmp(argv[i], "--trash")) {
+        if (!strcmp(argv[i], "--thumbnail")) {
+            i++;
+            if (i < argc && !strcmp(argv[i], "--"))
+                i++;
+            if (i >= argc)
+                return 2;
+            return run_thumbnail_mode(argv + i, argc - i);
+        } else if (!strcmp(argv[i], "--trash")) {
             mode = CTX_TRASH;
             i++;
         } else if (!strcmp(argv[i], "--desktop-menu")) {
@@ -2704,12 +2772,14 @@ int main(int argc, char **argv)
             printf("kifiles %s - file manager\n\nUsage: kifiles [-n|--new-window] [FOLDER|URI...]\n"
                    "       kifiles --context-menu X Y [--desktop-dir FOLDER] [--] PATH...\n"
                    "       kifiles --trash [--] PATH...\n"
+                   "       kifiles --thumbnail [--] PATH...\n"
                    "       kifiles --desktop-menu [X Y]\n\n"
                    "Folders open as tabs after the previous session's tabs, in the running\n"
                    "kifiles when there is one; --new-window always starts a window of its own.\n"
                    "--context-menu shows the file context menu for PATH... at root\n"
                    "coordinates X Y and runs the chosen action, without opening a\n"
-                   "window; --trash moves PATH... to the trash; --desktop-menu shows\n"
+                   "window; --trash moves PATH... to the trash; --thumbnail generates\n"
+                   "the cached thumbnails for PATH... and exits; --desktop-menu shows\n"
                    "the empty-desktop menu (folder items when the clicked output,\n"
                    "from XISBACK_OUTPUT/XISBACK_CLICK_X/Y when X Y are omitted,\n"
                    "shows desktop icons). All exit 2 when they cannot start.\n",
