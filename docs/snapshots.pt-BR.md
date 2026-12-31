@@ -12,7 +12,7 @@ utilidades extras (cronômetro, alarme, temporizador).
 ![Cubo do compositor](../snapshots/kidesktop/Screenshot_20261228_155549.png)
 
 Compositor com efeitos clássicos como o famoso cubo com janelas flutuantes,
-totalmente inspirado no Compiz.
+totalmente inspirado no Compiz. Cada desktop tem o próprio papel de parede.
 
 ![Permissões Xnamespace e Xnotify](../snapshots/kidesktop/Screenshot_20261228_160222.png)
 
@@ -22,8 +22,24 @@ Xnotify (XiS).
 ![Taxa de atualização, escala e TearFree por tela](../snapshots/kidesktop/Screenshot_20261228_160307.png)
 
 Refresh rates e escala definidos independentemente por tela, bem como
-ligar/desligar TearFree em runtime.
+ligar/desligar TearFree em runtime. Programas em toolkits com suporte a
+X-DENSITY (como este GTK2-ng) usam escala para apresentar conteúdo nítido.
 
 ![Cores do tema de widgets](../snapshots/kidesktop/Screenshot_20261228_160532.png)
 
 Tema de widgets com cores totalmente personalizáveis.
+
+![Bandeja personalizável](../snapshots/kidesktop/Screenshot_20261230_212535.png)
+
+Painel de tarefas com lançadores fixados e bandeja de sistema com ícones
+reordenáveis e ocultáveis.
+
+![Plugin de calculadora](../snapshots/kidesktop/Screenshot_20261230_213542.png)
+
+Lançador de aplicativos faz mais do que o básico: plugins variados podem
+estender sua funcionalidade.
+
+![Bonito mesmo sem compositor](../snapshots/kidesktop/Screenshot_20261230_214351.png)
+
+Mesmo sem compositor as janelas podem ter uma bela decoração com cantos
+arredondados. Painéis podem ser movidos com facilidade.
