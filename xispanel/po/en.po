@@ -602,3 +602,19 @@ msgstr "xispanel: unknown option '%s'\n"
 #, c-format
 msgid "xispanel: already running\n"
 msgstr "xispanel: already running\n"
+
+#: xispanel.c:3930
+msgid "Espacador"
+msgstr "Spacer"
+
+#: xispanel.c:3932
+msgid "Lista de tarefas"
+msgstr "Task list"
+
+#: xispanel.c:3948
+msgid "Teclas de trava"
+msgstr "Lock keys"
+
+#: xispanel.c:4019 xispanel.c:4021
+msgid "Adicionar widget"
+msgstr "Add widget"
