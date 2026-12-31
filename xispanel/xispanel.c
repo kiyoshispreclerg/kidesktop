@@ -102,7 +102,7 @@
 #include <unistd.h>
 #include "../shared/xis_safefile.h"
 
-#define XISPANEL_VERSION "0.9.7"
+#define XISPANEL_VERSION "0.9.8"
 #define MAX_PANELS 8
 #define LINE_MAX_LEN 2048
 /* 128KB, not 4KB: GET_NOTIFICATIONS can hand back up to NOTIFD_MAX (50)
@@ -169,6 +169,10 @@ static Window g_edit_list_win = None;        /* add-widget list popup */
 static Panel *g_edit_list_panel = NULL;      /* panel the list adds to */
 static int g_edit_list_x, g_edit_list_y, g_edit_list_w, g_edit_list_h, g_edit_list_col_w;
 static int g_edit_list_hover = -1;
+static int g_edit_list_cols = 2;             /* columns chosen at open */
+static int g_edit_list_rows_vis = 0;         /* rows that fit the output */
+static int g_edit_list_scroll = 0;           /* first visible row */
+static cairo_surface_t *g_edit_list_buf = NULL; /* off-screen frame, blitted whole */
 static int g_edit_removed[MAX_PANELS];       /* marked removed; only saved on apply */
 static int g_edit_created[MAX_PANELS];       /* born in edit mode (+ button); no config block yet */
 static int g_edit_entry_rotate[MAX_PANELS];  /* rotate= as saved when edit mode was entered */
@@ -3810,10 +3814,11 @@ static Window edit_create_window(Panel *theme, int x, int y, int w, int h)
     return win;
 }
 
-static void edit_paint_bg(Panel *theme, Window win, int w, int h)
+/* The themed plate every edit-mode window sits on, into an existing
+ * context -- the add-widget list paints it into its off-screen buffer
+ * instead of straight onto the window (see edit_paint_list()). */
+static void edit_paint_bg_cr(Panel *theme, cairo_t *cr, int w, int h)
 {
-    cairo_surface_t *surf = cairo_xlib_surface_create(g_dpy, win, theme->visual, w, h);
-    cairo_t *cr = cairo_create(surf);
     cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
     cairo_set_source_rgba(cr, theme->bg_r, theme->bg_g, theme->bg_b, theme->bg_a > 0.9 ? theme->bg_a : 0.95);
     cairo_paint(cr);
@@ -3822,6 +3827,13 @@ static void edit_paint_bg(Panel *theme, Window win, int w, int h)
     cairo_set_line_width(cr, 1.5);
     cairo_rectangle(cr, 0.75, 0.75, w - 1.5, h - 1.5);
     cairo_stroke(cr);
+}
+
+static void edit_paint_bg(Panel *theme, Window win, int w, int h)
+{
+    cairo_surface_t *surf = cairo_xlib_surface_create(g_dpy, win, theme->visual, w, h);
+    cairo_t *cr = cairo_create(surf);
+    edit_paint_bg_cr(theme, cr, w, h);
     cairo_destroy(cr);
     cairo_surface_destroy(surf);
 }
@@ -3895,25 +3907,32 @@ static void edit_paint_close(Panel *p, Window win)
 /* ---- add-widget list ---------------------------------------------------
  * The per-panel + button opens this list: every built-in widget type
  * that makes sense dropped on a bar with no further questions, in
- * kiconf's own type order (WIDGET_TYPE_NAMES in kiconf/tabs/panels.c).
- * Labels reuse keynav.c's friendly names where it has them. The kv
- * defaults are exactly what kiconf's "Adicionar widget" dialog writes
- * when accepted untouched -- every schema field whose default is
- * non-empty and not the magic "none" (see open_widget_dialog()) --
- * transcribed from the *_FIELDS tables there. That table is the one
- * place these can drift from kiconf: a schema default changed there
- * must be changed here too (there is no shared source to read from:
- * the schema lives in kiconf's GTK2 tab code, and xispanel must not
- * grow a parser for it just for this list).
+ * kiconf's own type order (WIDGET_TYPE_NAMES in kiconf/tabs/panels.c),
+ * then the installed widget modules (kiremote and friends) discovered
+ * fresh at open from their <type>.widget files -- the same contract
+ * kiconf reads, see widget_modules_discover() in modules.c. Built-in
+ * labels reuse keynav.c's friendly names where it has them; a module
+ * shows its .widget [Widget] Name when it has one, else its type name,
+ * like kiconf's combo. The kv defaults are exactly what kiconf's
+ * "Adicionar widget" dialog writes when accepted untouched -- every
+ * schema field whose default is non-empty and not the magic "none"
+ * (see open_widget_dialog()). For modules those are read from the
+ * .widget at open; for built-ins they are transcribed from the
+ * *_FIELDS tables in kiconf/tabs/panels.c, the one place they can
+ * drift from kiconf: a schema default changed there must be changed
+ * here too (there is no shared source to read from: the built-in
+ * schema lives in kiconf's GTK2 tab code, and xispanel must not grow
+ * a parser for it just for this list).
  *
  * Deliberately absent:
  *  - container: its name= must name an existing mode=container panel;
  *    birthing the popup panel too is a bigger gesture, kiconf's job.
  *    Inlined/container popups likewise get no + (edit mode only puts
- *    handles on real bars).
- *  - external widget modules (<type>.so): xispanel knows neither a
- *    friendly name nor defaults for them without reading the module's
- *    .widget schema file, which is kiconf's side of that contract.
+ *    handles on real bars). Discovery doesn't change this: a module
+ *    type is a leaf widget, never a container.
+ *  - a module .so with no .widget beside it: it still runs from a
+ *    hand-written WIDGET line, but with no name or defaults to offer
+ *    it stays out, exactly as in kiconf.
  * Two types need a word:
  *  - launcher ships with no cmd=/icon=/name= (kiconf's own defaults
  *    too): it lands as an inert placeholder until configured in
@@ -3953,11 +3972,28 @@ static const EditWidgetType EDIT_WIDGET_TYPES[] = {
     {"xisguard", "XisGuard", ""},
 };
 #define EDIT_N_WIDGET_TYPES ((int)(sizeof(EDIT_WIDGET_TYPES) / sizeof(EDIT_WIDGET_TYPES[0])))
-#define EDIT_LIST_COLS 2
+#define EDIT_LIST_MIN_COLS 2
+#define EDIT_LIST_MAX_COLS 4
 #define EDIT_LIST_PAD 8
 #define EDIT_LIST_HEADER_H 26
 #define EDIT_LIST_ROW_H 30
 #define EDIT_LIST_FONT 13.0
+
+/* One row of the open list: a built-in (pointing into the table above,
+ * label a msgid) or a discovered module (pointing into
+ * g_edit_list_mods, label shown as-is). Assembled at open, freed at
+ * close -- nothing here exists outside the popup. */
+typedef struct {
+    const char *type;
+    const char *label;
+    const char *kv; /* defaults line, NULL = computed (folder) */
+    int label_msgid;
+} EditListEntry;
+
+static EditListEntry *g_edit_list_entries = NULL;
+static int g_edit_list_n = 0;
+static WidgetModuleInfo *g_edit_list_mods = NULL;
+static int g_edit_list_n_mods = 0;
 
 /* Green + beside the size button; dimmed when the panel is full. */
 static void edit_paint_add(Panel *p, Window win)
@@ -3982,7 +4018,7 @@ static void edit_paint_add(Panel *p, Window win)
 
 static int edit_list_rows(void)
 {
-    return (EDIT_N_WIDGET_TYPES + EDIT_LIST_COLS - 1) / EDIT_LIST_COLS;
+    return (g_edit_list_n + g_edit_list_cols - 1) / g_edit_list_cols;
 }
 
 /* Item index at list-local (x, y), or -1 (header, gaps, outside). */
@@ -3994,57 +4030,139 @@ static int edit_list_item_at(int x, int y)
     }
     int col = lx / (g_edit_list_col_w + EDIT_LIST_PAD);
     int row = ly / EDIT_LIST_ROW_H;
-    if (col >= EDIT_LIST_COLS || row >= edit_list_rows()) {
+    if (col >= g_edit_list_cols || row >= g_edit_list_rows_vis) {
         return -1;
     }
     if (lx - col * (g_edit_list_col_w + EDIT_LIST_PAD) >= g_edit_list_col_w) {
         return -1; /* the gap between columns */
     }
-    int idx = row * EDIT_LIST_COLS + col;
-    return idx < EDIT_N_WIDGET_TYPES ? idx : -1;
+    int idx = (g_edit_list_scroll + row) * g_edit_list_cols + col;
+    return idx < g_edit_list_n ? idx : -1;
 }
 
-static void edit_paint_list(void)
+/* Presents the off-screen frame whole, the same "draw behind, one
+ * atomic blit" shape panel_repaint_clip() uses for the bar itself:
+ * painting straight onto the window made every hover change flicker
+ * (background, then highlight, then text, each its own round trip). */
+static void edit_list_present(void)
 {
     Panel *p = g_edit_list_panel;
-    if (!p || g_edit_list_win == None) {
+    if (!p || g_edit_list_win == None || !g_edit_list_buf) {
         return;
     }
-    edit_paint_bg(p, g_edit_list_win, g_edit_list_w, g_edit_list_h);
+    cairo_surface_flush(g_edit_list_buf);
     cairo_surface_t *surf = cairo_xlib_surface_create(g_dpy, g_edit_list_win, p->visual, g_edit_list_w,
                                                       g_edit_list_h);
     cairo_t *cr = cairo_create(surf);
-    cairo_set_source_rgba(cr, p->fg_r, p->fg_g, p->fg_b, 1.0);
-    double tw;
-    pango_text_extents_panel(cr, _("Adicionar widget"), EDIT_LIST_FONT + 1.0, 0, &tw, NULL, p);
-    pango_show_text_boxed_bold(cr, (g_edit_list_w - tw) / 2.0, EDIT_LIST_PAD, EDIT_LIST_HEADER_H, 0,
-                               EDIT_LIST_FONT + 1.0, _("Adicionar widget"), 1, NULL, p);
-    for (int i = 0; i < EDIT_N_WIDGET_TYPES; i++) {
-        int col = i % EDIT_LIST_COLS, row = i / EDIT_LIST_COLS;
-        int ix = EDIT_LIST_PAD + col * (g_edit_list_col_w + EDIT_LIST_PAD);
-        int iy = EDIT_LIST_PAD + EDIT_LIST_HEADER_H + row * EDIT_LIST_ROW_H;
-        if (i == g_edit_list_hover) {
-            cairo_set_source_rgba(cr, p->fg_r, p->fg_g, p->fg_b, 0.18);
-            cairo_rectangle(cr, ix, iy, g_edit_list_col_w, EDIT_LIST_ROW_H);
-            cairo_fill(cr);
-        }
-        cairo_set_source_rgba(cr, p->fg_r, p->fg_g, p->fg_b, 1.0);
-        pango_show_text_boxed(cr, ix + 10, iy, EDIT_LIST_ROW_H, g_edit_list_col_w - 16, EDIT_LIST_FONT,
-                              _(EDIT_WIDGET_TYPES[i].label), NULL, p);
-    }
+    cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
+    cairo_set_source_surface(cr, g_edit_list_buf, 0, 0);
+    cairo_paint(cr);
     cairo_destroy(cr);
     cairo_surface_destroy(surf);
     XFlush(g_dpy);
 }
 
-static void edit_list_close(void)
+static void edit_paint_list(void)
+{
+    Panel *p = g_edit_list_panel;
+    if (!p || g_edit_list_win == None || !g_edit_list_buf) {
+        return;
+    }
+    cairo_t *cr = cairo_create(g_edit_list_buf);
+    edit_paint_bg_cr(p, cr, g_edit_list_w, g_edit_list_h);
+    cairo_set_source_rgba(cr, p->fg_r, p->fg_g, p->fg_b, 1.0);
+    double tw;
+    pango_text_extents_panel(cr, _("Adicionar widget"), EDIT_LIST_FONT + 1.0, 0, &tw, NULL, p);
+    pango_show_text_boxed_bold(cr, (g_edit_list_w - tw) / 2.0, EDIT_LIST_PAD, EDIT_LIST_HEADER_H, 0,
+                               EDIT_LIST_FONT + 1.0, _("Adicionar widget"), 1, NULL, p);
+    int rows = edit_list_rows();
+    for (int row = 0; row < g_edit_list_rows_vis && g_edit_list_scroll + row < rows; row++) {
+        for (int col = 0; col < g_edit_list_cols; col++) {
+            int i = (g_edit_list_scroll + row) * g_edit_list_cols + col;
+            if (i >= g_edit_list_n) {
+                break;
+            }
+            int ix = EDIT_LIST_PAD + col * (g_edit_list_col_w + EDIT_LIST_PAD);
+            int iy = EDIT_LIST_PAD + EDIT_LIST_HEADER_H + row * EDIT_LIST_ROW_H;
+            if (i == g_edit_list_hover) {
+                cairo_set_source_rgba(cr, p->fg_r, p->fg_g, p->fg_b, 0.18);
+                cairo_rectangle(cr, ix, iy, g_edit_list_col_w, EDIT_LIST_ROW_H);
+                cairo_fill(cr);
+            }
+            cairo_set_source_rgba(cr, p->fg_r, p->fg_g, p->fg_b, 1.0);
+            const EditListEntry *e = &g_edit_list_entries[i];
+            pango_show_text_boxed(cr, ix + 10, iy, EDIT_LIST_ROW_H, g_edit_list_col_w - 16, EDIT_LIST_FONT,
+                                  e->label_msgid ? _(e->label) : e->label, NULL, p);
+        }
+    }
+    if (rows > g_edit_list_rows_vis) {
+        /* Scroll thumb on the right edge: where the visible rows sit
+         * in the whole list. The wheel moves it (see the ButtonPress
+         * handling); there is no drag on it. */
+        int track_y = EDIT_LIST_PAD + EDIT_LIST_HEADER_H;
+        int track_h = g_edit_list_rows_vis * EDIT_LIST_ROW_H;
+        int thumb_h = track_h * g_edit_list_rows_vis / rows;
+        int thumb_y = track_y + (track_h - thumb_h) * g_edit_list_scroll / (rows - g_edit_list_rows_vis);
+        cairo_set_source_rgba(cr, p->fg_r, p->fg_g, p->fg_b, 0.35);
+        cairo_rectangle(cr, g_edit_list_w - EDIT_LIST_PAD + 2, thumb_y, 3, thumb_h);
+        cairo_fill(cr);
+    }
+    cairo_destroy(cr);
+    edit_list_present();
+}
+
+/* Wheel over the open list: one row per notch, clamped. Returns 1
+ * when the scroll actually moved (and repainted). */
+static int edit_list_wheel(int button)
+{
+    int rows = edit_list_rows();
+    int max_scroll = rows - g_edit_list_rows_vis;
+    if (max_scroll <= 0) {
+        return 0;
+    }
+    int scroll = g_edit_list_scroll + (button == Button5 ? 1 : -1);
+    if (scroll < 0) {
+        scroll = 0;
+    }
+    if (scroll > max_scroll) {
+        scroll = max_scroll;
+    }
+    if (scroll == g_edit_list_scroll) {
+        return 0;
+    }
+    g_edit_list_scroll = scroll;
+    g_edit_list_hover = -1; /* the item under the pointer just changed */
+    edit_paint_list();
+    return 1;
+}
+
+/* Tears the popup down without touching the grabs: edit_list_close()
+ * for the normal path, edit_mode_teardown() (which ungrabs itself)
+ * for the rest. */
+static void edit_list_destroy(void)
 {
     if (g_edit_list_win != None) {
         XDestroyWindow(g_dpy, g_edit_list_win);
         g_edit_list_win = None;
     }
+    if (g_edit_list_buf) {
+        cairo_surface_destroy(g_edit_list_buf);
+        g_edit_list_buf = NULL;
+    }
+    free(g_edit_list_entries);
+    g_edit_list_entries = NULL;
+    g_edit_list_n = 0;
+    widget_modules_discover_free(g_edit_list_mods, g_edit_list_n_mods);
+    g_edit_list_mods = NULL;
+    g_edit_list_n_mods = 0;
     g_edit_list_panel = NULL;
     g_edit_list_hover = -1;
+    g_edit_list_scroll = 0;
+}
+
+static void edit_list_close(void)
+{
+    edit_list_destroy();
     edit_ungrab();
     XFlush(g_dpy);
 }
@@ -4056,7 +4174,7 @@ static void edit_list_close(void)
  * order= is one past the panel's current maximum, keeping the
  * (panel, order, type) triple unique for the line apply will write.
  * Memory-only until apply, like everything else in edit mode. */
-static void edit_add_widget(Panel *p, const EditWidgetType *t)
+static void edit_add_widget(Panel *p, const EditListEntry *t)
 {
     int idx = edit_panel_index(p);
     if (idx < 0 || p->n_widgets >= MAX_WIDGETS) {
@@ -4103,19 +4221,64 @@ static void edit_add_widget(Panel *p, const EditWidgetType *t)
  * center and clamped to p's output. Pointer+keyboard grabbed like the
  * remove confirmation: a click on an item adds it (the list stays
  * open, so several widgets can be added in a row -- it closes when
- * the panel fills), Esc or a click anywhere else closes it. */
+ * the panel fills), Esc or a click anywhere else closes it. Entries
+ * are assembled here -- built-ins, then the modules discovered fresh
+ * -- so a module installed while xispanel runs is offered without a
+ * restart. Two columns while they fit the output's height (the common
+ * case, unchanged), then three or four; still too tall, the list
+ * shows what fits and the wheel scrolls the rest. */
 static void edit_list_open(Panel *p)
 {
     int idx = edit_panel_index(p);
     if (idx < 0 || g_edit_list_win != None || p->n_widgets >= MAX_WIDGETS) {
         return;
     }
+    const char *builtin[EDIT_N_WIDGET_TYPES + 2];
+    for (int i = 0; i < EDIT_N_WIDGET_TYPES; i++) {
+        builtin[i] = EDIT_WIDGET_TYPES[i].type;
+    }
+    builtin[EDIT_N_WIDGET_TYPES] = "container"; /* never offered, see above */
+    builtin[EDIT_N_WIDGET_TYPES + 1] = NULL;
+    g_edit_list_n_mods = widget_modules_discover(builtin, &g_edit_list_mods);
+    g_edit_list_n = EDIT_N_WIDGET_TYPES + g_edit_list_n_mods;
+    g_edit_list_entries = calloc((size_t)g_edit_list_n, sizeof(EditListEntry));
+    if (!g_edit_list_entries) {
+        widget_modules_discover_free(g_edit_list_mods, g_edit_list_n_mods);
+        g_edit_list_mods = NULL;
+        g_edit_list_n_mods = 0;
+        g_edit_list_n = 0;
+        return;
+    }
+    for (int i = 0; i < EDIT_N_WIDGET_TYPES; i++) {
+        g_edit_list_entries[i].type = EDIT_WIDGET_TYPES[i].type;
+        g_edit_list_entries[i].label = EDIT_WIDGET_TYPES[i].label;
+        g_edit_list_entries[i].kv = EDIT_WIDGET_TYPES[i].kv;
+        g_edit_list_entries[i].label_msgid = 1;
+    }
+    for (int i = 0; i < g_edit_list_n_mods; i++) {
+        EditListEntry *e = &g_edit_list_entries[EDIT_N_WIDGET_TYPES + i];
+        e->type = g_edit_list_mods[i].type;
+        e->label = g_edit_list_mods[i].label;
+        e->kv = g_edit_list_mods[i].kv;
+        e->label_msgid = 0;
+    }
+    int max_rows = (p->out_h - EDIT_LIST_PAD * 2 - EDIT_LIST_HEADER_H) / EDIT_LIST_ROW_H;
+    if (max_rows < 1) {
+        max_rows = 1;
+    }
+    g_edit_list_cols = EDIT_LIST_MIN_COLS;
+    while (g_edit_list_cols < EDIT_LIST_MAX_COLS && edit_list_rows() > max_rows) {
+        g_edit_list_cols++;
+    }
+    g_edit_list_rows_vis = edit_list_rows() < max_rows ? edit_list_rows() : max_rows;
+    g_edit_list_scroll = 0;
     cairo_surface_t *scratch = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1, 1);
     cairo_t *cr = cairo_create(scratch);
     double max_tw = 0;
-    for (int i = 0; i < EDIT_N_WIDGET_TYPES; i++) {
+    for (int i = 0; i < g_edit_list_n; i++) {
+        const EditListEntry *e = &g_edit_list_entries[i];
         double tw;
-        pango_text_extents_panel(cr, _(EDIT_WIDGET_TYPES[i].label), EDIT_LIST_FONT, 0, &tw, NULL, p);
+        pango_text_extents_panel(cr, e->label_msgid ? _(e->label) : e->label, EDIT_LIST_FONT, 0, &tw, NULL, p);
         if (tw > max_tw) {
             max_tw = tw;
         }
@@ -4123,9 +4286,13 @@ static void edit_list_open(Panel *p)
     cairo_destroy(cr);
     cairo_surface_destroy(scratch);
     g_edit_list_col_w = (int)max_tw + 24;
-    g_edit_list_w = EDIT_LIST_PAD * 2 + g_edit_list_col_w * EDIT_LIST_COLS +
-                    EDIT_LIST_PAD * (EDIT_LIST_COLS - 1);
-    g_edit_list_h = EDIT_LIST_PAD * 2 + EDIT_LIST_HEADER_H + edit_list_rows() * EDIT_LIST_ROW_H;
+    g_edit_list_w = EDIT_LIST_PAD * 2 + g_edit_list_col_w * g_edit_list_cols +
+                    EDIT_LIST_PAD * (g_edit_list_cols - 1);
+    if (g_edit_list_w > p->out_w) { /* narrow output: labels ellipsize */
+        g_edit_list_w = p->out_w;
+        g_edit_list_col_w = (g_edit_list_w - EDIT_LIST_PAD * (g_edit_list_cols + 1)) / g_edit_list_cols;
+    }
+    g_edit_list_h = EDIT_LIST_PAD * 2 + EDIT_LIST_HEADER_H + g_edit_list_rows_vis * EDIT_LIST_ROW_H;
     int ax = g_edit_add_x[idx], ay = g_edit_add_y[idx];
     int x = ax + EDIT_HANDLE_SIZE / 2 - g_edit_list_w / 2;
     int y;
@@ -4161,6 +4328,7 @@ static void edit_list_open(Panel *p)
     g_edit_list_x = x;
     g_edit_list_y = y;
     g_edit_list_hover = -1;
+    g_edit_list_buf = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, g_edit_list_w, g_edit_list_h);
     g_edit_list_win = edit_create_window(p, x, y, g_edit_list_w, g_edit_list_h);
     edit_paint_list();
     edit_grab(g_edit_list_win);
@@ -4482,12 +4650,7 @@ static void edit_mode_teardown(void)
         XDestroyWindow(g_dpy, g_edit_confirm_win);
         g_edit_confirm_win = None;
     }
-    if (g_edit_list_win != None) {
-        XDestroyWindow(g_dpy, g_edit_list_win);
-        g_edit_list_win = None;
-    }
-    g_edit_list_panel = NULL;
-    g_edit_list_hover = -1;
+    edit_list_destroy();
     XUngrabPointer(g_dpy, CurrentTime);
     XUngrabKeyboard(g_dpy, CurrentTime);
     for (int i = 0; i < g_edit_bar_n; i++) {
@@ -5613,7 +5776,7 @@ static int edit_handle_event(const XEvent *ev)
             return 1;
         }
         if (g_edit_list_win != None && ev->xexpose.window == g_edit_list_win) {
-            edit_paint_list();
+            edit_list_present(); /* the frame is already drawn; just blit */
             return 1;
         }
         for (int i = 0; i < MAX_PANELS; i++) {
@@ -5658,11 +5821,16 @@ static int edit_handle_event(const XEvent *ev)
     if (ev->type == ButtonPress && g_edit_list_win != None) {
         /* Pointer is grabbed to the list: an item click adds that
          * widget and keeps the list open for another (closing when
-         * the panel fills); any other click closes it. */
+         * the panel fills); the wheel scrolls a list too tall for
+         * the output; any other click closes it. */
+        if (ev->xbutton.button == Button4 || ev->xbutton.button == Button5) {
+            edit_list_wheel((int)ev->xbutton.button);
+            return 1;
+        }
         int item = ev->xbutton.button == Button1 ? edit_list_item_at(ev->xbutton.x, ev->xbutton.y) : -1;
         if (item >= 0 && g_edit_list_panel) {
             Panel *p = g_edit_list_panel;
-            edit_add_widget(p, &EDIT_WIDGET_TYPES[item]);
+            edit_add_widget(p, &g_edit_list_entries[item]);
             if (p->n_widgets >= MAX_WIDGETS) {
                 edit_list_close();
             } else {

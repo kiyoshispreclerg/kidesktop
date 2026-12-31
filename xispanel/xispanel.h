@@ -2144,4 +2144,22 @@ extern const PanelWidgetOps xisguard_ops;
  * logged once). Tried after the built-in registry. */
 const PanelWidgetOps *widget_module_find(const char *type_name);
 
+/* One installed module type as the edit-mode add-widget list offers it:
+ * discovered from <type>.widget next to <type>.so, the contract kiconf
+ * reads (see modules.c). label is the .widget's [Widget] Name when it
+ * has one, else the type name; kv is the defaults line kiconf's dialog
+ * would write untouched ("" when the type takes no options). */
+typedef struct {
+    char *type;
+    char *label;
+    char *kv;
+} WidgetModuleInfo;
+
+/* Scans the module directories fresh; returns the count and a malloc'd
+ * array sorted by type (free with widget_modules_discover_free()).
+ * Types in the NULL-terminated `builtin` list are skipped -- a module
+ * can't shadow those -- and the first directory to provide a type wins. */
+int widget_modules_discover(const char *const *builtin, WidgetModuleInfo **out);
+void widget_modules_discover_free(WidgetModuleInfo *list, int n);
+
 #endif

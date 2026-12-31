@@ -257,12 +257,11 @@ static int type_name_ok(const char *t)
     return 1;
 }
 
-/* Lists `<type>.so` in each module directory -- without opening any --
- * and appends the types not seen yet. Directories in priority order:
- * $XISPANEL_WIDGET_PATH (colon-separated, for testing from a build
- * tree), ~/.local/lib/xispanel/widgets, XISPANEL_WIDGETDIR; the first to
- * provide a type wins. */
-static void scan_modules(void)
+/* The module directories in priority order: $XISPANEL_WIDGET_PATH
+ * (colon-separated, for testing from a build tree),
+ * ~/.local/lib/xispanel/widgets, XISPANEL_WIDGETDIR; the first to
+ * provide a type wins. Caller frees with g_ptr_array_free(dirs, TRUE). */
+static GPtrArray *module_dirs(void)
 {
     GPtrArray *dirs = g_ptr_array_new_with_free_func(g_free);
     const char *env = g_getenv("XISPANEL_WIDGET_PATH");
@@ -277,6 +276,14 @@ static void scan_modules(void)
     }
     g_ptr_array_add(dirs, g_build_filename(g_get_home_dir(), ".local", "lib", "xispanel", "widgets", NULL));
     g_ptr_array_add(dirs, g_strdup(XISPANEL_WIDGETDIR));
+    return dirs;
+}
+
+/* Lists `<type>.so` in each module directory -- without opening any --
+ * and appends the types not seen yet. */
+static void scan_modules(void)
+{
+    GPtrArray *dirs = module_dirs();
 
     for (guint d = 0; d < dirs->len; d++) {
         const char *dir = g_ptr_array_index(dirs, d);
@@ -341,4 +348,161 @@ const PanelWidgetOps *widget_module_find(const char *type_name)
         ext_load(e);
     }
     return e->usable ? &e->ops : NULL;
+}
+
+/* ---- discovery for the edit-mode add-widget list -----------------------
+ * The same contract kiconf's Paineis tab reads (kiconf/widgetmods.c):
+ * a type is offered when <type>.widget sits next to <type>.so in one of
+ * the module directories -- a .so without the .widget still runs from a
+ * hand-written WIDGET line, but nothing here (or in kiconf) can name it
+ * or know its defaults, so it is not offered. The .widget is a GKeyFile:
+ *
+ *   [Widget]
+ *   Name=Remote control     optional friendly name, Name[pt_BR]=... too;
+ *                           absent, the list shows the type name, like
+ *                           kiconf's combo does
+ *   Embeddable=true         (read by kiconf; the list only adds to real
+ *                           bars, where every type is welcome)
+ *
+ *   [Field cmd]             one group per WIDGET key=value option
+ *   Type=string             string | int | bool | enum (default string)
+ *   Name=Command            field label (kiconf's dialog; unused here)
+ *   Default=kiremote        as text; bool is yes/no
+ *
+ * The kv defaults are what kiconf's "Adicionar widget" dialog writes
+ * when accepted untouched: every field's Default (a field with no
+ * Default key counts as "no" for bool, "0" for int, "" otherwise --
+ * widgetmods.c's own fallbacks), skipping empty values and enum's
+ * magic "none", quoting values that carry a space or tab. A .widget
+ * that fails to parse offers nothing, same as in kiconf. Scanned fresh
+ * on every call, so a module installed while xispanel runs shows up
+ * the next time the list opens; nothing is cached or dlopen'd here. */
+#define MAX_MODULE_FIELDS 20 /* kiconf's KICONF_WIDGETMOD_MAX_FIELDS */
+
+static void kv_append_default(GString *kv, const char *key, const char *val)
+{
+    if (kv->len) {
+        g_string_append_c(kv, ' ');
+    }
+    if (strpbrk(val, " \t")) {
+        g_string_append_printf(kv, "%s=\"%s\"", key, val);
+    } else {
+        g_string_append_printf(kv, "%s=%s", key, val);
+    }
+}
+
+/* One <type>.widget in dir; NULL when it doesn't parse. The caller has
+ * already checked the type name and the .so beside it. */
+static WidgetModuleInfo *discover_one(const char *dir, const char *file, const char *type)
+{
+    char *path = g_build_filename(dir, file, NULL);
+    GKeyFile *kf = g_key_file_new();
+    WidgetModuleInfo *info = NULL;
+    if (g_key_file_load_from_file(kf, path, G_KEY_FILE_NONE, NULL)) {
+        info = g_new0(WidgetModuleInfo, 1);
+        info->type = g_strdup(type);
+        info->label = g_key_file_get_locale_string(kf, "Widget", "Name", NULL, NULL);
+        if (!info->label || !*info->label) {
+            g_free(info->label);
+            info->label = g_strdup(type);
+        }
+        GString *kv = g_string_new(NULL);
+        gsize n_groups;
+        char **groups = g_key_file_get_groups(kf, &n_groups);
+        int n_fields = 0;
+        for (gsize i = 0; i < n_groups && n_fields < MAX_MODULE_FIELDS; i++) {
+            if (!g_str_has_prefix(groups[i], "Field ")) {
+                continue;
+            }
+            const char *key = groups[i] + strlen("Field ");
+            while (*key == ' ') {
+                key++;
+            }
+            if (!*key) {
+                continue;
+            }
+            n_fields++;
+            char *def = g_key_file_get_string(kf, groups[i], "Default", NULL);
+            if (!def) {
+                char *ftype = g_key_file_get_string(kf, groups[i], "Type", NULL);
+                def = g_strdup(ftype && !strcmp(ftype, "bool") ? "no"
+                               : ftype && !strcmp(ftype, "int") ? "0"
+                                                                : "");
+                g_free(ftype);
+            }
+            if (*def && strcmp(def, "none") != 0) {
+                kv_append_default(kv, key, def);
+            }
+            g_free(def);
+        }
+        g_strfreev(groups);
+        info->kv = g_string_free(kv, FALSE);
+    }
+    g_key_file_free(kf);
+    g_free(path);
+    return info;
+}
+
+static int discover_cmp(const void *a, const void *b)
+{
+    return strcmp(((const WidgetModuleInfo *)a)->type, ((const WidgetModuleInfo *)b)->type);
+}
+
+int widget_modules_discover(const char *const *builtin, WidgetModuleInfo **out)
+{
+    *out = NULL;
+    GPtrArray *dirs = module_dirs();
+    GArray *found = g_array_new(FALSE, FALSE, sizeof(WidgetModuleInfo));
+    for (guint d = 0; d < dirs->len && (int)found->len < MAX_WIDGET_MODULES; d++) {
+        const char *dir = g_ptr_array_index(dirs, d);
+        GDir *gd = g_dir_open(dir, 0, NULL);
+        if (!gd) {
+            continue;
+        }
+        const char *name;
+        while ((name = g_dir_read_name(gd)) && (int)found->len < MAX_WIDGET_MODULES) {
+            if (!g_str_has_suffix(name, ".widget")) {
+                continue;
+            }
+            char *type = g_strndup(name, strlen(name) - strlen(".widget"));
+            char *so = g_strconcat(dir, "/", type, ".so", NULL);
+            int dup = !type_name_ok(type) || !g_file_test(so, G_FILE_TEST_EXISTS);
+            for (int i = 0; !dup && builtin && builtin[i]; i++) {
+                dup = !strcmp(builtin[i], type);
+            }
+            for (guint i = 0; !dup && i < found->len; i++) {
+                dup = !strcmp(g_array_index(found, WidgetModuleInfo, i).type, type);
+            }
+            if (!dup) {
+                WidgetModuleInfo *info = discover_one(dir, name, type);
+                if (info) {
+                    g_array_append_val(found, *info);
+                    g_free(info);
+                }
+            }
+            g_free(type);
+            g_free(so);
+        }
+        g_dir_close(gd);
+    }
+    g_ptr_array_free(dirs, TRUE);
+    int n = (int)found->len;
+    if (n > 1) {
+        qsort(found->data, (size_t)n, sizeof(WidgetModuleInfo), discover_cmp);
+    }
+    *out = n ? (WidgetModuleInfo *)g_array_free(found, FALSE) : NULL;
+    if (!n) {
+        g_array_free(found, TRUE);
+    }
+    return n;
+}
+
+void widget_modules_discover_free(WidgetModuleInfo *list, int n)
+{
+    for (int i = 0; i < n; i++) {
+        g_free(list[i].type);
+        g_free(list[i].label);
+        g_free(list[i].kv);
+    }
+    g_free(list);
 }

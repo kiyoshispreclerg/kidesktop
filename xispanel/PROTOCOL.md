@@ -1773,12 +1773,18 @@ const XispanelWidgetModule *xispanel_widget_entry(void) { return &mod; }
 ```
 
 For kiconf's Paineis tab to offer the type and its options, install a
-`kiremote.widget` next to the `.so` -- a key file read by kiconf only
-(kiconf never opens the `.so`; `Embeddable` must agree with the module's
-own flag):
+`kiremote.widget` next to the `.so` -- a key file neither reader opens
+the `.so` for (`Embeddable` must agree with the module's own flag).
+xispanel's edit-mode add-widget list reads the same file: the type
+appears after the built-ins, born with the field defaults below, so a
+module installed while xispanel runs shows up the next time the list
+opens. A `.so` without a `.widget` still runs from a hand-written
+`WIDGET` line but is offered by neither.
 
 ```
 [Widget]
+Name=Remote control
+Name[pt_BR]=Controle remoto
 Embeddable=true
 
 [Field cmd]
@@ -1796,8 +1802,11 @@ Max=3600
 ```
 
 Field `Type` is `string`, `int`, `bool` (`yes`/`no`) or `enum` (with
-`Options=a;b;c`); `Name` localizes the usual `Name[xx]` way. A `.widget`
-file without its `.so` beside it is ignored.
+`Options=a;b;c`); `Name` localizes the usual `Name[xx]` way. The
+`[Widget]` `Name` is optional: the friendly name the add-widget list
+shows (kiconf's combo shows the type name either way); without it the
+list shows the type name too. A `.widget` file without its `.so`
+beside it is ignored.
 
 ## Source layout
 
