@@ -79,15 +79,20 @@ extend the range, Esc clears. **Enter** opens every selected icon.
 Losing keyboard focus clears the selection on every output (the
 context menu and the trash confirmation keep it).
 
-Thumbnails are read from the freedesktop cache, never generated:
-when the shared `ki-thumbnails.conf` (kiconf's Miniaturas tab, the
-same file kifiles applies — categories plus `allow_mime`/`deny_mime`)
-allows a file's type and a valid thumbnail already sits in
-`~/.cache/thumbnails/normal`, it is drawn instead of the theme icon.
-A cache miss, a stale thumbnail (source mtime moved on) or a type
-turned off all show the icon, and the cache is never touched. The
-config and the cache directory are watched, so toggling a type in
-kiconf and thumbnails kifiles generates later both apply live.
+Thumbnails are read from the freedesktop cache, never generated
+here: when the shared `ki-thumbnails.conf` (kiconf's Miniaturas tab,
+the same file kifiles applies — categories plus
+`allow_mime`/`deny_mime`) allows a file's type and a valid thumbnail
+sits in `~/.cache/thumbnails/normal`, it is drawn instead of the
+theme icon. Cache misses are delegated to kifiles in one batch
+(`kifiles --thumbnail`, kifiles 0.1.50+; older or absent kifiles
+means cache-only), so a photo copied to the desktop gains its
+thumbnail on its own while the generation cost stays in a
+short-lived process. A stale thumbnail (source mtime moved on), a
+type turned off, or a file kifiles already failed to thumbnail all
+show the icon. The config and the cache directory are watched, so
+toggling a type in kiconf and thumbnails generated later both
+apply live.
 
 Right-clicking an icon (or Menu/Shift+F10) opens a context menu —
 **Open** and **Move to trash**, counted ("Open (3 items)") when

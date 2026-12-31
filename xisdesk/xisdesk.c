@@ -45,15 +45,18 @@
  * around icons and labels; semi-transparent edges fringe a little in
  * that mode, which is the accepted cost of the fallback.
  *
- * Thumbnails are read, never generated: when the shared
- * ki-thumbnails.conf (kiconf's Miniaturas tab, the file kifiles
- * applies) allows a file's type and a valid freedesktop thumbnail
- * is already in ~/.cache/thumbnails/normal, that 128px PNG is
+ * Thumbnails are read from the freedesktop cache, never generated
+ * here: when the shared ki-thumbnails.conf (kiconf's Miniaturas
+ * tab, the file kifiles applies) allows a file's type and a valid
+ * thumbnail is in ~/.cache/thumbnails/normal, that 128px PNG is
  * drawn instead of the theme icon -- same decode cost as an icon,
- * no generator, no toolkit. A cache miss, a stale thumbnail or a
- * type turned off all show the icon; the cache dir and the config
- * are watched, so thumbnails kifiles generates later and kiconf
- * toggles both apply live.
+ * no generator, no toolkit. Cache misses are handed to kifiles in
+ * one batch (`kifiles --thumbnail`, the same delegation as the
+ * menu and the trash): generating decodes the full-size picture,
+ * and that cost belongs in a process that dies and gives the
+ * memory back. A stale thumbnail or a type turned off shows the
+ * icon; the cache dir and the config are watched, so generated
+ * thumbnails and kiconf toggles both apply live.
  *
  * No toolkit: Xlib + cairo + Pango, icons through shared/xis_icon --
  * the same themed resolution xispanel uses, so an app looks the same
@@ -125,7 +128,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define XISDESK_VERSION "0.2.5"
+#define XISDESK_VERSION "0.2.6"
 #define MAX_ITEMS 512
 #define MAX_OUTPUT_CFGS 32
 /* Grid defaults mirror kifiles' icon view (margin 6, column spacing
@@ -384,6 +387,22 @@ struct App {
     unsigned thumbs_cache_gen; /* bumped when the cache dir changes */
     int thumbs_conf_dirty;     /* pending conf reload at thumbs_due_ms */
     uint64_t thumbs_due_ms;    /* pending thumbnail refresh, 0 = none */
+    /* Delegated thumbnail generation: one `kifiles --thumbnail`
+     * batch child at a time, misses collected across outputs.
+     * thumb_probe: 0 = kifiles version unknown yet, 1 = probing
+     * (`kifiles --version` child + pipe), 2 = new enough to have
+     * --thumbnail, -1 = old/absent, never delegate (an old kifiles
+     * would ignore the option and open a window). */
+    pid_t thumb_child_pid;
+    pid_t thumb_probe_pid;
+    int thumb_probe_fd;
+    char thumb_probe_buf[64];
+    size_t thumb_probe_len;
+    int thumb_probe;
+    int thumb_gen_broken;  /* last batch never started; latch until
+                              a folder/config change, no retry storm */
+    int thumb_gen_more;    /* batch was capped: more misses remain */
+    uint64_t thumb_gen_due_ms; /* pending miss scan, 0 = none */
     uint64_t theme_due_ms;    /* pending theme reload, 0 = none */
     uint64_t config_due_ms;   /* pending config reload, 0 = none */
 
@@ -395,6 +414,7 @@ struct App {
 static void menu_close(App *app);
 static void menu_redraw(App *app);
 static void rebuild_outputs(App *app, int forced);
+static void thumb_gen_schedule(App *app);
 
 static volatile sig_atomic_t g_stop;
 
@@ -956,21 +976,26 @@ static void arm_theme_watch(App *app, ThemeWatch *w, const char *path)
                                   IN_MOVE_SELF | IN_DELETE_SELF);
 }
 
-/* ~/.cache/thumbnails/normal, the freedesktop cache kifiles fills
+/* ~/.cache/thumbnails/<sub>, the freedesktop cache kifiles fills
  * (XDG_CACHE_HOME honored the way GLib's g_get_user_cache_dir does:
  * absolute only). 0 when there is no home to anchor it to. */
-static int thumb_cache_dir(char *out, size_t outsz)
+static int thumb_cache_subdir(const char *sub, char *out, size_t outsz)
 {
     const char *xdg = getenv("XDG_CACHE_HOME");
     const char *home = getenv("HOME");
     int n;
     if (xdg && xdg[0] == '/')
-        n = snprintf(out, outsz, "%s/thumbnails/normal", xdg);
+        n = snprintf(out, outsz, "%s/thumbnails/%s", xdg, sub);
     else if (home && *home)
-        n = snprintf(out, outsz, "%s/.cache/thumbnails/normal", home);
+        n = snprintf(out, outsz, "%s/.cache/thumbnails/%s", home, sub);
     else
         return 0;
     return n > 0 && (size_t)n < outsz;
+}
+
+static int thumb_cache_dir(char *out, size_t outsz)
+{
+    return thumb_cache_subdir("normal", out, outsz);
 }
 
 /* Watch the thumbnail cache dir so a thumbnail generated after the
@@ -1703,11 +1728,38 @@ done:
     return ok;
 }
 
+/* The item's freedesktop thumbnail URI and cache key. */
+static void thumb_uri_hash(const Item *it, char *uri, size_t urisz,
+                           char hash[33])
+{
+    char encoded[PATH_MAX * 3];
+    percent_encode_path(it->path, encoded, sizeof(encoded));
+    snprintf(uri, urisz, "file://%s", encoded);
+    md5_hex(uri, hash);
+}
+
+/* Is there a valid cached thumbnail (or a valid failure record)
+ * for this item under thumbnails/<sub>? Same tEXt validation as
+ * the draw path: stale counts as absent. */
+static int thumb_cache_valid(const Item *it, const char *sub,
+                             const char *uri, const char *hash)
+{
+    char dir[PATH_MAX], png[PATH_MAX];
+    if (!thumb_cache_subdir(sub, dir, sizeof(dir)))
+        return 0;
+    if (snprintf(png, sizeof(png), "%s/%s.png", dir, hash) >=
+        (int)sizeof(png))
+        return 0;
+    return thumb_png_valid(png, uri, it->mtime);
+}
+
 /* The item's thumbnail surface, or NULL for the theme icon.
  * Resolution is lazy (first draw at a given size/config/cache
- * generation) and read-only: xisdesk never generates a thumbnail,
- * it only decodes the 128px PNG kifiles (or any freedesktop
- * thumbnailer) already cached -- the same cost as an icon. The
+ * generation) and read-only: xisdesk itself never generates a
+ * thumbnail, it only decodes the 128px PNG kifiles (or any
+ * freedesktop thumbnailer) cached -- the same cost as an icon.
+ * Misses are delegated to `kifiles --thumbnail` in one batch
+ * (thumb_gen_scan below). The
  * shared config is consulted before the cache, so a type turned
  * off in kiconf shows its icon even with a thumbnail cached, and
  * the cache is left untouched. The surface is shrunk to icon_size
@@ -1735,12 +1787,9 @@ static cairo_surface_t *item_thumb(App *app, OutputState *out, Item *it)
     char dir[PATH_MAX];
     if (!thumb_cache_dir(dir, sizeof(dir)))
         return NULL;
-    char encoded[PATH_MAX * 3];
-    percent_encode_path(it->path, encoded, sizeof(encoded));
     char uri[PATH_MAX * 3 + 8];
-    snprintf(uri, sizeof(uri), "file://%s", encoded);
     char hash[33];
-    md5_hex(uri, hash);
+    thumb_uri_hash(it, uri, sizeof(uri), hash);
     char png[PATH_MAX];
     if (snprintf(png, sizeof(png), "%s/%s.png", dir, hash) >= (int)sizeof(png))
         return NULL;
@@ -2666,6 +2715,9 @@ static void rebuild_outputs(App *app, int forced)
     for (int j = 0; j < n_old; j++)
         free_output_state(app, &old[j]);
     free(old);
+    /* New/changed outputs may show files whose thumbnails are not
+     * cached yet; delegate the misses (debounced, one batch). */
+    thumb_gen_schedule(app);
 }
 
 /* ------------------------------------------------------------------ */
@@ -3782,6 +3834,215 @@ static void delegate_reaped(App *app, int status)
 }
 
 /* ------------------------------------------------------------------ */
+/* delegating thumbnail generation to kifiles                          */
+/* ------------------------------------------------------------------ */
+
+/* Showing a thumbnail costs what an icon costs; generating one
+ * decodes the full-size picture. So misses go to kifiles, in one
+ * batch, the same delegation as the menu and the trash: after a
+ * folder reload, a ki-thumbnails.conf toggle or startup, collect
+ * the items the config allows that have neither a valid cached
+ * thumbnail nor a valid failure record, and fork one
+ * `kifiles --thumbnail -- PATH...`. The cache-dir watch then
+ * repaints as the PNGs land. One child at a time, non-blocking;
+ * a batch that never starts (exec failure, exit 2/127) latches
+ * off until the next folder/config change instead of retrying.
+ *
+ * An old kifiles does not know --thumbnail: it would ignore the
+ * option and open a window. So before the first delegation, probe
+ * `kifiles --version` once (async, pipe like the trash
+ * confirmation) and only delegate to 0.1.50+, the version that
+ * gained the mode. Older or absent: cache-only, as before. */
+
+#define THUMB_GEN_BATCH 256
+#define THUMB_KIFILES_MIN_MAJOR 0
+#define THUMB_KIFILES_MIN_MINOR 1
+#define THUMB_KIFILES_MIN_PATCH 50
+
+static void thumb_gen_schedule(App *app)
+{
+    app->thumb_gen_due_ms = now_ms() + 300;
+}
+
+static int thumb_version_ok(const char *buf)
+{
+    /* "kifiles 0.1.50" -- first number triple in the output. */
+    const char *p = buf;
+    while (*p && !isdigit((unsigned char)*p))
+        p++;
+    int major, minor, patch;
+    if (sscanf(p, "%d.%d.%d", &major, &minor, &patch) != 3)
+        return 0;
+    if (major != THUMB_KIFILES_MIN_MAJOR)
+        return major > THUMB_KIFILES_MIN_MAJOR;
+    if (minor != THUMB_KIFILES_MIN_MINOR)
+        return minor > THUMB_KIFILES_MIN_MINOR;
+    return patch >= THUMB_KIFILES_MIN_PATCH;
+}
+
+static void thumb_probe_start(App *app)
+{
+    int pipefd[2];
+    if (pipe(pipefd) != 0) {
+        app->thumb_probe = -1;
+        return;
+    }
+    pid_t pid = fork();
+    if (pid == 0) {
+        dup2(pipefd[1], STDOUT_FILENO);
+        int devnull = open("/dev/null", O_WRONLY);
+        if (devnull >= 0)
+            dup2(devnull, STDERR_FILENO);
+        close(pipefd[0]);
+        close(pipefd[1]);
+        execlp("kifiles", "kifiles", "--version", (char *)NULL);
+        _exit(127);
+    }
+    close(pipefd[1]);
+    if (pid < 0) {
+        close(pipefd[0]);
+        app->thumb_probe = -1;
+        return;
+    }
+    int flags = fcntl(pipefd[0], F_GETFL, 0);
+    fcntl(pipefd[0], F_SETFL, flags | O_NONBLOCK);
+    app->thumb_probe_pid = pid;
+    app->thumb_probe_fd = pipefd[0];
+    app->thumb_probe_len = 0;
+    app->thumb_probe_buf[0] = '\0';
+    app->thumb_probe = 1;
+}
+
+/* Drain the probe pipe; EOF decides. */
+static void thumb_probe_poll(App *app)
+{
+    if (app->thumb_probe != 1 || app->thumb_probe_fd < 0)
+        return;
+    for (;;) {
+        char buf[64];
+        ssize_t n = read(app->thumb_probe_fd, buf, sizeof(buf));
+        if (n > 0) {
+            size_t room = sizeof(app->thumb_probe_buf) - 1 -
+                          app->thumb_probe_len;
+            size_t take = (size_t)n < room ? (size_t)n : room;
+            memcpy(app->thumb_probe_buf + app->thumb_probe_len, buf, take);
+            app->thumb_probe_len += take;
+            app->thumb_probe_buf[app->thumb_probe_len] = '\0';
+            continue;
+        }
+        if (n == 0) {
+            close(app->thumb_probe_fd);
+            app->thumb_probe_fd = -1;
+            app->thumb_probe = thumb_version_ok(app->thumb_probe_buf)
+                                   ? 2 : -1;
+            if (app->thumb_probe == 2)
+                thumb_gen_schedule(app);
+            return;
+        }
+        if (errno == EINTR)
+            continue;
+        return; /* EAGAIN: still starting up */
+    }
+}
+
+static void thumb_gen_scan(App *app)
+{
+    if (app->thumb_probe == -1 || app->thumb_gen_broken)
+        return;
+    if (app->thumb_child_pid >= 0 || app->thumb_probe == 1) {
+        /* One at a time; look again shortly. The child's exit
+         * also reschedules when a capped batch left misses. */
+        app->thumb_gen_due_ms = now_ms() + 500;
+        return;
+    }
+    char **paths = xrealloc(NULL, THUMB_GEN_BATCH * sizeof(char *));
+    int n = 0;
+    app->thumb_gen_more = 0;
+    for (int o = 0; o < app->n_outs && !app->thumb_gen_more; o++) {
+        OutputState *out = &app->outs[o];
+        for (int i = 0; i < out->n_items; i++) {
+            Item *it = &out->items[i];
+            if (!it->mime || it->is_dir)
+                continue;
+            if (!xis_thumbs_conf_allows(&app->thumbs_conf, it->mime))
+                continue;
+            char uri[PATH_MAX * 3 + 8];
+            char hash[33];
+            thumb_uri_hash(it, uri, sizeof(uri), hash);
+            if (thumb_cache_valid(it, "normal", uri, hash))
+                continue;
+            /* A failure record for this exact version of the file:
+             * kifiles already tried; do not respawn for it. A
+             * stale record (source touched since) retries. */
+            if (thumb_cache_valid(it, "fail/kifiles", uri, hash))
+                continue;
+            int dup = 0;
+            for (int j = 0; j < n; j++)
+                if (strcmp(paths[j], it->path) == 0) {
+                    dup = 1;
+                    break;
+                }
+            if (dup)
+                continue;
+            if (n == THUMB_GEN_BATCH) {
+                app->thumb_gen_more = 1;
+                break;
+            }
+            paths[n++] = it->path;
+        }
+    }
+    if (n == 0) {
+        free(paths);
+        return;
+    }
+    if (app->thumb_probe == 0) {
+        /* Misses exist but the kifiles version is unknown: probe
+         * first (its completion reschedules the scan), so a
+         * desktop with nothing to generate never spawns kifiles
+         * at all. */
+        free(paths);
+        thumb_probe_start(app);
+        return;
+    }
+    char **argv = xrealloc(NULL, (size_t)(n + 4) * sizeof(char *));
+    int a = 0;
+    argv[a++] = "kifiles";
+    argv[a++] = "--thumbnail";
+    argv[a++] = "--";
+    for (int i = 0; i < n; i++)
+        argv[a++] = paths[i];
+    argv[a] = NULL;
+    pid_t pid = spawn_kifiles(argv);
+    free(argv);
+    free(paths);
+    if (pid < 0) {
+        app->thumb_gen_broken = 1;
+        return;
+    }
+    app->thumb_child_pid = pid;
+}
+
+/* The generation child ended, from the loop's reaper. The PNGs it
+ * wrote already reached us through the cache-dir watch; schedule
+ * one refresh anyway in case the watch was still climbing to a
+ * cache dir that did not exist when it was armed. */
+static void thumb_gen_reaped(App *app, int status)
+{
+    app->thumb_child_pid = -1;
+    if (!WIFEXITED(status) || WEXITSTATUS(status) == 2 ||
+        WEXITSTATUS(status) == 127) {
+        /* Never started: icons stay, no retry storm. A folder or
+         * config change clears the latch. */
+        app->thumb_gen_broken = 1;
+        return;
+    }
+    if (!app->thumbs_due_ms)
+        app->thumbs_due_ms = now_ms() + 100;
+    if (app->thumb_gen_more)
+        thumb_gen_schedule(app);
+}
+
+/* ------------------------------------------------------------------ */
 /* events                                                              */
 /* ------------------------------------------------------------------ */
 
@@ -4382,6 +4643,9 @@ int main(int argc, char **argv)
     app.confirm.pid = -1;
     app.delegate.pid = -1;
     app.confirm.pipe_fd = -1;
+    app.thumb_child_pid = -1;
+    app.thumb_probe_pid = -1;
+    app.thumb_probe_fd = -1;
     load_config(&app);
     load_theme_state(&app);
     xis_thumbs_conf_load(&app.thumbs_conf, NULL);
@@ -4481,8 +4745,11 @@ int main(int argc, char **argv)
                 break;
             if (pid == app.delegate.pid)
                 delegate_reaped(&app, status);
+            if (pid == app.thumb_child_pid)
+                thumb_gen_reaped(&app, status);
         }
         confirm_poll(&app);
+        thumb_probe_poll(&app);
         while (XPending(app.dpy) > 0) {
             XEvent ev;
             XNextEvent(app.dpy, &ev);
@@ -4512,6 +4779,11 @@ int main(int argc, char **argv)
                 xis_thumbs_conf_free(&app.thumbs_conf);
                 xis_thumbs_conf_load(&app.thumbs_conf, NULL);
                 app.thumbs_conf_gen++;
+                /* A type just switched on may have misses to
+                 * delegate; a config change also clears the
+                 * never-started latch. */
+                app.thumb_gen_broken = 0;
+                thumb_gen_schedule(&app);
             }
             /* Re-resolve thumbnails against the cache/config as
              * they are now. Items and selection are untouched --
@@ -4520,6 +4792,11 @@ int main(int argc, char **argv)
             arm_thumb_cache_watch(&app);
             for (int i = 0; i < app.n_outs; i++)
                 redraw(&app, &app.outs[i]);
+            continue;
+        }
+        if (app.thumb_gen_due_ms && now >= app.thumb_gen_due_ms) {
+            app.thumb_gen_due_ms = 0;
+            thumb_gen_scan(&app);
             continue;
         }
         if (app.dock_due_ms && now >= app.dock_due_ms) {
@@ -4536,6 +4813,8 @@ int main(int argc, char **argv)
                 compute_layout(out);
                 redraw(&app, out);
                 reloaded = 1;
+                app.thumb_gen_broken = 0;
+                thumb_gen_schedule(&app);
             }
         }
         if (reloaded)
@@ -4556,6 +4835,8 @@ int main(int argc, char **argv)
             due = app.config_due_ms;
         if (app.thumbs_due_ms && (!due || app.thumbs_due_ms < due))
             due = app.thumbs_due_ms;
+        if (app.thumb_gen_due_ms && (!due || app.thumb_gen_due_ms < due))
+            due = app.thumb_gen_due_ms;
         for (int i = 0; i < app.n_outs; i++)
             if (app.outs[i].reload_due_ms &&
                 (!due || app.outs[i].reload_due_ms < due))
@@ -4566,15 +4847,16 @@ int main(int argc, char **argv)
                 timeout_ms = t;
         }
 
-        if ((app.confirm.pid >= 0 || app.delegate.pid >= 0) &&
+        if ((app.confirm.pid >= 0 || app.delegate.pid >= 0 ||
+             app.thumb_child_pid >= 0 || app.thumb_probe == 1) &&
             (timeout_ms < 0 || timeout_ms > 100))
             timeout_ms = 100;
-        struct pollfd fds[3];
+        struct pollfd fds[4];
         fds[0].fd = xfd;
         fds[0].events = POLLIN;
         fds[0].revents = 0;
         int nfds = 1;
-        int inotify_slot = -1, confirm_slot = -1;
+        int inotify_slot = -1, confirm_slot = -1, probe_slot = -1;
         if (app.inotify_fd >= 0) {
             inotify_slot = nfds;
             fds[nfds].fd = app.inotify_fd;
@@ -4589,6 +4871,13 @@ int main(int argc, char **argv)
             fds[nfds].revents = 0;
             nfds++;
         }
+        if (app.thumb_probe_fd >= 0) {
+            probe_slot = nfds;
+            fds[nfds].fd = app.thumb_probe_fd;
+            fds[nfds].events = POLLIN;
+            fds[nfds].revents = 0;
+            nfds++;
+        }
         XFlush(app.dpy);
         int r = poll(fds, nfds, timeout_ms);
         if (r < 0) {
@@ -4598,6 +4887,8 @@ int main(int argc, char **argv)
         }
         if (confirm_slot >= 0 && (fds[confirm_slot].revents & (POLLIN | POLLHUP)))
             confirm_poll(&app);
+        if (probe_slot >= 0 && (fds[probe_slot].revents & (POLLIN | POLLHUP)))
+            thumb_probe_poll(&app);
         if (inotify_slot >= 0 && (fds[inotify_slot].revents & POLLIN)) {
             char buf[4096];
             ssize_t nread;
@@ -4636,6 +4927,8 @@ int main(int argc, char **argv)
     menu_close(&app);
     if (app.confirm.pipe_fd >= 0)
         close(app.confirm.pipe_fd);
+    if (app.thumb_probe_fd >= 0)
+        close(app.thumb_probe_fd);
     free_targets(app.confirm.targets, app.confirm.n_targets);
     for (int i = 0; i < app.n_outs; i++)
         free_output_state(&app, &app.outs[i]);
