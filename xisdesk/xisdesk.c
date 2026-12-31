@@ -93,6 +93,7 @@
 #include "../shared/xis_outputs.h"
 #include "../shared/xis_spawn.h"
 #include "../shared/xis_double_click.h"
+#include "../shared/xis_i18n.h"
 
 #include <ctype.h>
 #include <dirent.h>
@@ -114,7 +115,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define XISDESK_VERSION "0.2.2"
+#define XISDESK_VERSION "0.2.3"
 #define MAX_ITEMS 512
 #define MAX_OUTPUT_CFGS 32
 /* Grid defaults mirror kifiles' icon view (margin 6, column spacing
@@ -2459,23 +2460,6 @@ static void launch_selection(App *app, OutputState *out)
 /* context menu, trash, confirmation                                   */
 /* ------------------------------------------------------------------ */
 
-/* Menu labels follow LANG (pt vs en; xisdesk has no po/ catalog yet,
- * so this is a two-language table rather than gettext). */
-static int lang_is_pt(void)
-{
-    const char *v = getenv("LC_ALL");
-    if (!v || !*v)
-        v = getenv("LC_MESSAGES");
-    if (!v || !*v)
-        v = getenv("LANG");
-    return v && (v[0] == 'p' || v[0] == 'P') && (v[1] == 't' || v[1] == 'T');
-}
-
-static const char *tr(const char *pt, const char *en)
-{
-    return lang_is_pt() ? pt : en;
-}
-
 enum { MENU_OPEN = 0, MENU_TRASH = 1, MENU_N_ACTIONS = 2 };
 
 /* Menu row labels, counted when the selection is more than one. */
@@ -2483,16 +2467,15 @@ static void menu_labels(int n, char open_buf[64], char trash_buf[96],
                         const char *labels[MENU_N_ACTIONS])
 {
     if (n > 1) {
-        snprintf(open_buf, 64, tr("Abrir (%d itens)", "Open (%d items)"), n);
+        snprintf(open_buf, 64, _("Open (%d items)"), n);
         snprintf(trash_buf, 96,
-                 tr("Mover %d itens para a lixeira",
-                    "Move %d items to trash"),
+                 _("Move %d items to trash"),
                  n);
         labels[MENU_OPEN] = open_buf;
         labels[MENU_TRASH] = trash_buf;
     } else {
-        labels[MENU_OPEN] = tr("Abrir", "Open");
-        labels[MENU_TRASH] = tr("Mover para a lixeira", "Move to trash");
+        labels[MENU_OPEN] = _("Open");
+        labels[MENU_TRASH] = _("Move to trash");
     }
 }
 
@@ -2999,8 +2982,7 @@ static int trash_path(const char *path, const char *desktop_dir, char *err,
         base = path + dlen + 1;
     if (!base || strcmp(base, ".") == 0 || strcmp(base, "..") == 0) {
         snprintf(err, errsz, "%s",
-                 tr("caminho fora da pasta da área de trabalho",
-                    "path is outside the desktop folder"));
+                 _("path is outside the desktop folder"));
         return -1;
     }
     struct stat lst;
@@ -3092,7 +3074,7 @@ static void show_error_dialog(const char *text)
     pid_t pid = fork();
     if (pid == 0) {
         char btn[64];
-        snprintf(btn, sizeof(btn), "--button=%s:0", tr("OK", "OK"));
+        snprintf(btn, sizeof(btn), "--button=%s:0", _("OK"));
         char text_arg[1408];
         snprintf(text_arg, sizeof(text_arg), "--text=%s", text);
         execlp("xisserve", "xisserve", "--question", "--title=xisdesk",
@@ -3147,28 +3129,22 @@ static void confirm_finish(App *app)
                     c->targets[t].path, err);
             if (c->n_targets == 1)
                 snprintf(fail_text, sizeof(fail_text),
-                         tr("Não foi possível mover \"%s\" para a "
-                            "lixeira: %s",
-                            "Could not move \"%s\" to the trash: %s"),
+                         _("Could not move \"%s\" to the trash: %s"),
                          c->targets[t].label, err);
             else if (fail_text[0] == '\0')
                 snprintf(fail_text, sizeof(fail_text),
-                         tr("Não foi possível mover \"%s\" para a "
-                            "lixeira: %s",
-                            "Could not move \"%s\" to the trash: %s"),
+                         _("Could not move \"%s\" to the trash: %s"),
                          c->targets[t].label, err);
         }
         if (n_failed > 0) {
             char text[1200];
             if (c->n_targets > 1 && n_failed > 1)
                 snprintf(text, sizeof(text),
-                         tr("%s (e mais %d itens falharam)",
-                            "%s (and %d more items failed)"),
+                         _("%s (and %d more items failed)"),
                          fail_text, n_failed - 1);
             else if (c->n_targets > 1)
                 snprintf(text, sizeof(text),
-                         tr("%s (os demais foram movidos)",
-                            "%s (the rest were moved)"),
+                         _("%s (the rest were moved)"),
                          fail_text);
             else
                 snprintf(text, sizeof(text), "%s", fail_text);
@@ -3247,22 +3223,20 @@ static void request_trash(App *app, SelTarget *targets, int n_targets,
     char text[1024];
     if (n_targets == 1)
         snprintf(text, sizeof(text),
-                 tr("Mover \"%s\" para a lixeira?",
-                    "Move \"%s\" to the trash?"),
+                 _("Move \"%s\" to the trash?"),
                  targets[0].label);
     else
         snprintf(text, sizeof(text),
-                 tr("Mover %d itens para a lixeira?",
-                    "Move %d items to the trash?"),
+                 _("Move %d items to the trash?"),
                  n_targets);
     char text_arg[1088], btn_cancel[128], btn_trash[128];
     snprintf(text_arg, sizeof(text_arg), "--text=%s", text);
     /* Values 10/11, not 0/1: dismissing the dialog exits 1 with no
      * stdout, which must never read as a confirmation. */
     snprintf(btn_cancel, sizeof(btn_cancel), "--button=%s:10",
-             tr("Cancelar", "Cancel"));
+             _("Cancel"));
     snprintf(btn_trash, sizeof(btn_trash), "--button=%s:11",
-             tr("Mover para a lixeira", "Move to trash"));
+             _("Move to trash"));
 
     pid_t pid = fork();
     if (pid < 0) {
@@ -3650,8 +3624,8 @@ static void handle_event(App *app, XEvent *ev)
 
 static void usage(FILE *out)
 {
-    fprintf(out,
-            "usage: xisdesk [--desktop-dir PATH] [--icon-size N] [--replace]\n"
+    fprintf(out, "%s",
+            _("usage: xisdesk [--desktop-dir PATH] [--icon-size N] [--replace]\n"
             "               [--dump-items] [--help] [--version]\n"
             "\n"
             "Desktop-icon layer over xisback, one window per enabled\n"
@@ -3671,7 +3645,7 @@ static void usage(FILE *out)
             "Ctrl+A selects all. Right-click for Open / Move to\n"
             "trash; Delete trashes the selection after\n"
             "confirmation.\n"
-            "See README.md.\n");
+            "See README.md.\n"));
 }
 
 /* --dump-items without a display: the enabled set cannot be resolved
@@ -3890,6 +3864,7 @@ static int acquire_instance_lock(int replace)
 
 int main(int argc, char **argv)
 {
+    xis_i18n_init("xisdesk");
     App app;
     memset(&app, 0, sizeof(app));
     app.inotify_fd = -1;

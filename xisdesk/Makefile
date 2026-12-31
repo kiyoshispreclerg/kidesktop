@@ -7,6 +7,14 @@ LIBS := $(shell pkg-config --cflags --libs x11 xrandr xfixes cairo cairo-xlib pa
 PREFIX ?= /usr/local
 BINDIR := $(PREFIX)/bin
 DATADIR := $(PREFIX)/share
+LOCALEDIR := $(DATADIR)/locale
+CFLAGS += -DLOCALEDIR='"$(LOCALEDIR)"'
+# gettext is in glibc; only musl/BSD need a separate -lintl.
+LIBINTL := $(shell echo 'int main(void){return 0;}' | $(CC) -x c - -o /dev/null -lintl 2>/dev/null && echo -lintl)
+LIBS += $(LIBINTL)
+
+LINGUAS := $(shell test -f po/LINGUAS && grep -v '^\#' po/LINGUAS)
+MOFILES := $(foreach lang,$(LINGUAS),po/$(lang).mo)
 # libkitheme finds its presets/colors under here (same define kiconf
 # passes); /usr/share/kitheme is always searched too.
 CFLAGS += -DKITHEME_DATADIR='"$(DATADIR)/kitheme"'
@@ -27,16 +35,39 @@ SHARED_SRC := ../shared/xis_icon.c ../shared/xis_icon_cache.c \
 
 all: xisdesk
 
-xisdesk: xisdesk.c $(SHARED_SRC) ../kitheme/core/kitheme.h
+xisdesk: xisdesk.c $(SHARED_SRC) ../kitheme/core/kitheme.h ../shared/xis_i18n.h
 	$(CC) $(CFLAGS) -o $@ xisdesk.c $(SHARED_SRC) $(LIBS)
 
-install: xisdesk
+pot: po/xisdesk.pot
+
+po/xisdesk.pot: xisdesk.c
+	xgettext --from-code=UTF-8 --language=C --keyword=_ --keyword=N_ \
+		--add-comments=TRANSLATORS: --sort-by-file --package-name=xisdesk \
+		-o $@ xisdesk.c
+
+update-po: pot
+	for lang in $(LINGUAS); do \
+		msgmerge --update --backup=off po/$$lang.po po/xisdesk.pot; \
+	done
+
+mo: $(MOFILES)
+
+po/%.mo: po/%.po
+	msgfmt --check -o $@ $<
+
+install: xisdesk mo
 	install -Dm755 xisdesk $(DESTDIR)$(BINDIR)/xisdesk
+	for lang in $(LINGUAS); do \
+		install -Dm644 po/$$lang.mo $(DESTDIR)$(LOCALEDIR)/$$lang/LC_MESSAGES/xisdesk.mo; \
+	done
 
 uninstall:
 	rm -f $(DESTDIR)$(BINDIR)/xisdesk
+	for lang in $(LINGUAS); do \
+		rm -f $(DESTDIR)$(LOCALEDIR)/$$lang/LC_MESSAGES/xisdesk.mo; \
+	done
 
 clean:
-	rm -f xisdesk
+	rm -f xisdesk po/*.mo
 
-.PHONY: all clean install uninstall
+.PHONY: all clean install uninstall pot update-po mo

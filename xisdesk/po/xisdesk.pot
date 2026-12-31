@@ -1,0 +1,98 @@
+# SOME DESCRIPTIVE TITLE.
+# Copyright (C) YEAR THE PACKAGE'S COPYRIGHT HOLDER
+# This file is distributed under the same license as the xisdesk package.
+# FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
+#
+#, fuzzy
+msgid ""
+msgstr ""
+"Project-Id-Version: xisdesk\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-30 22:30-0300\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"Language: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#: xisdesk.c:2470
+#, c-format
+msgid "Open (%d items)"
+msgstr ""
+
+#: xisdesk.c:2472
+#, c-format
+msgid "Move %d items to trash"
+msgstr ""
+
+#: xisdesk.c:2477
+msgid "Open"
+msgstr ""
+
+#: xisdesk.c:2478 xisdesk.c:3239
+msgid "Move to trash"
+msgstr ""
+
+#: xisdesk.c:2985
+msgid "path is outside the desktop folder"
+msgstr ""
+
+#: xisdesk.c:3077
+msgid "OK"
+msgstr ""
+
+#: xisdesk.c:3132 xisdesk.c:3136
+#, c-format
+msgid "Could not move \"%s\" to the trash: %s"
+msgstr ""
+
+#: xisdesk.c:3143
+#, c-format
+msgid "%s (and %d more items failed)"
+msgstr ""
+
+#: xisdesk.c:3147
+#, c-format
+msgid "%s (the rest were moved)"
+msgstr ""
+
+#: xisdesk.c:3226
+#, c-format
+msgid "Move \"%s\" to the trash?"
+msgstr ""
+
+#: xisdesk.c:3230
+#, c-format
+msgid "Move %d items to the trash?"
+msgstr ""
+
+#: xisdesk.c:3237
+msgid "Cancel"
+msgstr ""
+
+#: xisdesk.c:3628
+msgid ""
+"usage: xisdesk [--desktop-dir PATH] [--icon-size N] [--replace]\n"
+"               [--dump-items] [--help] [--version]\n"
+"\n"
+"Desktop-icon layer over xisback, one window per enabled\n"
+"output. Config: ~/.config/xisdesk.conf (icon_size,\n"
+"spacing, spacing_x, spacing_y, margin, icon_theme,\n"
+"desktop_dir, font, outputs, [output:<id>] sections).\n"
+"Selection colors follow kitheme, the label\n"
+"font the session theme, both reloaded live.\n"
+"--desktop-dir/--icon-size override the global values;\n"
+"per-output sections still win for their output.\n"
+"--replace stops the running instance (SIGTERM) and\n"
+"takes its place in the foreground, like restarting\n"
+"the daemon; with none running it just starts.\n"
+"--dump-items prints output<TAB>label<TAB>icon<TAB>path\n"
+"per item of every enabled output, then exits.\n"
+"Ctrl+click toggles selection, Shift+click ranges,\n"
+"Ctrl+A selects all. Right-click for Open / Move to\n"
+"trash; Delete trashes the selection after\n"
+"confirmation.\n"
+"See README.md.\n"
+msgstr ""

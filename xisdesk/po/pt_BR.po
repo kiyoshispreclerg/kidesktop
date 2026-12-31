@@ -1,0 +1,118 @@
+# Portuguese translations for xisdesk package.
+# Copyright (C) 2026 THE xisdesk'S COPYRIGHT HOLDER
+# This file is distributed under the same license as the xisdesk package.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: xisdesk\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-30 22:30-0300\n"
+"PO-Revision-Date: 2026-12-30 22:30-0300\n"
+"Last-Translator: Automatically generated\n"
+"Language-Team: none\n"
+"Language: pt_BR\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n > 1);\n"
+
+#: xisdesk.c:2470
+#, c-format
+msgid "Open (%d items)"
+msgstr "Abrir (%d itens)"
+
+#: xisdesk.c:2472
+#, c-format
+msgid "Move %d items to trash"
+msgstr "Mover %d itens para a lixeira"
+
+#: xisdesk.c:2477
+msgid "Open"
+msgstr "Abrir"
+
+#: xisdesk.c:2478 xisdesk.c:3239
+msgid "Move to trash"
+msgstr "Mover para a lixeira"
+
+#: xisdesk.c:2985
+msgid "path is outside the desktop folder"
+msgstr "caminho fora da pasta da área de trabalho"
+
+#: xisdesk.c:3077
+msgid "OK"
+msgstr "OK"
+
+#: xisdesk.c:3132 xisdesk.c:3136
+#, c-format
+msgid "Could not move \"%s\" to the trash: %s"
+msgstr "Não foi possível mover \"%s\" para a lixeira: %s"
+
+#: xisdesk.c:3143
+#, c-format
+msgid "%s (and %d more items failed)"
+msgstr "%s (e mais %d itens falharam)"
+
+#: xisdesk.c:3147
+#, c-format
+msgid "%s (the rest were moved)"
+msgstr "%s (os demais foram movidos)"
+
+#: xisdesk.c:3226
+#, c-format
+msgid "Move \"%s\" to the trash?"
+msgstr "Mover \"%s\" para a lixeira?"
+
+#: xisdesk.c:3230
+#, c-format
+msgid "Move %d items to the trash?"
+msgstr "Mover %d itens para a lixeira?"
+
+#: xisdesk.c:3237
+msgid "Cancel"
+msgstr "Cancelar"
+
+#: xisdesk.c:3628
+msgid ""
+"usage: xisdesk [--desktop-dir PATH] [--icon-size N] [--replace]\n"
+"               [--dump-items] [--help] [--version]\n"
+"\n"
+"Desktop-icon layer over xisback, one window per enabled\n"
+"output. Config: ~/.config/xisdesk.conf (icon_size,\n"
+"spacing, spacing_x, spacing_y, margin, icon_theme,\n"
+"desktop_dir, font, outputs, [output:<id>] sections).\n"
+"Selection colors follow kitheme, the label\n"
+"font the session theme, both reloaded live.\n"
+"--desktop-dir/--icon-size override the global values;\n"
+"per-output sections still win for their output.\n"
+"--replace stops the running instance (SIGTERM) and\n"
+"takes its place in the foreground, like restarting\n"
+"the daemon; with none running it just starts.\n"
+"--dump-items prints output<TAB>label<TAB>icon<TAB>path\n"
+"per item of every enabled output, then exits.\n"
+"Ctrl+click toggles selection, Shift+click ranges,\n"
+"Ctrl+A selects all. Right-click for Open / Move to\n"
+"trash; Delete trashes the selection after\n"
+"confirmation.\n"
+"See README.md.\n"
+msgstr ""
+"uso: xisdesk [--desktop-dir CAMINHO] [--icon-size N] [--replace]\n"
+"               [--dump-items] [--help] [--version]\n"
+"\n"
+"Camada de ícones da área de trabalho sobre o xisback, uma janela por\n"
+"saída ativada. Config: ~/.config/xisdesk.conf (icon_size,\n"
+"spacing, spacing_x, spacing_y, margin, icon_theme,\n"
+"desktop_dir, font, outputs, seções [output:<id>]).\n"
+"As cores de seleção seguem o kitheme, a fonte dos\n"
+"rótulos segue o tema da sessão, ambos recarregados ao vivo.\n"
+"--desktop-dir/--icon-size sobrescrevem os valores globais;\n"
+"seções por saída ainda vencem para a sua saída.\n"
+"--replace para a instância em execução (SIGTERM) e\n"
+"toma o lugar dela em primeiro plano, como reiniciar\n"
+"o daemon; sem nenhuma rodando, só inicia.\n"
+"--dump-items imprime saída<TAB>rótulo<TAB>ícone<TAB>caminho\n"
+"de cada item de cada saída ativada, e sai.\n"
+"Ctrl+clique alterna a seleção, Shift+clique seleciona\n"
+"um intervalo, Ctrl+A seleciona tudo. Clique direito para\n"
+"Abrir / Mover para a lixeira; Delete move a seleção para\n"
+"a lixeira após confirmação.\n"
+"Veja README.md.\n"
