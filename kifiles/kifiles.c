@@ -17,6 +17,7 @@
 #include <unistd.h>
 #include <signal.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <glib-unix.h>
 #include <gio/gunixsocketaddress.h>
 
@@ -2471,6 +2472,28 @@ static void on_desktop_spawn(GtkMenuItem *mi, gpointer d)
     spawn_detached(NULL, argv);
 }
 
+/* "Configure Panels..." enters xispanel's edit mode (the desktop
+ * menu's whole point is configuring the desktop in place). The
+ * client call is synchronous so a missing/refusing daemon -- no
+ * xispanel running, or no panel to edit -- falls back to kiconf's
+ * panels tab instead of doing nothing. */
+static void on_desktop_configure_panels(GtkMenuItem *mi, gpointer d)
+{
+    (void)mi;
+    (void)d;
+    char *argv[] = { "xispanel", "--edit-mode", NULL };
+    gint status = 0;
+    GError *err = NULL;
+    if (g_spawn_sync(NULL, argv, NULL, G_SPAWN_SEARCH_PATH |
+                     G_SPAWN_STDOUT_TO_DEV_NULL, NULL, NULL,
+                     NULL, NULL, &status, &err) &&
+        WIFEXITED(status) && WEXITSTATUS(status) == 0)
+        return;
+    g_clear_error(&err);
+    char *fallback[] = { "kiconf", "--tab", "Paineis", NULL };
+    spawn_detached(NULL, fallback);
+}
+
 static GtkWidget *desktop_spawn_item(const char *label, const char *prog,
                                      const char *arg1, const char *arg2)
 {
@@ -2505,11 +2528,10 @@ static GtkWidget *build_desktop_menu(KfApp *app, GFile *dir)
     add_sep(menu);
     gtk_menu_shell_append(GTK_MENU_SHELL(menu),
         desktop_spawn_item(_("_Configure Desktop..."), "kiconf", "--tab", "Wallpaper"));
-    /* No external xispanel edit-mode trigger exists yet (it is
-     * entered from the panel menu), so this opens kiconf's panels
-     * tab, the same place the left-click default leads. */
-    gtk_menu_shell_append(GTK_MENU_SHELL(menu),
-        desktop_spawn_item(_("Configure _Panels..."), "kiconf", "--tab", "Paineis"));
+    GtkWidget *panels = gtk_menu_item_new_with_mnemonic(_("Configure _Panels..."));
+    g_signal_connect(panels, "activate",
+                     G_CALLBACK(on_desktop_configure_panels), NULL);
+    gtk_menu_shell_append(GTK_MENU_SHELL(menu), panels);
     return menu;
 }
 
