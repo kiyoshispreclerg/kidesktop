@@ -23,7 +23,7 @@ Xnotify (XiS).
 
 Refresh rates e escala definidos independentemente por tela, bem como
 ligar/desligar TearFree em runtime. Programas em toolkits com suporte a
-X-DENSITY (como este GTK2-ng) usam escala para apresentar conteúdo nítido.
+X-DENSITY (como GTK2-king) usam escala para apresentar conteúdo nítido.
 
 ![Cores do tema de widgets](../snapshots/kidesktop/Screenshot_20261228_160532.png)
 
