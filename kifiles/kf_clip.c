@@ -81,6 +81,8 @@ static void clip_clear(GtkClipboard *cb, gpointer data)
     /* Not the end of the cut: a clipboard manager re-owning the selection also lands
      * here. owner_changed() decides from what the clipboard holds now. */
     ClipData *d = data;
+    if (d->app)
+        d->app->clip_owned = FALSE;   /* someone else serves it now */
     g_strfreev(d->uris);
     g_free(d);
 }
@@ -136,6 +138,7 @@ void kf_clip_set(KfApp *app, GList *files, gboolean cut)
         clip_clear(cb, d);
         return;
     }
+    app->clip_owned = TRUE;
     static gboolean watching;
     if (!watching) {
         watching = TRUE;
@@ -149,6 +152,50 @@ void kf_clip_set(KfApp *app, GList *files, gboolean cut)
             g_hash_table_add(app->cut_uris, g_strdup(*u));
         cut_redraw(app);
     }
+}
+
+/* Plain text on the clipboard, through the same ownership tracking
+ * as files, so a context-menu process stays alive to serve it. */
+typedef struct {
+    KfApp *app;
+    char *text;
+} TextClip;
+
+static void text_clip_get(GtkClipboard *cb, GtkSelectionData *sel, guint info, gpointer data)
+{
+    (void)cb; (void)info;
+    TextClip *t = data;
+    gtk_selection_data_set_text(sel, t->text, -1);
+}
+
+static void text_clip_clear(GtkClipboard *cb, gpointer data)
+{
+    (void)cb;
+    TextClip *t = data;
+    if (t->app)
+        t->app->clip_owned = FALSE;
+    g_free(t->text);
+    g_free(t);
+}
+
+void kf_clip_set_text(KfApp *app, const char *text)
+{
+    TextClip *t = g_new0(TextClip, 1);
+    t->app = app;
+    t->text = g_strdup(text);
+    static const GtkTargetEntry targets[] = {
+        { (gchar *)"UTF8_STRING", 0, 0 },
+        { (gchar *)"text/plain;charset=utf-8", 0, 0 },
+        { (gchar *)"text/plain", 0, 0 },
+        { (gchar *)"STRING", 0, 0 },
+    };
+    GtkClipboard *cb = gtk_widget_get_clipboard(app->win, GDK_SELECTION_CLIPBOARD);
+    if (!gtk_clipboard_set_with_data(cb, targets, G_N_ELEMENTS(targets),
+                                     text_clip_get, text_clip_clear, t)) {
+        text_clip_clear(cb, t);
+        return;
+    }
+    app->clip_owned = TRUE;
 }
 
 typedef struct {

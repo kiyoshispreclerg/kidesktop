@@ -24,6 +24,48 @@ static KfPane *active(KfApp *app) { return app->active; }
 static gboolean in_trash(KfPane *p) { return p->dir && g_file_has_uri_scheme(p->dir, "trash"); }
 static GtkAction *act(KfApp *app, const char *name) { return gtk_action_group_get_action(app->actions, name); }
 
+/* The selection the file actions act on: the active pane's, or, in a
+ * --context-menu process, the paths it was given. Owned refs, free
+ * with kf_files_free(). */
+static GList *app_selected(KfApp *app)
+{
+    if (!app->context_only)
+        return kf_pane_selected(active(app));
+    GList *out = NULL;
+    for (GList *l = app->ctx_sel; l; l = l->next)
+        out = g_list_append(out, g_object_ref(l->data));
+    return out;
+}
+
+/* is_dir/ctype for one file: the pane's store when there is a pane
+ * that knows it, else the file itself (links followed, like the
+ * pane's listing). */
+static void app_file_info(KfApp *app, GFile *f, gboolean *is_dir, char **ctype)
+{
+    if (is_dir)
+        *is_dir = FALSE;
+    if (ctype)
+        *ctype = NULL;
+    if (!app->context_only && active(app) &&
+        kf_pane_file_info(active(app), f, is_dir, ctype))
+        return;
+    GFileInfo *info = g_file_query_info(f, "standard::type,standard::content-type",
+                                        G_FILE_QUERY_INFO_NONE, NULL, NULL);
+    if (!info)
+        return;
+    if (is_dir)
+        *is_dir = g_file_info_get_file_type(info) == G_FILE_TYPE_DIRECTORY;
+    if (ctype)
+        *ctype = g_strdup(g_file_info_get_content_type(info));
+    g_object_unref(info);
+}
+
+/* The folder file actions treat as "here". */
+static GFile *app_dir(KfApp *app)
+{
+    return app->context_only ? app->ctx_dir : active(app)->dir;
+}
+
 /* ---- status bar ---------------------------------------------------------- */
 
 /* "3 folders", or "3 folders (1 symlink)" when some of them are links. */
@@ -151,6 +193,22 @@ static void sync_toggle(KfApp *app, const char *name, gboolean on)
 
 static void update_actions(KfApp *app)
 {
+    if (app->context_only) {
+        guint sel = g_list_length(app->ctx_sel);
+        gboolean native = app->ctx_dir && g_file_is_native(app->ctx_dir);
+        gtk_action_set_sensitive(act(app, "Open"), sel > 0);
+        gtk_action_set_sensitive(act(app, "Rename"), sel == 1);
+        gtk_action_set_sensitive(act(app, "Trash"), sel > 0);
+        gtk_action_set_sensitive(act(app, "Delete"), sel > 0);
+        gtk_action_set_sensitive(act(app, "Cut"), sel > 0);
+        gtk_action_set_sensitive(act(app, "Copy"), sel > 0);
+        gtk_action_set_sensitive(act(app, "Duplicate"), sel > 0);
+        gtk_action_set_sensitive(act(app, "CopyPath"), sel > 0);
+        gtk_action_set_sensitive(act(app, "Paste"), TRUE);
+        gtk_action_set_sensitive(act(app, "OpenTerminal"), native);
+        gtk_action_set_sensitive(act(app, "Properties"), TRUE);
+        return;
+    }
     KfPane *p = active(app);
     if (!p)
         return;
@@ -233,7 +291,7 @@ static void set_active(KfApp *app, KfPane *p)
 
 void kf_app_pane_changed(KfApp *app, KfPane *p, KfChange what)
 {
-    if (!app->win)
+    if (!app->win || !p || app->context_only)
         return;
     if (what == KF_CHANGE_DIR && p == p->tab->active)
         kf_tabs_update_label(p->tab);
@@ -263,7 +321,7 @@ void kf_app_pane_changed(KfApp *app, KfPane *p, KfChange what)
     }
 }
 
-GFile *kf_app_dir(KfApp *app) { return active(app)->dir; }
+GFile *kf_app_dir(KfApp *app) { return app_dir(app); }
 
 void kf_app_navigate(KfApp *app, GFile *dir)
 {
@@ -278,6 +336,22 @@ void kf_app_message(KfApp *app, GtkMessageType type, const char *primary, const 
         gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(d), "%s", secondary);
     gtk_dialog_run(GTK_DIALOG(d));
     gtk_widget_destroy(d);
+}
+
+static gboolean handover_to_running(GPtrArray *folders);
+static void spawn_self_plain(GFile *dir);
+
+/* A folder opened from a context-menu process goes to the session
+ * window when there is one (a new tab there), else a plain kifiles
+ * starts and becomes the session. */
+static void open_folder_external(GFile *dir)
+{
+    GPtrArray *folders = g_ptr_array_new();
+    g_ptr_array_add(folders, dir);
+    gboolean taken = handover_to_running(folders);
+    g_ptr_array_free(folders, TRUE);
+    if (!taken)
+        spawn_self_plain(dir);
 }
 
 /* ---- opening ---------------------------------------------------------------- */
@@ -341,10 +415,12 @@ void kf_app_open(KfApp *app, KfPane *p, GFile *f)
 {
     gboolean is_dir = FALSE;
     char *ctype = NULL;
-    if (!kf_pane_file_info(p, f, &is_dir, &ctype))
-        is_dir = g_file_query_file_type(f, G_FILE_QUERY_INFO_NONE, NULL) == G_FILE_TYPE_DIRECTORY;
+    app_file_info(app, f, &is_dir, &ctype);
     if (is_dir) {
-        kf_pane_navigate(p, f, TRUE, NULL);
+        if (app->context_only)
+            open_folder_external(f);
+        else
+            kf_pane_navigate(p, f, TRUE, NULL);
     } else if (is_launchable(f)) {
         run_file(app, f, FALSE);
     } else {
@@ -394,6 +470,19 @@ void kf_app_open_window(GFile *dir)
     g_free(uri);
 }
 
+static void spawn_self_plain(GFile *dir)
+{
+    char self[4096];
+    ssize_t n = readlink("/proc/self/exe", self, sizeof(self) - 1);
+    if (n <= 0)
+        return;
+    self[n] = 0;
+    char *uri = g_file_get_uri(dir);
+    char *argv[] = { self, (char *)"--", uri, NULL };
+    spawn_detached(NULL, argv);
+    g_free(uri);
+}
+
 /* ---- action callbacks ---------------------------------------------------------- */
 
 static void a_back(GtkAction *a, gpointer d) { (void)a; kf_pane_go_back(active(d)); }
@@ -423,7 +512,7 @@ static void a_open(GtkAction *a, gpointer d)
 {
     (void)a;
     KfApp *app = d;
-    GList *sel = kf_pane_selected(active(app));
+    GList *sel = app_selected(app);
     for (GList *l = sel; l; l = l->next)
         kf_app_open(app, active(app), l->data);
     kf_files_free(sel);
@@ -433,12 +522,15 @@ static void a_open_terminal(GtkAction *a, gpointer d)
 {
     (void)a;
     KfApp *app = d;
-    GList *sel = kf_pane_selected(active(app));
+    GList *sel = app_selected(app);
     gboolean is_dir = FALSE;
-    if (sel && !sel->next && kf_pane_file_info(active(app), sel->data, &is_dir, NULL) && is_dir)
+    if (sel && !sel->next) {
+        app_file_info(app, sel->data, &is_dir, NULL);
+    }
+    if (sel && !sel->next && is_dir)
         open_terminal_in(sel->data);
     else
-        open_terminal_in(active(app)->dir);
+        open_terminal_in(app_dir(app));
     kf_files_free(sel);
 }
 
@@ -465,7 +557,7 @@ static void a_new_file(GtkAction *a, gpointer d) { (void)a; kf_ops_new_file(d, a
 static void a_rename(GtkAction *a, gpointer d)
 {
     (void)a;
-    GList *sel = kf_pane_selected(active(d));
+    GList *sel = app_selected(d);
     if (sel && !sel->next)
         kf_ops_rename(d, sel->data);
     kf_files_free(sel);
@@ -474,7 +566,7 @@ static void a_rename(GtkAction *a, gpointer d)
 static void a_trash(GtkAction *a, gpointer d)
 {
     (void)a;
-    GList *sel = kf_pane_selected(active(d));
+    GList *sel = app_selected(d);
     kf_ops_trash(d, sel);
     kf_files_free(sel);
 }
@@ -482,7 +574,7 @@ static void a_trash(GtkAction *a, gpointer d)
 static void a_delete(GtkAction *a, gpointer d)
 {
     (void)a;
-    GList *sel = kf_pane_selected(active(d));
+    GList *sel = app_selected(d);
     kf_ops_delete(d, sel);
     kf_files_free(sel);
 }
@@ -490,7 +582,7 @@ static void a_delete(GtkAction *a, gpointer d)
 static void a_restore(GtkAction *a, gpointer d)
 {
     (void)a;
-    GList *sel = kf_pane_selected(active(d));
+    GList *sel = app_selected(d);
     kf_ops_restore(d, sel);
     kf_files_free(sel);
 }
@@ -501,7 +593,7 @@ static void a_undo(GtkAction *a, gpointer d) { (void)a; kf_ops_undo(d); }
 static void a_cut(GtkAction *a, gpointer d)
 {
     (void)a;
-    GList *sel = kf_pane_selected(active(d));
+    GList *sel = app_selected(d);
     kf_clip_set(d, sel, TRUE);
     kf_files_free(sel);
 }
@@ -509,7 +601,7 @@ static void a_cut(GtkAction *a, gpointer d)
 static void a_copy(GtkAction *a, gpointer d)
 {
     (void)a;
-    GList *sel = kf_pane_selected(active(d));
+    GList *sel = app_selected(d);
     kf_clip_set(d, sel, FALSE);
     kf_files_free(sel);
 }
@@ -520,18 +612,18 @@ static void a_copy(GtkAction *a, gpointer d)
 static void a_duplicate(GtkAction *a, gpointer d)
 {
     (void)a;
-    GList *sel = kf_pane_selected(active(d));
+    GList *sel = app_selected(d);
     if (sel)
-        kf_ops_transfer(d, sel, active(d)->dir, FALSE);
+        kf_ops_transfer(d, sel, app_dir(d), FALSE);
     kf_files_free(sel);
 }
 
-static void a_paste(GtkAction *a, gpointer d) { (void)a; kf_clip_paste(d, active(d)->dir); }
+static void a_paste(GtkAction *a, gpointer d) { (void)a; kf_clip_paste(d, app_dir(d)); }
 
 static void a_paste_into(GtkAction *a, gpointer d)
 {
     (void)a;
-    GList *sel = kf_pane_selected(active(d));
+    GList *sel = app_selected(d);
     if (sel && !sel->next)
         kf_clip_paste(d, sel->data);
     kf_files_free(sel);
@@ -540,7 +632,7 @@ static void a_paste_into(GtkAction *a, gpointer d)
 static void a_copy_path(GtkAction *a, gpointer d)
 {
     (void)a;
-    GList *sel = kf_pane_selected(active(d));
+    GList *sel = app_selected(d);
     GString *s = g_string_new(NULL);
     for (GList *l = sel; l; l = l->next) {
         char *p = g_file_is_native(l->data) ? g_file_get_path(l->data) : g_file_get_uri(l->data);
@@ -549,8 +641,7 @@ static void a_copy_path(GtkAction *a, gpointer d)
         g_string_append(s, p);
         g_free(p);
     }
-    KfApp *app = d;
-    gtk_clipboard_set_text(gtk_widget_get_clipboard(app->win, GDK_SELECTION_CLIPBOARD), s->str, -1);
+    kf_clip_set_text(d, s->str);
     g_string_free(s, TRUE);
     kf_files_free(sel);
 }
@@ -1449,7 +1540,7 @@ static void on_open_with(GtkMenuItem *mi, gpointer d)
 {
     KfApp *app = d;
     GAppInfo *ai = g_object_get_data(G_OBJECT(mi), "kf-appinfo");
-    GList *sel = kf_pane_selected(active(app));
+    GList *sel = app_selected(app);
     launch_with(app, ai, sel);
     kf_files_free(sel);
 }
@@ -1458,7 +1549,7 @@ static void on_open_with_other(GtkMenuItem *mi, gpointer d)
 {
     KfApp *app = d;
     const char *ctype = g_object_get_data(G_OBJECT(mi), "kf-ctype");
-    GList *sel = kf_pane_selected(active(app));
+    GList *sel = app_selected(app);
     open_with_chooser(app, sel, ctype);
     kf_files_free(sel);
 }
@@ -1466,7 +1557,7 @@ static void on_open_with_other(GtkMenuItem *mi, gpointer d)
 static void on_run_in_terminal(GtkMenuItem *mi, gpointer d)
 {
     (void)mi;
-    GList *sel = kf_pane_selected(active(d));
+    GList *sel = app_selected(d);
     for (GList *l = sel; l; l = l->next)
         run_file(d, l->data, TRUE);
     kf_files_free(sel);
@@ -1475,7 +1566,7 @@ static void on_run_in_terminal(GtkMenuItem *mi, gpointer d)
 static void a_open_new_window_sel(GtkAction *a, gpointer d)
 {
     (void)a;
-    GList *sel = kf_pane_selected(active(d));
+    GList *sel = app_selected(d);
     for (GList *l = sel; l; l = l->next)
         kf_app_open_window(l->data);
     kf_files_free(sel);
@@ -1485,11 +1576,18 @@ static void a_open_new_tab_sel(GtkAction *a, gpointer d)
 {
     (void)a;
     KfApp *app = d;
-    GList *sel = kf_pane_selected(active(app));
+    GList *sel = app_selected(app);
     for (GList *l = sel; l; l = l->next) {
         gboolean is_dir = FALSE;
-        if (kf_pane_file_info(active(app), l->data, &is_dir, NULL) && is_dir)
-            kf_tabs_open(app, l->data, FALSE);
+        app_file_info(app, l->data, &is_dir, NULL);
+        if (is_dir) {
+            /* No session of our own in a context-menu process: the
+             * folder joins the running session as a tab, or starts it. */
+            if (app->context_only)
+                open_folder_external(l->data);
+            else
+                kf_tabs_open(app, l->data, FALSE);
+        }
     }
     kf_files_free(sel);
 }
@@ -1504,21 +1602,18 @@ static void add_sep(GtkWidget *menu)
     gtk_menu_shell_append(GTK_MENU_SHELL(menu), gtk_separator_menu_item_new());
 }
 
-void kf_app_popup_context(KfApp *app, KfPane *p, GdkEventButton *ev, gboolean on_item)
+/* The item context menu over `sel` (owned by the caller), the same
+ * menu in the window and in a --context-menu process. */
+static GtkWidget *build_item_menu(KfApp *app, GList *sel, gboolean trash)
 {
-    if (p != active(app))
-        set_active(app, p);
-    update_actions(app);
     GtkWidget *menu = gtk_menu_new();
-    gboolean trash = in_trash(p);
-    if (on_item) {
-        GList *sel = kf_pane_selected(p);
+    {
         gboolean one_dir = FALSE;
         char *ctype = NULL;
         if (sel && !sel->next) {
-            kf_pane_file_info(p, sel->data, &one_dir, &ctype);
+            app_file_info(app, sel->data, &one_dir, &ctype);
         } else if (sel) {
-            kf_pane_file_info(p, sel->data, NULL, &ctype);
+            app_file_info(app, sel->data, NULL, &ctype);
         }
         add_action_item(app, menu, "Open");
         if (sel && !sel->next && one_dir) {
@@ -1557,7 +1652,7 @@ void kf_app_popup_context(KfApp *app, KfPane *p, GdkEventButton *ev, gboolean on
         if (one_dir)
             add_action_item(app, menu, "OpenTerminal");
         if (sel && !trash)
-            kf_actions_add_to_menu(app, p, menu, sel);
+            kf_actions_add_to_menu(app, menu, sel, app_dir(app));
         add_sep(menu);
         if (trash) {
             add_action_item(app, menu, "Restore");
@@ -1577,12 +1672,28 @@ void kf_app_popup_context(KfApp *app, KfPane *p, GdkEventButton *ev, gboolean on
         add_action_item(app, menu, "CopyPath");
         add_action_item(app, menu, "Properties");
         g_free(ctype);
+    }
+    return menu;
+}
+
+void kf_app_popup_context(KfApp *app, KfPane *p, GdkEventButton *ev, gboolean on_item)
+{
+    if (p != active(app))
+        set_active(app, p);
+    update_actions(app);
+    gboolean trash = in_trash(p);
+    GtkWidget *menu;
+    if (on_item) {
+        GList *sel = kf_pane_selected(p);
+        menu = build_item_menu(app, sel, trash);
         kf_files_free(sel);
     } else if (trash) {
+        menu = gtk_menu_new();
         add_action_item(app, menu, "EmptyTrash");
         add_sep(menu);
         add_action_item(app, menu, "Reload");
     } else {
+        menu = gtk_menu_new();
         add_action_item(app, menu, "NewFolder");
         add_action_item(app, menu, "NewFile");
         add_sep(menu);
@@ -1607,13 +1718,36 @@ static void a_properties(GtkAction *a, gpointer d)
     (void)a;
     KfApp *app = d;
     KfPane *p = active(app);
-    GList *sel = kf_pane_selected(p);
-    GFile *f = sel ? sel->data : p->dir;
+    GList *sel = app_selected(app);
+    GFile *f = sel ? sel->data : app_dir(app);
     GString *s = g_string_new(NULL);
     if (sel && sel->next) {
-        guint fo, fol, fi, fil;
-        guint64 b;
-        kf_pane_stats(p, TRUE, &fo, &fol, &fi, &fil, &b);
+        guint fo = 0, fol = 0, fi = 0, fil = 0;
+        guint64 b = 0;
+        if (app->context_only) {
+            /* No pane store to sum: query each selected file. */
+            for (GList *l = sel; l; l = l->next) {
+                GFileInfo *info = g_file_query_info(l->data,
+                    "standard::type,standard::is-symlink,standard::size",
+                    G_FILE_QUERY_INFO_NOFOLLOW_SYMLINKS, NULL, NULL);
+                if (!info)
+                    continue;
+                gboolean link = g_file_info_get_is_symlink(info);
+                if (g_file_info_get_file_type(info) == G_FILE_TYPE_DIRECTORY) {
+                    fo++;
+                    if (link)
+                        fol++;
+                } else {
+                    fi++;
+                    if (link)
+                        fil++;
+                    b += g_file_info_get_size(info);
+                }
+                g_object_unref(info);
+            }
+        } else {
+            kf_pane_stats(p, TRUE, &fo, &fol, &fi, &fil, &b);
+        }
         char *counts = format_counts(fo, fol, fi, fil, b);
         g_string_append(s, counts);
         g_free(counts);
@@ -1648,7 +1782,7 @@ static void a_properties(GtkAction *a, gpointer d)
     }
     GList *targets = sel;
     if (!sel)
-        targets = g_list_append(NULL, g_object_ref(p->dir));
+        targets = g_list_append(NULL, g_object_ref(app_dir(app)));
     gboolean native = TRUE;
     for (GList *l = targets; l; l = l->next)
         native = native && g_file_is_native(l->data);
@@ -1881,7 +2015,7 @@ static void translate_entries(GtkActionGroup *g)
     gtk_action_group_set_translate_func(g, translate_label, NULL, NULL);
 }
 
-static void build_ui(KfApp *app, GtkWidget *vbox, GtkWidget *body)
+static void create_actions(KfApp *app)
 {
     app->actions = gtk_action_group_new("kifiles");
     translate_entries(app->actions);
@@ -1891,6 +2025,11 @@ static void build_ui(KfApp *app, GtkWidget *vbox, GtkWidget *body)
                                        G_CALLBACK(a_view_changed), app);
     gtk_action_group_add_radio_actions(app->actions, kSortRadio, G_N_ELEMENTS(kSortRadio), app->cfg.sort,
                                        G_CALLBACK(a_sort_changed), app);
+}
+
+static void build_ui(KfApp *app, GtkWidget *vbox, GtkWidget *body)
+{
+    create_actions(app);
     app->ui = gtk_ui_manager_new();
     gtk_ui_manager_insert_action_group(app->ui, app->actions, 0);
     GError *err = NULL;
@@ -2024,11 +2163,177 @@ static GFile *file_from_arg(const char *arg)
     return f;
 }
 
+/* ---- --context-menu / --trash: ephemeral, no session -----------------------
+ * Another program (xisdesk) hands us a selection and a point; we show
+ * the same item menu the window would, run what was picked, and stay
+ * alive invisibly while a job runs, a dialog is open, or we own the
+ * clipboard -- then exit. No handover, no socket, no config or
+ * session saved: this process must never become the session window.
+ * Exit 2 means "never opened" (bad use, no display), so the caller
+ * can fall back to its own menu; 0 is every other ending. */
+
+static gboolean ctx_menu_done;
+
+static void ctx_menu_position(GtkMenu *menu, gint *x, gint *y, gboolean *push_in, gpointer data)
+{
+    (void)menu;
+    int *pt = data;
+    *x = pt[0];
+    *y = pt[1];
+    *push_in = TRUE;    /* clamp inside the screen, like a pointer popup */
+}
+
+static void ctx_selection_done(GtkMenuShell *shell, gpointer data)
+{
+    (void)data;
+    ctx_menu_done = TRUE;
+    gtk_widget_destroy(GTK_WIDGET(shell));
+}
+
+static gboolean ctx_still_busy(KfApp *app)
+{
+    if (!ctx_menu_done || app->jobs || app->clip_owned)
+        return TRUE;
+    /* A dialog (rename, properties, conflict, chooser, job progress)
+     * is a visible top-level besides our hidden window. */
+    GList *tops = gtk_window_list_toplevels();
+    gboolean busy = FALSE;
+    for (GList *l = tops; l && !busy; l = l->next)
+        if (l->data != app->win && gtk_widget_get_visible(l->data))
+            busy = TRUE;
+    g_list_free(tops);
+    return busy;
+}
+
+static gboolean ctx_poll(gpointer data)
+{
+    if (!ctx_still_busy(data)) {
+        gtk_main_quit();
+        return G_SOURCE_REMOVE;
+    }
+    return G_SOURCE_CONTINUE;
+}
+
+static int run_context_mode(gboolean trash_only, int x, int y, GFile *dir, GList *sel)
+{
+    KfApp *app = g_new0(KfApp, 1);
+    the_app = app;
+    app->context_only = TRUE;
+    app->ctx_sel = sel;
+    app->ctx_dir = dir;
+    kf_config_load(&app->cfg);      /* read-only here: never saved */
+    kf_ops_init(app);
+
+    /* Hidden parent for dialogs and clipboard owner, parked at the
+     * click point so transient dialogs land near it. Realized, never
+     * shown. */
+    app->win = gtk_window_new(GTK_WINDOW_TOPLEVEL);
+    gtk_window_set_icon_name(GTK_WINDOW(app->win), "system-file-manager");
+    gtk_window_set_role(GTK_WINDOW(app->win), "kifiles-context-menu");
+    gtk_window_move(GTK_WINDOW(app->win), x, y);
+    gtk_widget_realize(app->win);
+
+    create_actions(app);
+    /* Menu items show their accelerators; without an accel group
+     * GTK complains for every item. The hidden window carries it. */
+    GtkAccelGroup *ag = gtk_accel_group_new();
+    gtk_window_add_accel_group(GTK_WINDOW(app->win), ag);
+    GList *acts = gtk_action_group_list_actions(app->actions);
+    for (GList *l = acts; l; l = l->next)
+        gtk_action_set_accel_group(l->data, ag);
+    g_list_free(acts);
+    g_object_unref(ag);
+    update_actions(app);
+
+    ctx_menu_done = trash_only;
+    if (!trash_only) {
+        /* The caller spawned us from its button press, so the
+         * button may still be down and its window holds the
+         * implicit grab; a menu popup then never grabs and never
+         * shows. Wait for the release (bounded, in case the mask
+         * lies) before popping up. */
+        for (int i = 0; i < 60; i++) {
+            GdkModifierType mask = 0;
+            gdk_display_get_pointer(gdk_display_get_default(), NULL, NULL, NULL, &mask);
+            if (!(mask & (GDK_BUTTON1_MASK | GDK_BUTTON2_MASK | GDK_BUTTON3_MASK)))
+                break;
+            g_usleep(50000);
+        }
+    }
+    if (trash_only) {
+        /* Same trash as the menu item: no confirmation, jobview
+         * progress through kf_ops like inside the window. */
+        GList *files = app_selected(app);
+        kf_ops_trash(app, files);
+        kf_files_free(files);
+    } else {
+        GtkWidget *menu = build_item_menu(app, sel, FALSE);
+        int pt[2] = { x, y };
+        gtk_widget_show_all(menu);
+        g_signal_connect(menu, "selection-done", G_CALLBACK(ctx_selection_done), NULL);
+        gtk_menu_popup(GTK_MENU(menu), NULL, NULL, ctx_menu_position, pt, 3,
+                       gtk_get_current_event_time());
+    }
+    g_timeout_add(200, ctx_poll, app);
+    gtk_main();
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     xis_i18n_init("kifiles");
-    gtk_init(&argc, &argv);
+    /* The ephemeral modes report "never opened" as exit 2 instead of
+     * gtk_init() dying on its own when there is no display. */
+    gboolean ephemeral = FALSE;
+    for (int i = 1; i < argc; i++)
+        if (!strcmp(argv[i], "--context-menu") || !strcmp(argv[i], "--trash"))
+            ephemeral = TRUE;
+    if (ephemeral) {
+        if (!gtk_init_check(&argc, &argv))
+            return 2;
+    } else {
+        gtk_init(&argc, &argv);
+    }
     setlocale(LC_NUMERIC, "C");     /* gtk_init() resets LC_ALL */
+
+    if (ephemeral) {
+        gboolean trash_only = FALSE;
+        long x = 0, y = 0;
+        GFile *dir = NULL;
+        GList *sel = NULL;
+        int i = 1;
+        if (!strcmp(argv[i], "--trash")) {
+            trash_only = TRUE;
+            i++;
+        } else {
+            i++;                    /* --context-menu */
+            if (i + 1 >= argc)
+                return 2;
+            char *end;
+            x = strtol(argv[i], &end, 10);
+            if (*end)
+                return 2;
+            y = strtol(argv[i + 1], &end, 10);
+            if (*end)
+                return 2;
+            i += 2;
+            if (i + 1 < argc && !strcmp(argv[i], "--desktop-dir")) {
+                dir = file_from_arg(argv[i + 1]);
+                i += 2;
+            }
+        }
+        if (i < argc && !strcmp(argv[i], "--"))
+            i++;
+        for (; i < argc; i++)
+            sel = g_list_append(sel, file_from_arg(argv[i]));
+        if (!sel)
+            return 2;
+        if (!dir)
+            dir = g_file_get_parent(sel->data);
+        if (!dir)
+            dir = g_file_new_for_path(g_get_home_dir());
+        return run_context_mode(trash_only, (int)x, (int)y, dir, sel);
+    }
 
     gboolean new_window = FALSE;
     GPtrArray *folders = g_ptr_array_new_with_free_func(g_object_unref);
@@ -2037,9 +2342,15 @@ int main(int argc, char **argv)
             while (++i < argc)
                 g_ptr_array_add(folders, file_from_arg(argv[i]));
         } else if (!strcmp(argv[i], "-h") || !strcmp(argv[i], "--help")) {
-            printf("kifiles %s - file manager\n\nUsage: kifiles [-n|--new-window] [FOLDER|URI...]\n\n"
+            printf("kifiles %s - file manager\n\nUsage: kifiles [-n|--new-window] [FOLDER|URI...]\n"
+                   "       kifiles --context-menu X Y [--desktop-dir FOLDER] [--] PATH...\n"
+                   "       kifiles --trash [--] PATH...\n\n"
                    "Folders open as tabs after the previous session's tabs, in the running\n"
-                   "kifiles when there is one; --new-window always starts a window of its own.\n",
+                   "kifiles when there is one; --new-window always starts a window of its own.\n"
+                   "--context-menu shows the file context menu for PATH... at root\n"
+                   "coordinates X Y and runs the chosen action, without opening a\n"
+                   "window; --trash moves PATH... to the trash. Both exit 2 when\n"
+                   "they cannot start at all.\n",
                    KIFILES_VERSION);
             return 0;
         } else if (!strcmp(argv[i], "-v") || !strcmp(argv[i], "--version")) {

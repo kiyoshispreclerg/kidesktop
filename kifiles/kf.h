@@ -8,7 +8,7 @@
 #include "../shared/xis_sound.h"
 #include "../shared/xis_jobview.h"
 
-#define KIFILES_VERSION "0.1.46"
+#define KIFILES_VERSION "0.1.47"
 
 typedef enum { KF_VIEW_ICONS, KF_VIEW_LIST } KfViewMode;
 typedef enum { KF_SORT_NAME, KF_SORT_SIZE, KF_SORT_MTIME, KF_SORT_TYPE, KF_SORT_EXT,
@@ -169,6 +169,14 @@ struct KfApp {
     gboolean quitting;          /* window closed, waiting for the jobs to finish */
     gboolean updating_ui;       /* suppress action callbacks while syncing */
     GHashTable *cut_uris;       /* URIs on our clipboard waiting to be moved (kf_clip.c), NULL if none */
+    /* --context-menu/--trash: an ephemeral process with no pane, no
+     * session and a hidden window; the menu acts on ctx_sel inside
+     * ctx_dir instead of the active pane's selection. clip_owned
+     * keeps it alive while it serves the clipboard (kf_clip.c). */
+    gboolean context_only;
+    GList *ctx_sel;             /* GFile*, owned */
+    GFile *ctx_dir;
+    gboolean clip_owned;
     GtkWidget *col_checks[KF_DETAIL_N];   /* View > List Columns check items */
     GtkWidget *icon_checks[KF_DETAIL_N];  /* View > Icon Details check items */
     GtkWidget *toolbar_checks[KF_DETAIL_N]; /* Columns button check items (current mode) */
@@ -260,6 +268,7 @@ GdkDragAction kf_dnd_default_action(KfApp *app, GFile *dest, GdkDragContext *ctx
 
 /* kf_clip.c */
 void kf_clip_set(KfApp *app, GList *files, gboolean cut);
+void kf_clip_set_text(KfApp *app, const char *text);
 void kf_clip_paste(KfApp *app, GFile *dest_dir);
 gboolean kf_clip_is_cut(KfApp *app, GFile *f);   /* waiting to be moved: shown faded */
 
@@ -323,7 +332,7 @@ void kf_app_popup_context(KfApp *app, KfPane *p, GdkEventButton *ev, gboolean on
 /* kf_actions.c -- installable context-menu actions (SERVICEMENUS.md). Appends,
  * after a separator, the ones that apply to `sel` (GList<GFile*>); returns how
  * many items it added. */
-int kf_actions_add_to_menu(KfApp *app, KfPane *p, GtkWidget *menu, GList *sel);
+int kf_actions_add_to_menu(KfApp *app, GtkWidget *menu, GList *sel, GFile *dir);
 void kf_app_message(KfApp *app, GtkMessageType type, const char *primary, const char *secondary);
 GFile *kf_app_dir(KfApp *app);                              /* active pane's folder */
 void kf_app_zoom_step(KfApp *app, int dir);                /* +1 bigger icons, -1 smaller */

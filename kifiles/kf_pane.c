@@ -1094,6 +1094,8 @@ void kf_pane_select_names(KfPane *p, GList *names)
 
 void kf_pane_select_when_added(KfPane *p, const char *name)
 {
+    if (!p)
+        return;                 /* context-menu process: no pane to select in */
     GList *one = g_list_append(NULL, (gpointer)name);
     if (g_hash_table_contains(p->rows, name))
         kf_pane_select_names(p, one);

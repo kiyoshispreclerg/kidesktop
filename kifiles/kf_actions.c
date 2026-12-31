@@ -368,7 +368,7 @@ static GtkWidget *submenu_in(GHashTable *made, GtkWidget *parent, const char *na
     return sub;
 }
 
-int kf_actions_add_to_menu(KfApp *app, KfPane *p, GtkWidget *menu, GList *sel)
+int kf_actions_add_to_menu(KfApp *app, GtkWidget *menu, GList *sel, GFile *dir_file)
 {
     int n = (int)g_list_length(sel);
     if (n < 1)
@@ -376,14 +376,22 @@ int kf_actions_add_to_menu(KfApp *app, KfPane *p, GtkWidget *menu, GList *sel)
     Item *items = g_new0(Item, n);
     int i = 0;
     for (GList *l = sel; l; l = l->next, i++) {
-        kf_pane_file_info(p, l->data, &items[i].is_dir, &items[i].ctype);
+        /* No pane store to ask in a context-menu process: query the
+         * file itself, following links like the pane's listing. */
+        GFileInfo *info = g_file_query_info(l->data, "standard::type,standard::content-type",
+                                            G_FILE_QUERY_INFO_NONE, NULL, NULL);
+        if (info) {
+            items[i].is_dir = g_file_info_get_file_type(info) == G_FILE_TYPE_DIRECTORY;
+            items[i].ctype = g_strdup(g_file_info_get_content_type(info));
+            g_object_unref(info);
+        }
         items[i].scheme = g_file_get_uri_scheme(l->data);
     }
 
     GPtrArray *services = load_services();
     GHashTable *disabled = load_disabled();
     GHashTable *made = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
-    char *dir = p->dir && g_file_is_native(p->dir) ? g_file_get_path(p->dir) : NULL;
+    char *dir = dir_file && g_file_is_native(dir_file) ? g_file_get_path(dir_file) : NULL;
 
     /* Built into a scratch menu so the separator goes in only if there is
      * something to show; "Actions" holds what isn't asked to be top level. */

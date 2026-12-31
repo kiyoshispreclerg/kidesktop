@@ -18,7 +18,7 @@ static KfTab *nth_tab(KfApp *app, int n) { return tab_of_page(gtk_notebook_get_n
  * lines up after the current tab in the order they were opened. */
 static int bg_run;
 
-int kf_tabs_count(KfApp *app) { return gtk_notebook_get_n_pages(nb(app)); }
+int kf_tabs_count(KfApp *app) { return app->notebook ? gtk_notebook_get_n_pages(nb(app)) : 0; }
 
 /* A lone tab has nothing to switch to: hide the strip. */
 static void sync_tab_bar(KfApp *app)
