@@ -98,6 +98,42 @@ static GtkWidget *g_wp_target_label, *g_wp_path_entry, *g_wp_mode_combo;
 static GtkWidget *g_wp_interval_spin, *g_wp_shuffle_chk, *g_wp_fade_spin, *g_wp_next_btn;
 static GtkWidget *g_wp_action_left, *g_wp_action_right, *g_wp_action_middle, *g_wp_action_double;
 static GtkWidget *g_wp_action_scroll_up, *g_wp_action_scroll_down;
+/* GTK2 has no gtk_entry_set_placeholder_text (that is GTK3), so the
+ * right-click field's fresh-install default is shown as grey text
+ * while the field is empty and unfocused. It is not a value: focus
+ * clears it, leaving empty restores it, and saving maps it to "". */
+#define WP_RIGHT_PLACEHOLDER "kifiles --desktop-menu"
+static int g_wp_right_placeholder;
+
+static void wp_right_placeholder_apply(void)
+{
+    if (!g_wp_action_right || g_wp_right_placeholder)
+        return;
+    if (gtk_entry_get_text(GTK_ENTRY(g_wp_action_right))[0])
+        return;
+    GdkColor grey = { 0, 0x8a8a, 0x8a8a, 0x8a8a };
+    g_wp_right_placeholder = 1;
+    gtk_widget_modify_text(g_wp_action_right, GTK_STATE_NORMAL, &grey);
+    gtk_entry_set_text(GTK_ENTRY(g_wp_action_right), WP_RIGHT_PLACEHOLDER);
+}
+
+static gboolean wp_right_focus_in(GtkWidget *w, GdkEventFocus *ev, gpointer d)
+{
+    (void)ev; (void)d;
+    if (g_wp_right_placeholder) {
+        g_wp_right_placeholder = 0;
+        gtk_entry_set_text(GTK_ENTRY(w), "");
+        gtk_widget_modify_text(w, GTK_STATE_NORMAL, NULL);
+    }
+    return FALSE;
+}
+
+static gboolean wp_right_focus_out(GtkWidget *w, GdkEventFocus *ev, gpointer d)
+{
+    (void)w; (void)ev; (void)d;
+    wp_right_placeholder_apply();
+    return FALSE;
+}
 static GtkWidget *g_wp_status_label;
 static char g_form_color[16] = "#000000";
 
@@ -1240,7 +1276,8 @@ static void on_wp_actions_save(GtkWidget *widget, gpointer data)
     (void)widget;
     (void)data;
     const char *left = gtk_entry_get_text(GTK_ENTRY(g_wp_action_left));
-    const char *right = gtk_entry_get_text(GTK_ENTRY(g_wp_action_right));
+    const char *right = g_wp_right_placeholder ? ""
+                        : gtk_entry_get_text(GTK_ENTRY(g_wp_action_right));
     const char *middle = gtk_entry_get_text(GTK_ENTRY(g_wp_action_middle));
     const char *dbl = gtk_entry_get_text(GTK_ENTRY(g_wp_action_double));
     const char *scroll_up = gtk_entry_get_text(GTK_ENTRY(g_wp_action_scroll_up));
@@ -1292,7 +1329,10 @@ static void load_wp_actions(void)
     char *scroll_up = dbl ? strtok_r(NULL, "\t", &save) : NULL;
     char *scroll_down = scroll_up ? strtok_r(NULL, "\n", &save) : NULL;
     gtk_entry_set_text(GTK_ENTRY(g_wp_action_left), left ? left : "");
+    g_wp_right_placeholder = 0;
+    gtk_widget_modify_text(g_wp_action_right, GTK_STATE_NORMAL, NULL);
     gtk_entry_set_text(GTK_ENTRY(g_wp_action_right), right ? right : "");
+    wp_right_placeholder_apply();
     gtk_entry_set_text(GTK_ENTRY(g_wp_action_middle), middle ? middle : "");
     gtk_entry_set_text(GTK_ENTRY(g_wp_action_double), dbl ? dbl : "");
     gtk_entry_set_text(GTK_ENTRY(g_wp_action_scroll_up), scroll_up ? scroll_up : "");
@@ -1478,19 +1518,36 @@ GtkWidget *build_wallpaper_tab(void)
     gtk_container_add(GTK_CONTAINER(adv), adv_box);
     gtk_box_pack_start(GTK_BOX(outer), adv, FALSE, FALSE, 0);
 
-    GtkWidget *actions_table = gtk_table_new(6, 2, FALSE);
+    GtkWidget *actions_table = gtk_table_new(7, 2, FALSE);
     g_wp_action_left = gtk_entry_new();
     labeled_row(actions_table, 0, _("Clique esquerdo:"), g_wp_action_left);
     g_wp_action_right = gtk_entry_new();
+    g_signal_connect(g_wp_action_right, "focus-in-event",
+                     G_CALLBACK(wp_right_focus_in), NULL);
+    g_signal_connect(g_wp_action_right, "focus-out-event",
+                     G_CALLBACK(wp_right_focus_out), NULL);
+    wp_right_placeholder_apply();
     labeled_row(actions_table, 1, _("Clique direito:"), g_wp_action_right);
+    GtkWidget *right_note = gtk_label_new(NULL);
+    {
+        char *m = g_markup_printf_escaped("<small>%s</small>",
+            _("Padrao numa instalacao nova: kifiles --desktop-menu "
+              "(menu da area de trabalho). Campo vazio = sem comando."));
+        gtk_label_set_markup(GTK_LABEL(right_note), m);
+        g_free(m);
+    }
+    gtk_misc_set_alignment(GTK_MISC(right_note), 0.0, 0.5);
+    gtk_label_set_line_wrap(GTK_LABEL(right_note), TRUE);
+    gtk_table_attach(GTK_TABLE(actions_table), right_note, 1, 2, 2, 3,
+                     GTK_EXPAND | GTK_FILL, 0, 0, 0);
     g_wp_action_middle = gtk_entry_new();
-    labeled_row(actions_table, 2, _("Clique do meio:"), g_wp_action_middle);
+    labeled_row(actions_table, 3, _("Clique do meio:"), g_wp_action_middle);
     g_wp_action_double = gtk_entry_new();
-    labeled_row(actions_table, 3, _("Clique duplo:"), g_wp_action_double);
+    labeled_row(actions_table, 4, _("Clique duplo:"), g_wp_action_double);
     g_wp_action_scroll_up = gtk_entry_new();
-    labeled_row(actions_table, 4, _("Rolar pra cima:"), g_wp_action_scroll_up);
+    labeled_row(actions_table, 5, _("Rolar pra cima:"), g_wp_action_scroll_up);
     g_wp_action_scroll_down = gtk_entry_new();
-    labeled_row(actions_table, 5, _("Rolar pra baixo:"), g_wp_action_scroll_down);
+    labeled_row(actions_table, 6, _("Rolar pra baixo:"), g_wp_action_scroll_down);
     GtkWidget *actions_box = gtk_vbox_new(FALSE, 4);
     gtk_box_pack_start(GTK_BOX(actions_box), actions_table, FALSE, FALSE, 0);
     GtkWidget *actions_save_btn = gtk_button_new_with_label(_("Salvar acoes de clique"));

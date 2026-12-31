@@ -5000,3 +5000,9 @@ msgstr ""
 #: xiskeycapture.c:303
 msgid "Esc cancela. Uma tecla sozinha tambem vale: aperte-a e depois Enter."
 msgstr ""
+
+#: tabs/wallpaper.c:1493
+msgid ""
+"Padrao numa instalacao nova: kifiles --desktop-menu (menu da area de "
+"trabalho). Campo vazio = sem comando."
+msgstr ""

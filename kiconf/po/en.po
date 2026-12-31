@@ -5424,3 +5424,11 @@ msgstr "Esc cancels. A single key works too: press it, then Enter."
 
 #~ msgid "Completo"
 #~ msgstr "Full"
+
+#: tabs/wallpaper.c:1493
+msgid ""
+"Padrao numa instalacao nova: kifiles --desktop-menu (menu da area de "
+"trabalho). Campo vazio = sem comando."
+msgstr ""
+"Default on a fresh install: kifiles --desktop-menu (the desktop menu). "
+"Empty field = no command."
