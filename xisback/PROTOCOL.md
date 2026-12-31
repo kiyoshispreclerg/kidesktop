@@ -139,8 +139,12 @@ button), and scroll-wheel up/down. What happens is **global** to the
 daemon, not per-layer: six shell command strings (`left`, `right`,
 `middle`, `double`, `scroll_up`, `scroll_down`), run via `sh -c "<cmd>"`
 when the corresponding click/scroll lands on *any* layer's window. An
-empty string means no action for that slot (the common case, and the
-default).
+empty string means no action for that slot. On a fresh install (no
+config yet, or a config with no `ACTIONS` line) `left` starts as
+`kiconf --tab Paineis` and `right` as `kifiles --desktop-menu`, and
+those defaults are persisted into the config right away; once an
+`ACTIONS` line exists it is the whole truth, so clearing a slot to
+empty really disables it and no default returns.
 
 The command runs detached (the daemon doesn't wait for it) with five
 environment variables set to identify what was actually clicked/scrolled:

@@ -92,7 +92,7 @@
 #include "../shared/xis_safefile.h"
 #include "../shared/xis_double_click.h"
 
-#define XISBACK_VERSION "0.5.4"
+#define XISBACK_VERSION "0.5.5"
 #define MAX_LAYERS 32
 #define LINE_MAX_LEN (PATH_MAX + 256)
 #define FADE_MS_MIN 0
@@ -255,10 +255,16 @@ static Atom g_atom_cm_sn;
  * command (e.g. `xisserve --applications`) knows where to appear. */
 /* Left-click defaults to opening kiconf's panel-configuration tab (the
  * one place a wallpaper-desktop click would plausibly want to lead to)
- * so a first run isn't left with a dead left-click; the other buttons
- * have no sensible default action and stay empty. */
+ * so a first run isn't left with a dead left-click, and right-click to
+ * kifiles' desktop menu (the menu a desktop right-click is expected to
+ * open; the click point/output reach it through the XISBACK_* env).
+ * These initializers are only the no-config-yet defaults: load_config
+ * persists them into the config's ACTIONS line on first run, and from
+ * then on the saved line is the truth -- an empty field saved by the
+ * user means no command and the default never comes back. The other
+ * buttons have no sensible default action and stay empty. */
 static char g_action_left[ACTION_CMD_LEN] = "kiconf --tab Paineis";
-static char g_action_right[ACTION_CMD_LEN];
+static char g_action_right[ACTION_CMD_LEN] = "kifiles --desktop-menu";
 static char g_action_middle[ACTION_CMD_LEN];
 static char g_action_double[ACTION_CMD_LEN];
 static char g_action_scroll_up[ACTION_CMD_LEN];
