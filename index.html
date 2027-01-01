@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KiDesktop — um desktop X11 clássico</title>
+<meta name="description" content="KiDesktop: ambiente desktop X11 clássico feito de pequenos programas em C. Leve em CPU, GPU, RAM e VRAM.">
+<style>
+:root{
+  --bg:#0c120e; --bg2:#101a13; --card:#14211a; --card2:#182820;
+  --line:#23382b; --text:#e7f2e9; --muted:#9db8a6; --faint:#6f8a78;
+  --green:#57c46a; --green2:#8fe39a; --deep:#1d4d2a; --amber:#e8c268;
+  --radius:14px; --max:1120px;
+  --font:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",sans-serif;
+  --mono:ui-monospace,"Cascadia Mono",Consolas,"DejaVu Sans Mono",monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{background:var(--bg);color:var(--text);font-family:var(--font);line-height:1.6;-webkit-font-smoothing:antialiased}
+a{color:var(--green2);text-decoration:none}
+a:hover{text-decoration:underline}
+.wrap{max-width:var(--max);margin:0 auto;padding:0 20px}
+code{font-family:var(--mono);font-size:.92em;background:#0a0f0b;border:1px solid var(--line);border-radius:6px;padding:.08em .4em;color:var(--green2)}
+
+/* nav */
+nav{position:sticky;top:0;z-index:10;background:rgba(12,18,14,.88);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+nav .wrap{display:flex;align-items:center;gap:26px;height:58px}
+.logo{font-weight:800;font-size:1.15rem;letter-spacing:.2px;color:var(--text)}
+.logo b{color:var(--green)}
+.logo .dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--green);margin-right:8px;box-shadow:0 0 10px var(--green)}
+nav .links{display:flex;gap:20px;margin-left:auto;font-size:.95rem}
+nav .links a{color:var(--muted)}
+nav .links a:hover{color:var(--text);text-decoration:none}
+nav .gh{border:1px solid var(--line);border-radius:8px;padding:5px 12px;color:var(--text)!important}
+@media(max-width:720px){nav .links a:not(.gh){display:none}}
+
+/* hero */
+.hero{position:relative;overflow:hidden;background:
+  radial-gradient(900px 420px at 75% -10%,rgba(87,196,106,.22),transparent 60%),
+  radial-gradient(700px 380px at 10% 0%,rgba(29,77,42,.35),transparent 60%),
+  linear-gradient(180deg,var(--bg2),var(--bg))}
+.hero .wrap{padding:72px 20px 0;text-align:center}
+.badge{display:inline-block;border:1px solid var(--deep);background:rgba(87,196,106,.1);color:var(--green2);
+  border-radius:999px;padding:4px 14px;font-size:.85rem;font-weight:600;margin-bottom:20px}
+h1{font-size:clamp(2.6rem,7vw,4.4rem);line-height:1.05;font-weight:800;letter-spacing:-.5px}
+h1 b{color:var(--green)}
+.tag{font-size:clamp(1.05rem,2.6vw,1.35rem);color:var(--muted);max-width:680px;margin:18px auto 0}
+.tag strong{color:var(--text)}
+.cta{display:flex;gap:14px;justify-content:center;flex-wrap:wrap;margin:32px 0 14px}
+.btn{display:inline-block;border-radius:10px;padding:12px 26px;font-weight:700;font-size:1rem}
+.btn.primary{background:var(--green);color:#08130b}
+.btn.primary:hover{background:var(--green2);text-decoration:none}
+.btn.ghost{border:1px solid var(--line);color:var(--text);background:rgba(20,33,26,.6)}
+.btn.ghost:hover{border-color:var(--green);text-decoration:none}
+.hero .note{color:var(--faint);font-size:.9rem;margin-bottom:44px}
+.shot{max-width:980px;margin:0 auto;border:1px solid var(--line);border-bottom:none;border-radius:16px 16px 0 0;
+  overflow:hidden;box-shadow:0 -10px 60px rgba(87,196,106,.15),0 30px 80px rgba(0,0,0,.55)}
+.shot img{display:block;width:100%}
+.stats{border-top:1px solid var(--line);background:var(--bg2)}
+.stats .wrap{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;padding:26px 20px;text-align:center}
+.stats .n{font-size:1.5rem;font-weight:800;color:var(--green2)}
+.stats .l{color:var(--muted);font-size:.88rem}
+@media(max-width:720px){.stats .wrap{grid-template-columns:repeat(2,1fr)}}
+
+/* sections */
+section{padding:72px 0}
+section.alt{background:var(--bg2);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.kicker{color:var(--green);font-weight:700;text-transform:uppercase;letter-spacing:2px;font-size:.8rem}
+h2{font-size:clamp(1.7rem,4vw,2.3rem);font-weight:800;margin:6px 0 10px;letter-spacing:-.3px}
+.lead{color:var(--muted);max-width:720px;margin-bottom:36px}
+
+/* highlights */
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:22px;transition:border-color .15s,transform .15s}
+.card:hover{border-color:var(--green);transform:translateY(-2px)}
+.card .ico{font-size:1.5rem;margin-bottom:10px}
+.card h3{font-size:1.05rem;margin-bottom:6px}
+.card h3 code{background:none;border:none;padding:0;color:var(--green2)}
+.card p{color:var(--muted);font-size:.94rem}
+
+/* screenshots */
+.gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:18px}
+figure{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden}
+figure img{display:block;width:100%;aspect-ratio:16/10;object-fit:cover;object-position:top}
+figcaption{padding:12px 16px;color:var(--muted);font-size:.9rem}
+figcaption b{color:var(--text)}
+
+/* releases */
+.rel{display:grid;grid-template-columns:170px 1fr;gap:22px;padding:24px 0;border-bottom:1px solid var(--line)}
+.rel:last-child{border-bottom:none}
+.rel .ver{font-family:var(--mono);font-weight:700;color:var(--green2);font-size:1.05rem}
+.rel .date{color:var(--faint);font-size:.88rem}
+.rel .tagx{display:inline-block;margin-top:6px;font-size:.75rem;font-weight:700;border-radius:999px;padding:2px 10px;background:rgba(232,194,104,.14);color:var(--amber);border:1px solid rgba(232,194,104,.4)}
+.rel h3{margin-bottom:6px}
+.rel ul{color:var(--muted);padding-left:20px;font-size:.96rem}
+@media(max-width:640px){.rel{grid-template-columns:1fr;gap:6px}}
+
+/* roadmap */
+.road{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:16px}
+.col{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:24px}
+.col.now{border-color:var(--green);box-shadow:0 0 0 1px var(--green) inset}
+.col h3{font-size:1.1rem;margin-bottom:4px}
+.col .when{color:var(--faint);font-size:.88rem;margin-bottom:16px}
+.col ul{list-style:none}
+.col li{padding:7px 0 7px 28px;position:relative;color:var(--muted);font-size:.96rem;border-bottom:1px dashed var(--line)}
+.col li:last-child{border-bottom:none}
+.col li::before{content:"○";position:absolute;left:4px;color:var(--faint)}
+.col li.done{color:var(--text)}
+.col li.done::before{content:"●";color:var(--green)}
+.col li b{color:var(--text)}
+
+/* install */
+.install{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px}
+.install .card h3{margin-bottom:12px}
+pre{background:#080d09;border:1px solid var(--line);border-radius:10px;padding:16px;overflow-x:auto;
+  font-family:var(--mono);font-size:.86rem;line-height:1.55;color:#cfe8d4}
+pre .c{color:var(--faint)}
+pre .p{color:var(--green)}
+.install p{margin-top:12px}
+
+/* footer */
+footer{border-top:1px solid var(--line);padding:44px 0 54px;color:var(--muted);font-size:.94rem}
+footer .wrap{display:flex;flex-wrap:wrap;gap:18px;align-items:center;justify-content:space-between}
+footer .links{display:flex;gap:20px;flex-wrap:wrap}
+</style>
+</head>
+<body>
+
+<nav><div class="wrap">
+  <span class="logo"><span class="dot"></span>Ki<b>Desktop</b></span>
+  <div class="links">
+    <a href="#destaques">Destaques</a>
+    <a href="#telas">Telas</a>
+    <a href="#releases">Releases</a>
+    <a href="#roadmap">Roadmap</a>
+    <a href="#instalar">Instalar</a>
+    <a class="gh" href="https://github.com/kiyoshispreclerg/kidesktop">GitHub ↗</a>
+  </div>
+</div></nav>
+
+<header class="hero"><div class="wrap">
+  <span class="badge">v0.1.16 · 0.2.0 “Akira” em preparação</span>
+  <h1>Um desktop X11 clássico,<br><b>feito sob medida.</b></h1>
+  <p class="tag">O KiDesktop é feito de <strong>pequenos programas em C</strong>, cada um cuidando de uma coisa só.
+  Sem framework gigante e sem efeito ligado por padrão: você liga só o que quiser usar,
+  e o resto fica fora do caminho.</p>
+  <div class="cta">
+    <a class="btn primary" href="#instalar">Instalar</a>
+    <a class="btn ghost" href="https://github.com/kiyoshispreclerg/kidesktop">Ver o código</a>
+  </div>
+  <p class="note">X11 · C · GTK2 · software livre</p>
+  <div class="shot"><img src="snapshots/kidesktop/Screenshot_20261228_154458.png" alt="Desktop do KiDesktop com painel inferior, tema verde padrão"></div>
+</div></header>
+
+<div class="stats"><div class="wrap">
+  <div><div class="n">C</div><div class="l">programas pequenos e focados</div></div>
+  <div><div class="n">0</div><div class="l">efeitos ligados por padrão</div></div>
+  <div><div class="n">GTK2</div><div class="l">sem framework gigante</div></div>
+  <div><div class="n">X11</div><div class="l">clássico e compatível</div></div>
+</div></div>
+
+<section id="destaques"><div class="wrap">
+  <div class="kicker">Destaques</div>
+  <h2>Um programa pra cada tarefa</h2>
+  <p class="lead">Cada componente é um programa próprio: dá pra usar o conjunto inteiro ou só a peça que você quer.
+  Nada nasce ligado sem você pedir.</p>
+  <div class="grid">
+    <div class="card"><div class="ico">🪟</div><h3><code>kiwm</code> — janelas</h3>
+      <p>Window manager clássico, rápido e previsível, com desktops virtuais por saída.</p></div>
+    <div class="card"><div class="ico">✨</div><h3><code>kicomp</code> — compositor</h3>
+      <p>Efeitos opcionais: expo, cubo, miniaturas, wobbly, magic lamp… nenhum ligado por padrão.</p></div>
+    <div class="card"><div class="ico">🧩</div><h3><code>xispanel</code> — painel</h3>
+      <p>Widgets rearranjáveis, modo de edição visual, painéis em qualquer borda ou monitor, e até mesmo flutuantes.</p></div>
+    <div class="card"><div class="ico">🚀</div><h3><code>xisserve</code> — menu</h3>
+      <p>Launcher e menu principal extensível, além de janelas para configurar redes, volume, notificações, energia e mais.</p></div>
+    <div class="card"><div class="ico">🗂️</div><h3><code>kifiles</code> — arquivos</h3>
+      <p>Gerenciador com abas, sessão única, miniaturas, colar imagem da área de transferência e service menus via <code>kim</code>.</p></div>
+    <div class="card"><div class="ico">⌨️</div><h3><code>kiterm</code> — terminal</h3>
+      <p>Terminal com reflow, busca, OSC 8 e imagens sixel.</p></div>
+    <div class="card"><div class="ico">📝</div><h3><code>kipad</code> · <code>kishot</code></h3>
+      <p>Editor de texto direto ao ponto e capturador de tela que fotografa ou grava o momento em que você quiser.</p></div>
+    <div class="card"><div class="ico">🎨</div><h3><code>kitheme</code> · <code>kiconf</code></h3>
+      <p>Temas com recarga ao vivo — o padrão é o verde “kiyoshi” — e um painel de configurações pra tudo.</p></div>
+    <div class="card"><div class="ico">🛡️</div><h3><code>xisguard</code> — permissões</h3>
+      <p>Com o servidor XiS, aplicativos pedem permissão pra ações sensíveis, no espírito de um firewall de janelas.</p></div>
+  </div>
+</div></section>
+
+<section class="alt" id="telas"><div class="wrap">
+  <div class="kicker">Telas</div>
+  <h2>Como ele se parece</h2>
+  <div class="gallery">
+    <figure><img src="snapshots/kidesktop/02-xisserve-launcher.png" alt="Menu xisserve aberto"><figcaption><b>xisserve</b> — menu e launcher</figcaption></figure>
+    <figure><img src="snapshots/kidesktop/05-kifiles.png" alt="Gerenciador de arquivos kifiles"><figcaption><b>kifiles</b> — arquivos com abas</figcaption></figure>
+    <figure><img src="snapshots/kidesktop/06-kiterm.png" alt="Terminal kiterm"><figcaption><b>kiterm</b> — terminal sem VTE, com sixel</figcaption></figure>
+    <figure><img src="snapshots/kidesktop/13b-kicomp-expo-live-windows.png" alt="Expo do kicomp com janelas ao vivo"><figcaption><b>kicomp</b> — expo com janelas ao vivo</figcaption></figure>
+    <figure><img src="snapshots/kidesktop/16-kicomp-cube.png" alt="Cubo de desktops do kicomp"><figcaption><b>kicomp</b> — cubo de desktops (opcional!)</figcaption></figure>
+    <figure><img src="snapshots/kidesktop/10-xispanel-top.png" alt="Painel xispanel no topo"><figcaption><b>xispanel</b> — painel no topo, widgets à escolha</figcaption></figure>
+  </div>
+</div></section>
+
+<section id="releases"><div class="wrap">
+  <div class="kicker">Releases</div>
+  <h2>Blog de versões</h2>
+
+  <div class="rel">
+    <div><div class="ver">v0.2.0</div><div class="date">“Akira” · em preparação</div><span class="tagx">próxima</span></div>
+    <div><h3>Primeiro lançamento oficial</h3>
+      <ul>
+        <li><b>kiview</b> abrindo PDF</li>
+        <li>Tema “Akira”: claro, com roxo como cor principal</li>
+        <li>Otimizações do <b>kicomp</b> e dos programas residentes da sessão</li>
+      </ul></div>
+  </div>
+
+  <div class="rel">
+    <div><div class="ver">v0.1.16</div><div class="date">versão atual</div></div>
+    <div><h3>Temas centrais e painel editável</h3>
+      <ul>
+        <li>Tema padrão verde “kiyoshi”, fallback pro tema global e recarga ao vivo</li>
+        <li>Modo de edição do xispanel: rearranjar widgets, mover painel entre monitores</li>
+      </ul></div>
+  </div>
+
+  <div class="rel">
+    <div><div class="ver">v0.1.x</div><div class="date">2026</div></div>
+    <div><h3>A base clássica</h3>
+      <ul>
+        <li>kiwm, kicomp, xispanel, xisserve, kifiles, kipad, kishot, kizip…</li>
+        <li>Pacotes .deb por release, testados em sessão Xvfb no CI</li>
+      </ul></div>
+  </div>
+</div></section>
+
+<section class="alt" id="roadmap"><div class="wrap">
+  <div class="kicker">Roadmap</div>
+  <h2>Pra onde vai</h2>
+  <div class="road">
+    <div class="col now">
+      <h3>0.2.0 “Akira” — agora</h3><div class="when">em andamento</div>
+      <ul>
+        <li><b>kiview</b> com PDF</li>
+        <li>Tema claro roxo “Akira”</li>
+        <li>Otimizações de CPU, RAM, GPU e VRAM</li>
+      </ul>
+    </div>
+    <div class="col">
+      <h3>0.3.0 “Kanade” — depois</h3><div class="when">na fila</div>
+      <ul>
+        <li><b>kipaint</b> completo</li>
+        <li><b>kiman</b> — páginas de manual em GTK2</li>
+        <li>Gestos de touchpad</li>
+        <li>Parceiros do kifiles: renomear em lote e achar duplicados</li>
+      </ul>
+    </div>
+    <div class="col">
+      <h3>Sempre</h3><div class="when">critério permanente</div>
+      <ul>
+        <li>Leve em CPU, GPU, RAM e VRAM</li>
+        <li>Nenhum efeito nasce ligado</li>
+        <li>Funcionar bem em máquina modesta</li>
+        <li>Programas pequenos, um por tarefa</li>
+      </ul>
+    </div>
+  </div>
+</div></section>
+
+<section id="instalar"><div class="wrap">
+  <div class="kicker">Instalar</div>
+  <h2>Dois caminhos</h2>
+  <div class="install">
+    <div class="card">
+      <h3>📦 Via apt (Debian/Ubuntu)</h3>
+<pre><span class="c"># repositório kiyoshi-packages</span>
+<span class="p">$</span> sudo apt update
+<span class="p">$</span> sudo apt install kidesktop</pre>
+      <p>O mesmo repositório traz o XLibre/XiS e os GTK2 do projeto. Instalação multilib: peça amd64 e i386 no mesmo comando.</p>
+    </div>
+    <div class="card">
+      <h3>🔨 Do fonte</h3>
+<pre><span class="p">$</span> git clone https://github.com/kiyoshispreclerg/kidesktop
+<span class="p">$</span> cd kidesktop
+<span class="p">$</span> ./configure &amp;&amp; make</pre>
+      <p>Cada programa também compila sozinho, se você só quiser um deles.</p>
+    </div>
+  </div>
+</div></section>
+
+<footer><div class="wrap">
+  <div><span class="logo"><span class="dot"></span>Ki<b>Desktop</b></span>
+    <div style="margin-top:6px">por Kiyoshi Spreclerg</div></div>
+  <div class="links">
+    <a href="https://github.com/kiyoshispreclerg/kidesktop">Repositório</a>
+    <a href="https://github.com/kiyoshispreclerg/kidesktop/releases">Releases</a>
+    <a href="https://github.com/kiyoshispreclerg/kiyoshi-packages">Pacotes apt</a>
+    <a href="https://github.com/kiyoshispreclerg/xserver">XiS (XLibre)</a>
+  </div>
+</div>
+</footer>
+
+</body>
+</html>
