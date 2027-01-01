@@ -217,14 +217,42 @@ static int clock_init(PanelWidget *w)
     return 0;
 }
 
+/* Does the format show anything that changes inside a minute?
+ * %S seconds, %T/%X/%c/%r full times with seconds, %s epoch. */
+static int format_has_seconds(const char *fmt)
+{
+    for (const char *p = fmt; *p; p++) {
+        if (*p != '%')
+            continue;
+        p++;
+        if (*p == '%')
+            continue;
+        while (*p && strchr("-_0^#", *p))
+            p++;
+        if (*p && strchr("STXcrs", *p))
+            return 1;
+        if (!*p)
+            break;
+    }
+    return 0;
+}
+
 static int clock_on_tick(PanelWidget *w, uint64_t now)
 {
     ClockPriv *cp = w->priv;
-    w->next_tick_ms = now + 1000;
     char old[sizeof(cp->text)];
     snprintf(old, sizeof(old), "%s", cp->text);
     struct tm tmv;
     localtime_in_tz(cp->tz, &tmv);
+    /* A minute-resolution clock (the %H:%M default) only needs to wake
+     * on the minute boundary, not every second: 59 of 60 ticks were
+     * pure idle wakeups of the whole panel loop. The +50ms lands just
+     * past the boundary so the new minute is what gets rendered. */
+    if (format_has_seconds(cp->format)) {
+        w->next_tick_ms = now + 1000;
+    } else {
+        w->next_tick_ms = now + (uint64_t)(60 - tmv.tm_sec) * 1000 + 50;
+    }
     strftime(cp->text, sizeof(cp->text), cp->format, &tmv);
     if (cp->capitalize) {
         capitalize_lines(cp->text);
