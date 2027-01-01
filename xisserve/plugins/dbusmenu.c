@@ -39,6 +39,15 @@ static DBusConnection *(*p_dbus_bus_get)(DBusBusType, DBusError *);
 static DBusMessage *(*p_dbus_message_new_method_call)(const char *, const char *, const char *, const char *);
 static void (*p_dbus_message_unref)(DBusMessage *);
 static DBusMessage *(*p_dbus_connection_send_with_reply_and_block)(DBusConnection *, DBusMessage *, int, DBusError *);
+static dbus_bool_t (*p_dbus_connection_send_with_reply)(DBusConnection *, DBusMessage *, DBusPendingCall **, int);
+static dbus_bool_t (*p_dbus_connection_read_write_dispatch)(DBusConnection *, int);
+static DBusDispatchStatus (*p_dbus_connection_dispatch)(DBusConnection *);
+static dbus_bool_t (*p_dbus_pending_call_set_notify)(DBusPendingCall *, DBusPendingCallNotifyFunction, void *,
+                                                     DBusFreeFunction);
+static void (*p_dbus_pending_call_cancel)(DBusPendingCall *);
+static void (*p_dbus_pending_call_unref)(DBusPendingCall *);
+static DBusMessage *(*p_dbus_pending_call_steal_reply)(DBusPendingCall *);
+static int (*p_dbus_message_get_type)(DBusMessage *);
 static dbus_bool_t (*p_dbus_connection_send)(DBusConnection *, DBusMessage *, dbus_uint32_t *);
 static void (*p_dbus_connection_flush)(DBusConnection *);
 static dbus_bool_t (*p_dbus_message_iter_init)(DBusMessage *, DBusMessageIter *);
@@ -69,6 +78,14 @@ static int dbusmenu_load_symbols(void)
     LOAD_SYM(dbus_message_new_method_call);
     LOAD_SYM(dbus_message_unref);
     LOAD_SYM(dbus_connection_send_with_reply_and_block);
+    LOAD_SYM(dbus_connection_send_with_reply);
+    LOAD_SYM(dbus_connection_read_write_dispatch);
+    LOAD_SYM(dbus_connection_dispatch);
+    LOAD_SYM(dbus_pending_call_set_notify);
+    LOAD_SYM(dbus_pending_call_cancel);
+    LOAD_SYM(dbus_pending_call_unref);
+    LOAD_SYM(dbus_pending_call_steal_reply);
+    LOAD_SYM(dbus_message_get_type);
     LOAD_SYM(dbus_connection_send);
     LOAD_SYM(dbus_connection_flush);
     LOAD_SYM(dbus_message_iter_init);
@@ -319,6 +336,9 @@ void dbusmenu_free_item_icons(DbusMenuItem *items, int n)
     }
 }
 
+static gboolean dbusmenu_async_in_flight(void);
+static void async_notify(DBusPendingCall *pending, void *data);
+
 /* Many real DBusMenu servers (GIMP/GTK2-era apps via appmenu-gtk-module,
  * Electron/Chromium apps like VSCodium) only populate a submenu's children
  * lazily, in response to this call naming the item about to be displayed;
@@ -328,40 +348,23 @@ void dbusmenu_free_item_icons(DbusMenuItem *items, int n)
  * so there is nothing to act on differently either way. Servers that don't
  * implement AboutToShow at all just error the call, which is harmless:
  * fall through to GetLayout unchanged. */
-static void dbusmenu_about_to_show(const char *busname, const char *path, int32_t parent_id)
+static DBusMessage *build_about_to_show(const char *busname, const char *path, int32_t parent_id)
 {
     DBusMessage *msg = p_dbus_message_new_method_call(busname, path, DBUSMENU_IFACE, "AboutToShow");
     if (!msg) {
-        return;
+        return NULL;
     }
     DBusMessageIter it;
     p_dbus_message_iter_init_append(msg, &it);
     p_dbus_message_iter_append_basic(&it, DBUS_TYPE_INT32, &parent_id);
-    DBusError err;
-    p_dbus_error_init(&err);
-    DBusMessage *reply = p_dbus_connection_send_with_reply_and_block(g_conn, msg, DBUSMENU_CALL_TIMEOUT_MS, &err);
-    p_dbus_message_unref(msg);
-    if (p_dbus_error_is_set(&err)) {
-        p_dbus_error_free(&err);
-    }
-    if (reply) {
-        p_dbus_message_unref(reply);
-    }
+    return msg;
 }
 
-/* The actual GetLayout round trip + flattening, no AboutToShow and no
- * lazy-submenu expansion -- dbusmenu_fetch() below is the public entry
- * point and does both around this. Split out so the expansion pass can
- * call this again, once per item that needs resolving, without
- * recursing into dbusmenu_fetch() itself (which would re-run the
- * expansion pass on top of an expansion pass). */
-static int dbusmenu_fetch_one(const char *busname, const char *path, int32_t parent_id, int32_t depth,
-                               DbusMenuItem *out_items, int *out_ids, int *out_depth, int *out_has_submenu,
-                               int max_items)
+static DBusMessage *build_get_layout(const char *busname, const char *path, int32_t parent_id, int32_t depth)
 {
     DBusMessage *msg = p_dbus_message_new_method_call(busname, path, DBUSMENU_IFACE, "GetLayout");
     if (!msg) {
-        return -1;
+        return NULL;
     }
     DBusMessageIter it, str_arr;
     p_dbus_message_iter_init_append(msg, &it);
@@ -369,18 +372,14 @@ static int dbusmenu_fetch_one(const char *busname, const char *path, int32_t par
     p_dbus_message_iter_append_basic(&it, DBUS_TYPE_INT32, &depth);
     p_dbus_message_iter_open_container(&it, DBUS_TYPE_ARRAY, "s", &str_arr);
     p_dbus_message_iter_close_container(&it, &str_arr);
-    DBusError err;
-    p_dbus_error_init(&err);
-    DBusMessage *reply = p_dbus_connection_send_with_reply_and_block(g_conn, msg, DBUSMENU_CALL_TIMEOUT_MS, &err);
-    p_dbus_message_unref(msg);
-    if (p_dbus_error_is_set(&err)) {
-        p_dbus_error_free(&err);
-        return -1;
-    }
-    if (!reply) {
-        return -1;
-    }
+    return msg;
+}
 
+/* Flattens one GetLayout reply into the out_* arrays. The caller keeps
+ * owning (and unreffing) the reply; an error reply never reaches here. */
+static int parse_layout_reply(DBusMessage *reply, DbusMenuItem *out_items, int *out_ids, int *out_depth,
+                              int *out_has_submenu, int max_items)
+{
     int n = 0;
     DBusMessageIter rit;
     if (p_dbus_message_iter_init(reply, &rit) && p_dbus_message_iter_get_arg_type(&rit) == DBUS_TYPE_UINT32) {
@@ -411,20 +410,117 @@ static int dbusmenu_fetch_one(const char *busname, const char *path, int32_t par
             }
         }
     }
-    p_dbus_message_unref(reply);
     return n;
 }
 
 /* One item's own subtree, used only to resolve a single lazy submenu
- * found by dbusmenu_fetch()'s expansion pass -- kept well under
- * DBUSMENU_MAX_ITEMS since it only ever needs to hold one submenu's
- * worth of items, not a whole tree. */
+ * found by the expansion pass -- kept well under DBUSMENU_MAX_ITEMS
+ * since it only ever needs to hold one submenu's worth of items, not a
+ * whole tree. */
 #define DBUSMENU_EXPAND_MAX 512
+
+/* Some servers (Electron's DBusMenu implementation, at least --
+ * confirmed live against VSCodium) only populate a submenu's children
+ * in response to *that specific item's* own AboutToShow, no matter
+ * how the root request was made -- a single recursive GetLayout(0,-1)
+ * comes back with every "children-display":"submenu" item present but
+ * empty. Both fetch paths below resolve each such item with its own
+ * AboutToShow+GetLayout and splice the result in at its place,
+ * repeating since a freshly spliced-in item can itself be another lazy
+ * submenu, until nothing lazy is left or max_items is reached. This
+ * finds the next item still needing that; -1 when none does. */
+static int find_lazy_submenu(const int *has_submenu, const int *out_depth, int n)
+{
+    for (int i = 0; i < n; i++) {
+        int has_children = (i + 1 < n) && out_depth[i + 1] > out_depth[i];
+        if (has_submenu[i] && !has_children)
+            return i;
+    }
+    return -1;
+}
+
+/* Splices sub_* in right after item i (its children), truncating to
+ * the room left under max_items and freeing the icons of whatever did
+ * not fit. The caller has already cleared has_submenu[i]. */
+static void splice_expansion(DbusMenuItem *out_items, int *out_ids, int *out_depth, int *has_submenu, int max_items,
+                             int *n_io, int i, DbusMenuItem *sub_items, const int *sub_ids, const int *sub_depth,
+                             const int *sub_has, int sub_n)
+{
+    int n = *n_io;
+    int room = max_items - n;
+    if (sub_n > room) {
+        dbusmenu_free_item_icons(&sub_items[room], sub_n - room);
+        sub_n = room;
+    }
+    if (sub_n <= 0)
+        return;
+    int base_depth = out_depth[i] + 1;
+    int at = i + 1;
+    size_t tail = (size_t)(n - at);
+    memmove(&out_items[at + sub_n], &out_items[at], tail * sizeof(*out_items));
+    memmove(&out_ids[at + sub_n], &out_ids[at], tail * sizeof(*out_ids));
+    memmove(&out_depth[at + sub_n], &out_depth[at], tail * sizeof(*out_depth));
+    memmove(&has_submenu[at + sub_n], &has_submenu[at], tail * sizeof(*has_submenu));
+    for (int j = 0; j < sub_n; j++) {
+        out_items[at + j] = sub_items[j];
+        out_ids[at + j] = sub_ids[j];
+        out_depth[at + j] = sub_depth[j] + base_depth;
+        has_submenu[at + j] = sub_has[j];
+    }
+    *n_io = n + sub_n;
+}
+
+/* ---- synchronous fetch (--menu) --------------------------------------- */
+
+static void dbusmenu_about_to_show(const char *busname, const char *path, int32_t parent_id)
+{
+    DBusMessage *msg = build_about_to_show(busname, path, parent_id);
+    if (!msg) {
+        return;
+    }
+    DBusError err;
+    p_dbus_error_init(&err);
+    DBusMessage *reply = p_dbus_connection_send_with_reply_and_block(g_conn, msg, DBUSMENU_CALL_TIMEOUT_MS, &err);
+    p_dbus_message_unref(msg);
+    if (p_dbus_error_is_set(&err)) {
+        p_dbus_error_free(&err);
+    }
+    if (reply) {
+        p_dbus_message_unref(reply);
+    }
+}
+
+/* The actual GetLayout round trip + flattening, no AboutToShow and no
+ * lazy-submenu expansion -- dbusmenu_fetch() below is the public entry
+ * point and does both around this. */
+static int dbusmenu_fetch_one(const char *busname, const char *path, int32_t parent_id, int32_t depth,
+                               DbusMenuItem *out_items, int *out_ids, int *out_depth, int *out_has_submenu,
+                               int max_items)
+{
+    DBusMessage *msg = build_get_layout(busname, path, parent_id, depth);
+    if (!msg) {
+        return -1;
+    }
+    DBusError err;
+    p_dbus_error_init(&err);
+    DBusMessage *reply = p_dbus_connection_send_with_reply_and_block(g_conn, msg, DBUSMENU_CALL_TIMEOUT_MS, &err);
+    p_dbus_message_unref(msg);
+    if (p_dbus_error_is_set(&err)) {
+        p_dbus_error_free(&err);
+        return -1;
+    }
+    if (!reply) {
+        return -1;
+    }
+    int n = parse_layout_reply(reply, out_items, out_ids, out_depth, out_has_submenu, max_items);
+    p_dbus_message_unref(reply);
+    return n;
+}
 
 int dbusmenu_fetch(const char *busname, const char *path, int32_t parent_id, int32_t depth, DbusMenuItem *out_items,
                     int *out_ids, int *out_depth, int max_items)
 {
-    if (!dbusmenu_ensure_connected()) {
+    if (dbusmenu_async_in_flight() || !dbusmenu_ensure_connected()) {
         return -1;
     }
 
@@ -440,63 +536,235 @@ int dbusmenu_fetch(const char *busname, const char *path, int32_t parent_id, int
         return n;
     }
 
-    /* Some servers (Electron's DBusMenu implementation, at least --
-     * confirmed live against VSCodium) only populate a submenu's children
-     * in response to *that specific item's* own AboutToShow, no matter
-     * how the root request was made -- a single recursive GetLayout(0,-1)
-     * comes back with every "children-display":"submenu" item present but
-     * empty. Resolve each one with its own AboutToShow+GetLayout and
-     * splice the result in at its place, repeating since a freshly
-     * spliced-in item can itself be another lazy submenu, until a full
-     * pass finds nothing left to expand or max_items is reached. */
-    for (int pass = 0; pass < max_items; pass++) {
-        int expanded = 0;
-        for (int i = 0; i < n; i++) {
-            if (!has_submenu[i]) {
-                continue;
-            }
-            int has_children = (i + 1 < n) && out_depth[i + 1] > out_depth[i];
-            if (has_children) {
-                continue;
-            }
-            dbusmenu_about_to_show(busname, path, out_ids[i]);
-            DbusMenuItem sub_items[DBUSMENU_EXPAND_MAX];
-            int sub_ids[DBUSMENU_EXPAND_MAX], sub_depth[DBUSMENU_EXPAND_MAX], sub_has[DBUSMENU_EXPAND_MAX];
-            int sub_n = dbusmenu_fetch_one(busname, path, out_ids[i], -1, sub_items, sub_ids, sub_depth, sub_has,
-                                            DBUSMENU_EXPAND_MAX);
-            has_submenu[i] = 0; /* resolved either way -- an empty reply really is an empty menu */
-            if (sub_n <= 0) {
-                continue;
-            }
-            int room = max_items - n;
-            if (sub_n > room) {
-                sub_n = room;
-            }
-            if (sub_n <= 0) {
-                break;
-            }
-            int base_depth = out_depth[i] + 1;
-            int at = i + 1;
-            size_t tail = (size_t)(n - at);
-            memmove(&out_items[at + sub_n], &out_items[at], tail * sizeof(*out_items));
-            memmove(&out_ids[at + sub_n], &out_ids[at], tail * sizeof(*out_ids));
-            memmove(&out_depth[at + sub_n], &out_depth[at], tail * sizeof(*out_depth));
-            memmove(&has_submenu[at + sub_n], &has_submenu[at], tail * sizeof(*has_submenu));
-            for (int j = 0; j < sub_n; j++) {
-                out_items[at + j] = sub_items[j];
-                out_ids[at + j] = sub_ids[j];
-                out_depth[at + j] = sub_depth[j] + base_depth;
-                has_submenu[at + j] = sub_has[j];
-            }
-            n += sub_n;
-            expanded = 1;
-            break; /* indices shifted -- restart the scan from the top */
-        }
-        if (!expanded) {
-            break;
-        }
+    int i;
+    while (n < max_items && (i = find_lazy_submenu(has_submenu, out_depth, n)) >= 0) {
+        dbusmenu_about_to_show(busname, path, out_ids[i]);
+        DbusMenuItem sub_items[DBUSMENU_EXPAND_MAX];
+        int sub_ids[DBUSMENU_EXPAND_MAX], sub_depth[DBUSMENU_EXPAND_MAX], sub_has[DBUSMENU_EXPAND_MAX];
+        int sub_n = dbusmenu_fetch_one(busname, path, out_ids[i], -1, sub_items, sub_ids, sub_depth, sub_has,
+                                        DBUSMENU_EXPAND_MAX);
+        has_submenu[i] = 0; /* resolved either way -- an empty reply really is an empty menu */
+        if (sub_n > 0)
+            splice_expansion(out_items, out_ids, out_depth, has_submenu, max_items, &n, i, sub_items, sub_ids,
+                             sub_depth, sub_has, sub_n);
     }
     return n;
+}
+
+/* ---- asynchronous fetch (search plugin) --------------------------------
+ *
+ * The same sequence as dbusmenu_fetch(), one round trip at a time, so
+ * the launcher never waits on another app: each call goes out with
+ * dbus_connection_send_with_reply() and the reply is picked up from a
+ * short GLib timeout that pumps the connection. Polling rather than
+ * libdbus's watch/timeout main-loop integration on purpose: that
+ * integration takes over the connection's dispatch (which the
+ * synchronous --menu path and Event sends also use), while a 5ms pump
+ * that exists only while a fetch is in flight is contained and costs
+ * nothing at idle. It also means libdbus's own per-call timeout never
+ * expires here -- without timeout functions registered, nothing fires
+ * it -- so each call carries its own deadline below: past it, the
+ * pending call is cancelled (its notify then never runs and a late
+ * reply is ignored) and the sequence moves on exactly as the
+ * synchronous path moves on from a timed-out call. Parsing and icon
+ * resolution stay on the main thread when a reply lands; a worker
+ * thread would have to touch the icon-theme cache, which is not
+ * thread-safe. */
+
+#define DBUSMENU_ASYNC_PUMP_MS 5
+
+typedef struct {
+    char busname[128];
+    char path[128];
+    int32_t parent_id;
+    int32_t depth;
+    DbusMenuItem *items;
+    int *ids;
+    int *depths;
+    int max_items;
+    int n;
+    int *has_submenu;
+    DbusMenuItem *sub_items;
+    int *sub_ids;
+    int *sub_depths;
+    int *sub_has;
+    int expand_idx;
+    enum { ASYNC_ABOUT, ASYNC_LAYOUT, ASYNC_EXPAND_ABOUT, ASYNC_EXPAND_LAYOUT } step;
+    DBusPendingCall *pending;
+    gint64 deadline_us;
+    int gen; /* tells a leftover pump tick apart from a newer fetch */
+    DbusMenuFetchDoneFn done;
+    void *user_data;
+} AsyncFetch;
+
+static AsyncFetch *g_async;
+static int g_async_gen;
+
+static gboolean dbusmenu_async_in_flight(void)
+{
+    return g_async != NULL;
+}
+
+static void async_finish(AsyncFetch *f, int n)
+{
+    if (g_async == f)
+        g_async = NULL;
+    if (f->pending) {
+        p_dbus_pending_call_cancel(f->pending);
+        p_dbus_pending_call_unref(f->pending);
+    }
+    DbusMenuFetchDoneFn done = f->done;
+    void *user_data = f->user_data;
+    g_free(f->has_submenu);
+    g_free(f->sub_items);
+    g_free(f->sub_ids);
+    g_free(f->sub_depths);
+    g_free(f->sub_has);
+    g_free(f);
+    /* Last: done may start the next fetch straight away. */
+    done(n, user_data);
+}
+
+/* Sends one call of the sequence. FALSE when it could not even go out
+ * (no memory, dead connection) -- the caller then advances with a NULL
+ * reply, which is the same shape a timeout takes. */
+static gboolean async_send(AsyncFetch *f, DBusMessage *msg)
+{
+    if (!msg)
+        return FALSE;
+    DBusPendingCall *pending = NULL;
+    /* -1: no libdbus timeout; the deadline below is the timeout. */
+    dbus_bool_t ok = p_dbus_connection_send_with_reply(g_conn, msg, &pending, -1);
+    p_dbus_message_unref(msg);
+    if (!ok || !pending)
+        return FALSE;
+    f->pending = pending;
+    f->deadline_us = g_get_monotonic_time() + DBUSMENU_CALL_TIMEOUT_MS * 1000;
+    p_dbus_pending_call_set_notify(pending, async_notify, f, NULL);
+    return TRUE;
+}
+
+/* One call of the sequence settled: `reply` is owned here, NULL on
+ * timeout/send failure, an error message when the app refused. Loops
+ * instead of recursing when the next send fails outright, so a dead
+ * connection unwinds in one frame however many lazy submenus there
+ * were left. */
+static void async_advance(AsyncFetch *f, DBusMessage *reply)
+{
+    for (;;) {
+        if (f->step == ASYNC_ABOUT || f->step == ASYNC_EXPAND_ABOUT) {
+            /* AboutToShow's reply (or lack of one) changes nothing:
+             * GetLayout follows regardless, as in the sync path. */
+            if (reply)
+                p_dbus_message_unref(reply);
+            int32_t pid = f->step == ASYNC_ABOUT ? f->parent_id : f->ids[f->expand_idx];
+            int32_t dep = f->step == ASYNC_ABOUT ? f->depth : -1;
+            f->step = f->step == ASYNC_ABOUT ? ASYNC_LAYOUT : ASYNC_EXPAND_LAYOUT;
+            if (async_send(f, build_get_layout(f->busname, f->path, pid, dep)))
+                return;
+            reply = NULL;
+            continue;
+        }
+        if (f->step == ASYNC_LAYOUT) {
+            if (!reply || p_dbus_message_get_type(reply) == DBUS_MESSAGE_TYPE_ERROR) {
+                if (reply)
+                    p_dbus_message_unref(reply);
+                async_finish(f, -1);
+                return;
+            }
+            f->n = parse_layout_reply(reply, f->items, f->ids, f->depths, f->has_submenu, f->max_items);
+            p_dbus_message_unref(reply);
+            reply = NULL;
+            if (f->n <= 0 || f->depth >= 0) {
+                async_finish(f, f->n);
+                return;
+            }
+        } else { /* ASYNC_EXPAND_LAYOUT */
+            int sub_n = -1;
+            if (reply && p_dbus_message_get_type(reply) != DBUS_MESSAGE_TYPE_ERROR)
+                sub_n = parse_layout_reply(reply, f->sub_items, f->sub_ids, f->sub_depths, f->sub_has,
+                                           DBUSMENU_EXPAND_MAX);
+            if (reply)
+                p_dbus_message_unref(reply);
+            reply = NULL;
+            f->has_submenu[f->expand_idx] = 0; /* resolved either way */
+            if (sub_n > 0)
+                splice_expansion(f->items, f->ids, f->depths, f->has_submenu, f->max_items, &f->n, f->expand_idx,
+                                 f->sub_items, f->sub_ids, f->sub_depths, f->sub_has, sub_n);
+        }
+        int i = f->n < f->max_items ? find_lazy_submenu(f->has_submenu, f->depths, f->n) : -1;
+        if (i < 0) {
+            async_finish(f, f->n);
+            return;
+        }
+        f->expand_idx = i;
+        f->step = ASYNC_EXPAND_ABOUT;
+        if (async_send(f, build_about_to_show(f->busname, f->path, f->ids[i])))
+            return;
+        reply = NULL; /* AboutToShow never went out: still try its GetLayout */
+    }
+}
+
+static void async_notify(DBusPendingCall *pending, void *data)
+{
+    AsyncFetch *f = data;
+    DBusMessage *reply = p_dbus_pending_call_steal_reply(pending);
+    if (f->pending == pending)
+        f->pending = NULL;
+    p_dbus_pending_call_unref(pending);
+    async_advance(f, reply);
+}
+
+static gboolean async_pump(gpointer data)
+{
+    int gen = GPOINTER_TO_INT(data);
+    if (!g_async || g_async->gen != gen)
+        return FALSE; /* settled already, or a newer fetch owns the pump */
+    AsyncFetch *f = g_async;
+    p_dbus_connection_read_write_dispatch(g_conn, 0);
+    while (g_async == f && p_dbus_connection_dispatch(g_conn) == DBUS_DISPATCH_DATA_REMAINS) {
+    }
+    if (g_async != f)
+        return FALSE; /* the notify finished this fetch (and may have started another) */
+    if (f->pending && g_get_monotonic_time() >= f->deadline_us) {
+        DBusPendingCall *pending = f->pending;
+        f->pending = NULL;
+        p_dbus_pending_call_cancel(pending);
+        p_dbus_pending_call_unref(pending);
+        async_advance(f, NULL);
+    }
+    return g_async == f;
+}
+
+gboolean dbusmenu_fetch_async(const char *busname, const char *path, int32_t parent_id, int32_t depth,
+                              DbusMenuItem *out_items, int *out_ids, int *out_depth, int max_items,
+                              DbusMenuFetchDoneFn done, void *user_data)
+{
+    if (g_async || !dbusmenu_ensure_connected())
+        return FALSE;
+    AsyncFetch *f = g_new0(AsyncFetch, 1);
+    g_strlcpy(f->busname, busname, sizeof(f->busname));
+    g_strlcpy(f->path, path, sizeof(f->path));
+    f->parent_id = parent_id;
+    f->depth = depth;
+    f->items = out_items;
+    f->ids = out_ids;
+    f->depths = out_depth;
+    f->max_items = max_items;
+    f->has_submenu = g_new(int, max_items);
+    f->sub_items = g_new(DbusMenuItem, DBUSMENU_EXPAND_MAX);
+    f->sub_ids = g_new(int, DBUSMENU_EXPAND_MAX);
+    f->sub_depths = g_new(int, DBUSMENU_EXPAND_MAX);
+    f->sub_has = g_new(int, DBUSMENU_EXPAND_MAX);
+    f->step = ASYNC_ABOUT;
+    f->gen = ++g_async_gen;
+    f->done = done;
+    f->user_data = user_data;
+    g_async = f;
+    g_timeout_add(DBUSMENU_ASYNC_PUMP_MS, async_pump, GINT_TO_POINTER(f->gen));
+    if (!async_send(f, build_about_to_show(busname, path, parent_id)))
+        async_advance(f, NULL);
+    return TRUE;
 }
 
 /* Fire-and-forget DBusMenu Event(id, "clicked", <int32 0>, timestamp) --

@@ -21,6 +21,23 @@ int dbusmenu_fetch(const char *busname, const char *path, int32_t parent_id, int
     return -1;
 }
 
+gboolean dbusmenu_fetch_async(const char *busname, const char *path, int32_t parent_id, int32_t depth,
+                              DbusMenuItem *out_items, int *out_ids, int *out_depth, int max_items,
+                              DbusMenuFetchDoneFn done, void *user_data)
+{
+    (void)busname;
+    (void)path;
+    (void)parent_id;
+    (void)depth;
+    (void)out_items;
+    (void)out_ids;
+    (void)out_depth;
+    (void)max_items;
+    (void)done;
+    (void)user_data;
+    return FALSE; /* cannot start: caller caches the failure, as with -1 */
+}
+
 void dbusmenu_free_item_icons(DbusMenuItem *items, int n)
 {
     (void)items;

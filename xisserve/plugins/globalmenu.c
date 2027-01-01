@@ -189,16 +189,19 @@ gboolean xisserve_window_appmenu(unsigned long window, char *busname, size_t bn_
     return busname[0] && objpath[0];
 }
 
-/* The fetched tree, cached: dbusmenu_fetch() is blocking D-Bus on the
- * UI thread -- AboutToShow + GetLayout, plus one more pair per lazy
- * submenu (Electron-style servers populate those only on their own
- * AboutToShow), each call allowed 200ms. Paid on every keystroke, that
- * was the first-search freeze over an appmenu app: the first query
- * could spend hundreds of ms in round trips (and a dead/slow app the
- * full timeout, every keystroke), while the tree itself barely changes
- * while the launcher is up. So fetch once, filter in memory per
- * keystroke, and refetch only when the target menu changed or the
- * cache aged out. A failed fetch is cached too (n <= 0), so a dead app
+/* The fetched tree, cached, and fetched asynchronously: the round
+ * trips behind it (AboutToShow + GetLayout, plus one more pair per
+ * lazy submenu, each allowed 200ms) used to be paid blocking on the
+ * first keystroke whenever the cache was cold, expired, or for
+ * another app -- caching and warming on show shrank that to "usually
+ * already there", but a slow app, a fast typist, or a 30s-old cache
+ * still froze typing. Now the fetch runs from the main loop
+ * (dbusmenu_fetch_async()) into staging buffers and lands in the
+ * cache when it settles; search filters whatever the cache already
+ * holds for this same menu meanwhile (stale beats absent, and a
+ * refresh rebuilds the results when the new tree arrives). Another
+ * app's cached tree is never served -- its items would activate the
+ * wrong program. A failed fetch is cached too (n <= 0), so a dead app
  * costs one timeout pair per TTL, not one per keystroke. The TTL also
  * bounds how stale enabled/labels can get across opens. */
 #define MENU_CACHE_TTL_US (30 * G_USEC_PER_SEC)
@@ -216,34 +219,116 @@ static gboolean menu_cache_fresh(const char *busname, const char *objpath)
            g_get_monotonic_time() - g_cache_at_us < MENU_CACHE_TTL_US;
 }
 
-/* Fetches into the cache unless it already holds this menu fresh.
- * Returns the item count (<= 0: no menu / fetch failed, cached). */
-static int menu_cache_ensure(const char *busname, const char *objpath)
+static gboolean menu_cache_is(const char *busname, const char *objpath)
 {
-    if (menu_cache_fresh(busname, objpath))
-        return g_cache_n;
+    return g_cache_at_us && !strcmp(g_cache_busname, busname) && !strcmp(g_cache_objpath, objpath);
+}
+
+/* The one fetch in flight, into staging the search never reads: it
+ * installs into the cache whole, so a keystroke mid-fetch filters a
+ * complete old tree, never a half-written one. A target asked for
+ * while another fetch runs is remembered (g_want_*) and fetched next
+ * -- app switched mid-fetch, or searched again after switching back. */
+static gboolean g_fetching;
+static char g_fetch_busname[128];
+static char g_fetch_objpath[128];
+static DbusMenuItem *g_fetch_items;
+static int *g_fetch_ids;
+static int *g_fetch_depths;
+static char g_want_busname[128];
+static char g_want_objpath[128];
+
+static void menu_fetch_start(const char *busname, const char *objpath);
+
+static void menu_cache_install(int n, const char *busname, const char *objpath)
+{
     if (g_cache_n > 0)
         dbusmenu_free_item_icons(g_cache_items, g_cache_n);
-    g_cache_n = dbusmenu_fetch(busname, objpath, 0, -1, g_cache_items, g_cache_ids, g_cache_depths,
-                               DBUSMENU_MAX_ITEMS);
+    g_cache_n = n;
     g_strlcpy(g_cache_busname, busname, sizeof(g_cache_busname));
     g_strlcpy(g_cache_objpath, objpath, sizeof(g_cache_objpath));
     g_cache_at_us = g_get_monotonic_time();
-    return g_cache_n;
 }
 
-/* Warm on launcher show, from idle: the fetch is blocking D-Bus and
- * cannot be sliced, so the best place for it is after the window is up
- * and before the first keystroke -- the same reasoning as the kistory
- * warm, minus the slicing. If the user types before this idle runs,
- * the search below fetches synchronously instead (today's behavior)
- * and this becomes a no-op on the fresh cache. */
+static void menu_fetch_done(int n, void *user_data)
+{
+    (void)user_data;
+    g_fetching = FALSE;
+    /* Install frees the old cache's icons, so it runs before the
+     * staging arrays (whose icons move with the items) overwrite it. */
+    menu_cache_install(n, g_fetch_busname, g_fetch_objpath);
+    if (n > 0) {
+        memcpy(g_cache_items, g_fetch_items, (size_t)n * sizeof(*g_fetch_items));
+        memcpy(g_cache_ids, g_fetch_ids, (size_t)n * sizeof(*g_fetch_ids));
+        memcpy(g_cache_depths, g_fetch_depths, (size_t)n * sizeof(*g_fetch_depths));
+    }
+    g_free(g_fetch_items);
+    g_free(g_fetch_ids);
+    g_free(g_fetch_depths);
+    g_fetch_items = NULL;
+    g_fetch_ids = NULL;
+    g_fetch_depths = NULL;
+
+    if (g_want_busname[0] && !menu_cache_fresh(g_want_busname, g_want_objpath)) {
+        char busname[128], objpath[128];
+        g_strlcpy(busname, g_want_busname, sizeof(busname));
+        g_strlcpy(objpath, g_want_objpath, sizeof(objpath));
+        g_want_busname[0] = g_want_objpath[0] = 0;
+        menu_fetch_start(busname, objpath);
+    } else {
+        g_want_busname[0] = g_want_objpath[0] = 0;
+    }
+    /* The query already on screen may match the tree that just
+     * landed; without this it would only appear on the next
+     * keystroke. No-op when the launcher is hidden or not searching. */
+    xisserve_refresh_search_results();
+}
+
+static void menu_fetch_start(const char *busname, const char *objpath)
+{
+    if (g_fetching) {
+        if (strcmp(g_fetch_busname, busname) || strcmp(g_fetch_objpath, objpath)) {
+            g_strlcpy(g_want_busname, busname, sizeof(g_want_busname));
+            g_strlcpy(g_want_objpath, objpath, sizeof(g_want_objpath));
+        }
+        return;
+    }
+    if (menu_cache_fresh(busname, objpath))
+        return;
+    g_fetch_items = g_new(DbusMenuItem, DBUSMENU_MAX_ITEMS);
+    g_fetch_ids = g_new(int, DBUSMENU_MAX_ITEMS);
+    g_fetch_depths = g_new(int, DBUSMENU_MAX_ITEMS);
+    g_strlcpy(g_fetch_busname, busname, sizeof(g_fetch_busname));
+    g_strlcpy(g_fetch_objpath, objpath, sizeof(g_fetch_objpath));
+    g_fetching = TRUE;
+    if (!dbusmenu_fetch_async(busname, objpath, 0, -1, g_fetch_items, g_fetch_ids, g_fetch_depths,
+                              DBUSMENU_MAX_ITEMS, menu_fetch_done, NULL)) {
+        /* No D-Bus at all (stub build, no libdbus): cache the failure
+         * for a TTL, exactly as a -1 from the synchronous fetch was. */
+        g_fetching = FALSE;
+        g_free(g_fetch_items);
+        g_free(g_fetch_ids);
+        g_free(g_fetch_depths);
+        g_fetch_items = NULL;
+        g_fetch_ids = NULL;
+        g_fetch_depths = NULL;
+        menu_cache_install(-1, busname, objpath);
+    }
+    /* Otherwise menu_fetch_done() runs exactly once -- possibly
+     * already, if every send failed outright. */
+}
+
+/* Warm on launcher show, from idle: starting the fetch is cheap now,
+ * but the first one still dlopens libdbus and connects to the session
+ * bus, and that belongs after the window is up, not inside showing
+ * it. Typing before this idle runs starts the same fetch from the
+ * search below, without blocking either way; this then no-ops. */
 static gboolean menu_warm_idle(gpointer data)
 {
     (void)data;
     char busname[128] = "", objpath[128] = "";
     if (xisserve_window_appmenu(xisserve_target_window(), busname, sizeof(busname), objpath, sizeof(objpath)))
-        menu_cache_ensure(busname, objpath);
+        menu_fetch_start(busname, objpath);
     return FALSE;
 }
 
@@ -263,10 +348,19 @@ void plugin_globalmenu_search(const char *query, GPtrArray *results)
     char busname[128] = "", objpath[128] = "";
     if (!xisserve_window_appmenu(xisserve_target_window(), busname, sizeof(busname), objpath, sizeof(objpath))) return;
 
+    /* Never waits: kicks the fetch off if the cache is cold/expired/
+     * another app's, then filters what is already here for this menu
+     * (fresh, stale-while-refetching, or just installed by a fetch
+     * that settled synchronously). Cold with nothing to serve yet
+     * returns no menu results this keystroke; menu_fetch_done()
+     * refreshes them in when the tree lands. */
+    menu_fetch_start(busname, objpath);
+    if (!menu_cache_is(busname, objpath)) return;
+
     DbusMenuItem *items = g_cache_items;
     int *ids = g_cache_ids;
     int *depths = g_cache_depths;
-    int n = menu_cache_ensure(busname, objpath);
+    int n = g_cache_n;
     if (n <= 0) return;
 
     gchar *ql = g_utf8_casefold(query, -1);

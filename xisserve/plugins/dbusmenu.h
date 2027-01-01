@@ -37,9 +37,32 @@ typedef struct {
 /* Flattens parent_id's subtree into parallel out_items[]/out_ids[]/
  * out_depth[] arrays (out_depth[i] = item i's nesting depth relative to
  * parent_id). Returns the item count, or -1 on any failure (no dbus, no
- * reply, timeout, no such busname/path). */
+ * reply, timeout, no such busname/path). Blocking: AboutToShow +
+ * GetLayout round trips on the caller's thread, 200ms allowed each --
+ * for one-shot callers (--menu) that have nothing else to do meanwhile.
+ * Must not overlap a dbusmenu_fetch_async() in flight (it returns -1
+ * then); the two share one connection and one parser. */
 int dbusmenu_fetch(const char *busname, const char *path, int32_t parent_id, int32_t depth, DbusMenuItem *out_items,
                     int *out_ids, int *out_depth, int max_items);
+
+/* Called once with the item count (or -1 on failure, same meaning as
+ * dbusmenu_fetch()'s return) when an async fetch settles. The out_*
+ * arrays are populated by then and stay the caller's to free icons
+ * from; they must not be read before this runs. */
+typedef void (*DbusMenuFetchDoneFn)(int n, void *user_data);
+
+/* dbusmenu_fetch() without the blocking: the same AboutToShow +
+ * GetLayout sequence (plus one pair per lazy submenu), driven from the
+ * GLib main loop, so a slow or hung app never stalls typing. Parsing
+ * and icon resolution still happen on the main thread when each reply
+ * lands, exactly as the synchronous path does them -- only the waiting
+ * moved. Returns FALSE without calling done when the fetch cannot even
+ * start (no D-Bus at all, or another async fetch already in flight --
+ * one at a time, the caller queues); otherwise done runs exactly once,
+ * possibly before this returns if every send fails outright. */
+gboolean dbusmenu_fetch_async(const char *busname, const char *path, int32_t parent_id, int32_t depth,
+                              DbusMenuItem *out_items, int *out_ids, int *out_depth, int max_items,
+                              DbusMenuFetchDoneFn done, void *user_data);
 
 /* Frees every item's icon (if any) -- call once done with an array
  * dbusmenu_fetch() populated. */

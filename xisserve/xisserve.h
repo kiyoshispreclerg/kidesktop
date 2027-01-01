@@ -64,8 +64,10 @@ void result_entry_free(ResultEntry *e);
 /* A plugin gets the current (non-empty) query text and appends whatever
  * freshly g_new0'd ResultEntry* it wants to `results` (ownership passes
  * to the caller, xisserve.c's rebuild_results()). Called on every
- * keystroke while searching -- keep it fast, or at least bounded (see
- * plugins/globalmenu.c's synchronous-but-200ms-capped DBus call). */
+ * keystroke while searching -- keep it fast and non-blocking; data
+ * that is not already in memory gets fetched asynchronously and
+ * announced via xisserve_refresh_search_results() when it lands (see
+ * plugins/globalmenu.c, plugins/kistory.c). */
 typedef void (*SearchPluginFn)(const char *query, GPtrArray *results);
 
 void plugin_terminal_search(const char *query, GPtrArray *results);
@@ -148,10 +150,11 @@ gboolean xisserve_window_appmenu(unsigned long window, char *busname, size_t bn_
 int appmenu_run(unsigned long window, int x, int y);
 void plugin_globalmenu_search(const char *query, GPtrArray *results);
 
-/* plugins/globalmenu.c: fetch the target window's menu tree into its
- * cache from idle (launcher shown), so the first search keystroke
- * filters in memory instead of paying blocking D-Bus round trips.
- * No-op when the target exports no menu or the cache is fresh. */
+/* plugins/globalmenu.c: start fetching the target window's menu tree
+ * into its cache from idle (launcher shown), so it is usually already
+ * there at the first search keystroke; the fetch itself is async and
+ * never blocks typing either way. No-op when the target exports no
+ * menu or the cache is fresh. */
 void plugin_globalmenu_warm(void);
 
 /* --question mode: a Zenity-style question popup, entirely outside the
