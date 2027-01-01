@@ -69,7 +69,11 @@
 #define PAGER_MAX_OUTPUTS 16
 #define PAGER_MAX_DESKTOPS 32
 #define PAGER_GROUP_GAP 10
-#define PAGER_POLL_MS 500
+/* Fallback only: desktop switches, client-list and geometry changes
+ * already re-poll every ticking widget immediately (PropertyNotify /
+ * debounced ConfigureNotify in xispanel.c), so this interval just
+ * bounds how stale the pager can get if an event is ever missed. */
+#define PAGER_POLL_MS 5000
 /* Cap on the windows tracked for the outlines/tooltip -- a pathological
  * session with more than this just shows the first ones found, rather
  * than growing an unbounded per-repaint scan. */
