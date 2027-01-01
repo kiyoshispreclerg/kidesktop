@@ -95,6 +95,10 @@ typedef struct CompSceneNode {
      * titlebar. */
     bool use_stash;
 
+    /* A second drawing of a window already in the scene (geometry's
+     * texture fade): its shadow is already cast by the first. */
+    bool no_shadow;
+
     float opacity;
     int z;                  /* 0 = bottom-most */
 } CompSceneNode;

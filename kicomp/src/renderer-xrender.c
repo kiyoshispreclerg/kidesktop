@@ -1992,7 +1992,8 @@ static void xr_draw_scene(CompOutput *o, CompScene *s, const CompRegion *damage)
          * have to be transformed with it, and a shadow that stays behind
          * while the window slides away is worse than none. */
         if (comp_transform_is_identity(&n->transform))
-            draw_shadow(o, w, &n->geometry, n->opacity);
+            if (!n->no_shadow)
+                draw_shadow(o, w, &n->geometry, n->opacity);
 
         xcb_render_picture_t source = subst ? cap_fill : from_stash ? w->prev_picture : w->picture;
 

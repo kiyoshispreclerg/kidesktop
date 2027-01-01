@@ -136,6 +136,7 @@ void scene_build(CompScene *s, CompOutput *o)
         comp_transform_identity(&n->transform);
         n->mesh = NULL;
         n->use_stash = false;
+        n->no_shadow = false;
         n->opacity = (float)w->opacity;
         n->z = s->count;
         s->count++;

@@ -28,6 +28,7 @@
 #include "../animation.h"
 #include "../output.h"
 #include "../transform.h"
+#include "../renderer.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -42,6 +43,7 @@
 
 typedef struct {
     int min_delta;
+    bool fade;          /* cross-fade old texture into new (fade=) */
 } GeometryConfig;
 
 static void config_defaults(void *config)
@@ -53,6 +55,11 @@ static void config_defaults(void *config)
 static bool config_key(void *config, const char *key, const char *value)
 {
     GeometryConfig *c = config;
+    if (strcmp(key, "fade") == 0) {
+        c->fade = strcmp(value, "1") == 0 || strcmp(value, "true") == 0 ||
+                  strcmp(value, "on") == 0;
+        return true;
+    }
     if (strcmp(key, "min_delta") == 0) {
         int px = atoi(value);
         if (px < 0) px = 0;
@@ -67,6 +74,9 @@ typedef struct {
     CompRect from;      /* where it looked like it was */
     CompRect to;        /* where the WM actually put it */
     CompRect current;   /* interpolated, for damage bookkeeping */
+    bool fade;          /* fade= and a stash to fade from */
+    bool stash_held;
+    double content_at;  /* when the new texture landed; 0 = not yet */
 } GeometryData;
 
 static const CompEffectOps geometry_ops;
@@ -94,6 +104,8 @@ static void geometry_update(CompEffect *e, double now)
     GeometryData *d = e->data;
 
     CompRect previous = d->current;
+    if (d->fade && !d->content_at && e->window->content_ready)
+        d->content_at = now;
     float p = effect_ease(e, comp_progress(now, e->start_time, e->duration));
     d->current = lerp_rect(&d->from, &d->to, p);
 
@@ -133,6 +145,31 @@ static void geometry_apply(CompEffect *e, CompScene *s, CompOutput *o)
             n->visible_rect = vis;
         else
             n->visible_rect = (CompRect){ 0, 0, 0, 0 };
+
+        /* fade=: once the new texture exists, cross-fade to it over
+         * what is left of the effect instead of swapping in one
+         * frame. The old picture is the stash, already in VRAM; the
+         * cost is one blended quad the size of the window for the
+         * rest of the animation. */
+        if (d->fade && d->content_at > 0 && e->window->content_ready &&
+            s->count < MAX_SCENE_NODES) {
+            double end = e->start_time + e->duration;
+            float a = end > d->content_at
+                ? (float)((comp_now_ms() - d->content_at) /
+                          (end - d->content_at))
+                : 1.0f;
+            if (a < 0.0f) a = 0.0f;
+            if (a < 1.0f) {
+                memmove(&s->nodes[i + 2], &s->nodes[i + 1],
+                        sizeof(CompSceneNode) * (size_t)(s->count - i - 1));
+                s->nodes[i + 1] = *n;
+                s->count++;
+                n = &s->nodes[i];
+                n->use_stash = true;
+                n->no_shadow = true;
+                s->nodes[i + 1].opacity *= a;
+            }
+        }
         return;
     }
 }
@@ -144,6 +181,9 @@ static bool geometry_finished(const CompEffect *e, double now)
 
 static void geometry_destroy(CompEffect *e)
 {
+    GeometryData *d = e->data;
+    if (d && d->stash_held)
+        renderer_stash_release(e->window);
     if (e == active) {
         active = NULL;
         active_window = NULL;
@@ -213,6 +253,16 @@ static void on_event(CompWindow *w, const CompEvent *event,
     d->from = origin;
     d->to = *to;
     d->current = origin;
+    /* Only a resize has a new texture to fade to; a pure move keeps
+     * the same picture all the way. */
+    if (cfg && cfg->fade && (from->w != to->w || from->h != to->h) &&
+        renderer_window_has_stash(w)) {
+        d->fade = true;
+        d->stash_held = true;
+        renderer_stash_hold(w);
+        if (w->content_ready)
+            d->content_at = comp_now_ms();
+    }
 
     e->ops = &geometry_ops;
     e->instance = self;

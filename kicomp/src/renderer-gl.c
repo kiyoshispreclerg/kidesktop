@@ -1383,7 +1383,7 @@ static void draw_shadow(const CompOutput *o, const CompSceneNode *n,
                         const float projection[16])
 {
     CompShadowStyle st;
-    if (!shadow_program || !shadow_for_window(w, &st))
+    if (n->no_shadow || !shadow_program || !shadow_for_window(w, &st))
         return;
     if (st.opacity <= 0.0f || st.radius <= 0)
         return;

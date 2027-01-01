@@ -810,6 +810,13 @@ The first one. A window that jumps to another size or place — maximize,
 restore, half-tile, snap — slides and scales there instead of
 teleporting.
 
+With `fade = 1` (off by default), a resize also cross-fades the
+texture: once the client has painted the new size, the old picture
+fades into the new one over what is left of the animation instead of
+swapping in a single frame. The old picture is the stash already in
+VRAM, so the cost is one blended quad the size of the window for the
+rest of the effect, and nothing while it is off.
+
 Jumps smaller than `min_delta` pixels on every axis are not animated
 (default `24`): a one-pixel nudge shouldn't slide. Lower it to animate
 small jumps, e.g. a panel floating/flattening by its window gap —
