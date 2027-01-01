@@ -49,6 +49,7 @@
  * the same bookkeeping below. A flip there means no copy at all.
  */
 #include "presenter.h"
+#include "output.h"
 #include "renderer.h"
 #include "region.h"
 #include "animation.h"
@@ -80,7 +81,41 @@ typedef struct {
     uint64_t ust;               /* ...and when it was scanned out (us) */
     uint8_t mode;               /* how it landed: copy, flip, skip */
     uint8_t logged_mode;        /* X-SCALE: the last mode said in the log */
+
+    /* What each frame in flight changed, by serial. A frame the server
+     * skips never lands: in copy mode its damage never reaches the
+     * backing, and nothing else remembers it -- the area stayed stale
+     * until some unrelated full repaint. Kept so a skip can put its
+     * damage back. Bounded by the swapchain plus slack. */
+    struct { uint32_t serial; CompRegion damage; } sent[8];
+    int sent_next;
 } PresentOutput;
+
+static void remember_damage(PresentOutput *po, uint32_t serial,
+                            const CompOutput *o, const CompRegion *damage)
+{
+    CompRegion *slot = &po->sent[po->sent_next].damage;
+    po->sent[po->sent_next].serial = serial;
+    po->sent_next = (po->sent_next + 1) % 8;
+    region_clear(slot);
+    if (!damage || region_is_full(damage))
+        region_add(slot, &o->rect);
+    else
+        *slot = *damage;
+}
+
+static void redamage_skipped(PresentOutput *po, uint32_t serial)
+{
+    for (int i = 0; i < 8; i++) {
+        if (po->sent[i].serial != serial)
+            continue;
+        for (int k = 0; k < po->sent[i].damage.count; k++)
+            output_damage_rect(&po->sent[i].damage.rects[k]);
+        po->sent[i].serial = 0;
+        region_clear(&po->sent[i].damage);
+        return;
+    }
+}
 
 static bool present_init(CompOutput *o)
 {
@@ -203,6 +238,7 @@ static bool present_present(CompOutput *o, CompPresentMode mode,
         return false;
 
     if (o->source_presented) {
+        remember_damage(po, po->serial + 1, o, damage);
         if (!xscale_present_pixmap(o, pixmap, ++po->serial, damage)) {
             /* Not sent (given back for now): nobody will say idle */
             renderer_output_pixmap_idle(o, pixmap);
@@ -220,6 +256,7 @@ static bool present_present(CompOutput *o, CompPresentMode mode,
      * as it can be shown without tearing", which is what a compositor
      * driven by damage wants; a fixed cadence would be the wrong shape for
      * a screen that is idle most of the time. */
+    remember_damage(po, po->serial + 1, o, damage);
     xcb_present_pixmap(comp.conn, po->window, pixmap, ++po->serial,
                        XCB_NONE,          /* valid: the whole pixmap */
                        update,            /* update: only what changed */
@@ -314,8 +351,10 @@ static bool xscale_handle_event(xcb_generic_event_t *ev)
         }
         if (x.serial == po->serial)
             po->pending = false;
-        if (x.mode == XSCALE_MODE_SKIP)
+        if (x.mode == XSCALE_MODE_SKIP) {
+            redamage_skipped(po, x.serial);
             break;      /* never shown: nothing to measure */
+        }
         po->msc = x.msc;
         po->ust = x.ust;
         po->mode = x.mode == XSCALE_MODE_FLIP ? XCB_PRESENT_COMPLETE_MODE_FLIP
@@ -380,6 +419,8 @@ static bool present_handle_event(xcb_generic_event_t *ev)
          * buffer still the server's. */
         if (c->serial == po->serial)
             po->pending = false;
+        if (c->mode == XCB_PRESENT_COMPLETE_MODE_SKIP)
+            redamage_skipped(po, c->serial);
         po->msc = c->msc;
         po->ust = c->ust;
         po->mode = c->mode;
