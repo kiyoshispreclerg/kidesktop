@@ -43,3 +43,13 @@ estender sua funcionalidade.
 
 Mesmo sem compositor as janelas podem ter uma bela decoração com cantos
 arredondados. Painéis podem ser movidos com facilidade.
+
+![Áreas de trabalho independentes por saída...](../snapshots/kidesktop/kidesktop-per-output-desktop.gif)
+
+Cada tela pode mudar de área de trabalho independentemente, todas com o
+mesmo número total de áreas de trabalho.
+
+![E efeitos do compositor também!](../snapshots/kidesktop/kidesktop-per-output-effects.gif)
+
+O compositor separa as saídas para que cada uma tenha sua própria taxa de
+atualização, e com isso os efeitos também são desenhados por saída.

@@ -43,3 +43,13 @@ extend its functionality.
 
 Even without a compositor, windows can have a beautiful decoration with
 rounded corners. Panels can be moved with ease.
+
+![Per-output desktops...](../snapshots/kidesktop/kidesktop-per-output-desktop.gif)
+
+Each output can change to a virtual desktop independently, and all outputs
+have the same number of desktops.
+
+![And compositor effects too!](../snapshots/kidesktop/kidesktop-per-output-effects.gif)
+
+The compositor creates a separate buffer for each screen to paint in its
+refresh rate, thus effects are also drawn per-output.
