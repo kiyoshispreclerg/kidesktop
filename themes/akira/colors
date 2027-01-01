@@ -1,0 +1,25 @@
+# Akira: light theme after Akira Oono (High Score Girl) -- the purple
+# of her clothes as the accent, a near-white background with the
+# faintest pink tint, like skin/blush. Colors-only theme, same shape
+# as kiyoshi; see themes/kiyoshi/colors for what each key does.
+
+bg_active=#7c5cbf
+bg_inactive=#f0e2f2
+fg_active=#ffffff
+fg_inactive=#5a4a63
+border_active=#7c5cbf
+border_inactive=#e6d5ea
+
+font=Comic Relief
+font_size=12.5
+font_weight=bold
+title_shadow=#00000099
+title_shadow_offset=1 1
+title_center=1
+
+button_tint_scope=decoration
+button_tinting=replace
+close_button_tint=#dd4455
+
+border_radius=8
+round_maximized=0

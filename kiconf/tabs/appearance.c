@@ -407,6 +407,35 @@ static void scheme_colors(Appearance *a)
     g_free(name);
 }
 
+/* Applying a KiDesktop theme also applies the KiTheme color scheme of
+ * the same name, when one exists (themes/akira <-> colors/akira.conf):
+ * the scheme becomes color_scheme= and the kitheme.conf colors are
+ * swapped in place, keeping the user's shape/preset, then re-exported
+ * so running apps reload. No same-named scheme: nothing changes. */
+static void apply_same_named_kitheme(Appearance *a)
+{
+    if (!a->kidesktop_theme[0] || !strcmp(a->kidesktop_theme, g_loaded.kidesktop_theme))
+        return;
+    KtTheme t;
+    kt_theme_load_user(&t);
+    if (!kt_theme_load_colors(&t, a->kidesktop_theme))
+        return;
+    char path[PATH_MAX];
+    kt_user_conf_path(path, sizeof(path));
+    if (!kt_theme_save(&t, path))
+        return;
+    snprintf(a->color_scheme, sizeof(a->color_scheme), "%.63s", a->kidesktop_theme);
+    gchar *exporter = g_find_program_in_path("kitheme-export");
+    if (!exporter && g_file_test("../kitheme/export/kitheme-export", G_FILE_TEST_IS_EXECUTABLE))
+        exporter = g_strdup("../kitheme/export/kitheme-export");
+    if (exporter) {
+        gchar *argv[] = {exporter, (gchar *)"--notify", NULL};
+        g_spawn_sync(NULL, argv, NULL, G_SPAWN_STDOUT_TO_DEV_NULL | G_SPAWN_STDERR_TO_DEV_NULL,
+                     NULL, NULL, NULL, NULL, NULL, NULL);
+        g_free(exporter);
+    }
+}
+
 static void save_appearance_cb(GtkWidget *widget, gpointer data)
 {
     (void)widget;
@@ -456,6 +485,8 @@ static void save_appearance_cb(GtkWidget *widget, gpointer data)
     snprintf(a.kidesktop_theme, sizeof(a.kidesktop_theme), "%s", kitheme);
     g_free(kitheme);
 
+    apply_same_named_kitheme(&a);
+
     char path[PATH_MAX];
     resolve_path("kiconfd.conf", path, sizeof(path));
     char tmp[PATH_MAX + 8]; /* path + ".tmp" */
@@ -490,6 +521,7 @@ static void save_appearance_cb(GtkWidget *widget, gpointer data)
     if (xis_write_commit(f, tmp, path, xis_check_lines) == 0) {
         kiconf_track_applied(widget);
     }
+    memcpy(&g_loaded, &a, sizeof(a));
 
     signal_daemon("kiconfd");
 }

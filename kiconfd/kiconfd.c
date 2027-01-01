@@ -174,7 +174,7 @@
 #include "../shared/xis_safefile.h"
 #include "../shared/xis_double_click.h"
 
-#define KICONFD_VERSION "0.2.35"
+#define KICONFD_VERSION "0.2.36"
 #define LINE_MAX_LEN 512
 #define COLOR_LEN 16
 #define NAME_LEN 128
@@ -695,7 +695,8 @@ static int kitheme_installed(void)
 /* GTK3/GTK4 reload their CSS only when the theme *name* changes, and
  * kitheme-export rewrites ~/.themes/KiTheme in place. So when its gtk.css
  * changed since the last apply, the theme goes out under a second name,
- * ~/.themes/.KiTheme-reload (a symlink to KiTheme), alternating on each
+ * ~/.themes/KiTheme-reload (a real twin directory the exporter writes
+ * alongside, index.theme name matching), alternating on each
  * change: running applications reload once, with no flash through some
  * other theme on the way. */
 static const char *gtk_theme_on_wire(void)
@@ -715,13 +716,13 @@ static const char *gtk_theme_on_wire(void)
     seen = 1;
     if (!alt)
         return g_gtk3_theme;
-    char link[PATH_MAX];
-    snprintf(link, sizeof(link), "%s/.themes/." KITHEME "-reload", xdg_home());
-    if (access(link, F_OK) != 0 && symlink(KITHEME, link) != 0) {
+    char twin[PATH_MAX];
+    snprintf(twin, sizeof(twin), "%s/.themes/" KITHEME "-reload/gtk-3.0/gtk.css", xdg_home());
+    if (access(twin, F_OK) != 0) {
         alt = 0;
-        return g_gtk3_theme;
+        return g_gtk3_theme; /* exporter has not written the twin yet */
     }
-    return "." KITHEME "-reload";
+    return KITHEME "-reload";
 }
 
 /* ------------------------------------------------------------------ */

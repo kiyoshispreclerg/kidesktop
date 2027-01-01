@@ -30,6 +30,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 static int mkdirs(const char *path)
 {
@@ -933,6 +934,22 @@ int main(int argc, char **argv)
         return 1;
     int ok = write_index(dir, name) && write_gtkrc(dir, &t) && write_assets(dir, &t) &&
              write_css(dir, &t, 0) && write_css(dir, &t, 1);
+    /* The reload twin kiconfd alternates the XSETTINGS theme name to
+     * (GTK3/4 reload CSS only on a name change): a real directory whose
+     * index.theme carries its own name, not a symlink into KiTheme --
+     * a theme whose folder and index.theme names disagree is unusual
+     * enough that some applications (VS Code/Electron) close on the
+     * reload. Only for the default per-user export. */
+    if (ok && !dest && !strcmp(name, "KiTheme")) {
+        char twin[PATH_MAX + 16];
+        snprintf(twin, sizeof(twin), "%s-reload", dir);
+        struct stat st;
+        if (lstat(twin, &st) == 0 && S_ISLNK(st.st_mode))
+            unlink(twin); /* the old symlink twin */
+        if (mkdirs(twin))
+            ok = write_index(twin, "KiTheme-reload") && write_gtkrc(twin, &t) &&
+                 write_assets(twin, &t) && write_css(twin, &t, 0) && write_css(twin, &t, 1);
+    }
     if (ok && notify)
         notify_gtk2();
     return ok ? 0 : 1;
