@@ -31,7 +31,7 @@
 
 #define _GNU_SOURCE             /* ppoll */
 
-#define KICOMP_VERSION "0.4.18"
+#define KICOMP_VERSION "0.4.19"
 
 #include "../../shared/xis_i18n.h"
 

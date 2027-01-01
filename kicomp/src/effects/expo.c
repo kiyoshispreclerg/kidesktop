@@ -913,8 +913,16 @@ static void ex_apply(CompEffect *e, CompScene *s, CompOutput *o)
         for (int i = 0; i < s->count && n < MAX_SCENE_NODES; i++)
             if (!item_for(d, s->nodes[i].win) &&
                 !late_arrival(o, &s->nodes[i]) &&
-                !(s->nodes[i].win->state & COMP_STATE_MINIMIZED))
-                rebuilt[n++] = s->nodes[i];
+                !(s->nodes[i].win->state & COMP_STATE_MINIMIZED)) {
+                /* Fading with the leg, like the strip on another
+                 * monitor: kept at full opacity these showed through
+                 * the gaps between cells -- the desktop switcher's
+                 * own overlay, a launcher closing while the grid is
+                 * up -- belonging to no desktop in the grid. */
+                CompSceneNode node = s->nodes[i];
+                node.opacity *= comp_lerp(1.0f, 0.0f, spread);
+                rebuilt[n++] = node;
+            }
 
         /* Cell order, with one cell moved to the end: the desktop you are
          * going into is drawn over the others.
