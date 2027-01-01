@@ -4120,6 +4120,10 @@ msgstr ""
 msgid "%u miniaturas em cache, %s"
 msgstr ""
 
+#: tabs/thumbnails.c
+msgid "Calculando o tamanho do cache..."
+msgstr ""
+
 #: tabs/thumbnails.c:127
 #, c-format
 msgid ""

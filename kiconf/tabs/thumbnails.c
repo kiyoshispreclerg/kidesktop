@@ -22,13 +22,18 @@
 #include "../../shared/xis_thumbs_conf.h"
 #include "../../shared/xis_thumb_types.h"
 
+#include <dirent.h>
+#include <fcntl.h>
 #include <glib/gstdio.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 static GtkWidget *g_chk[4];
 static GtkWidget *g_cache_label;
+static GtkWidget *g_clear_btn;
 static GtkWidget *g_status;
 static GtkListStore *g_mime_store;
 static GtkTreeModelFilter *g_mime_filter;
@@ -49,84 +54,171 @@ static char *cache_dir(const char *sub)
     return g_build_filename(g_get_user_cache_dir(), "thumbnails", sub, NULL);
 }
 
-static void dir_size(const char *path, guint64 *bytes, guint *files)
+/* Walking the cache can mean stat()ing tens of thousands of files
+ * (and clearing it, unlinking them): far too much to do before the
+ * tab paints, and the tab is rebuilt on every visit. Both walks run
+ * in idle slices with a deadline, in the same mold as the
+ * Associacoes tab's app fill, and stop the moment the tab is left.
+ * One fstatat per file (the old walk stat()ed twice). */
+#define SLICE_US 8000
+
+static gint64 slice_deadline(void)
 {
-    GDir *dir = g_dir_open(path, 0, NULL);
-    if (!dir)
-        return;
-    const char *name;
-    while ((name = g_dir_read_name(dir))) {
-        char *child = g_build_filename(path, name, NULL);
-        if (g_file_test(child, G_FILE_TEST_IS_DIR))
-            dir_size(child, bytes, files);
-        else {
-            struct stat st;
-            if (g_stat(child, &st) == 0) {
-                *bytes += (guint64)st.st_size;
-                (*files)++;
-            }
-        }
-        g_free(child);
-    }
-    g_dir_close(dir);
+    return g_get_monotonic_time() + SLICE_US;
 }
 
-static void cache_totals(guint64 *bytes, guint *files)
-{
-    *bytes = 0;
-    *files = 0;
-    for (int i = 0; cache_subs[i]; i++) {
-        char *dir = cache_dir(cache_subs[i]);
-        dir_size(dir, bytes, files);
-        g_free(dir);
-    }
-}
-
-static void refresh_cache_label(void)
-{
+typedef struct {
+    GPtrArray *stack;   /* directory paths still to open */
+    GPtrArray *subdirs; /* clearing only: rmdir()ed at the end */
+    DIR *dir;
+    char *dir_path;
     guint64 bytes;
     guint files;
-    cache_totals(&bytes, &files);
-    char *size = g_format_size(bytes);
-    char *text = g_strdup_printf(_("%u miniaturas em cache, %s"), files, size);
+} CacheWalk;
+
+static CacheWalk g_walk;
+static guint g_walk_source;
+static int g_walk_clearing;
+static int g_cache_ready;
+static guint64 g_cache_bytes;
+static guint g_cache_files;
+
+static void walk_reset(void)
+{
+    if (g_walk.dir)
+        closedir(g_walk.dir);
+    g_free(g_walk.dir_path);
+    if (g_walk.stack)
+        g_ptr_array_free(g_walk.stack, TRUE);
+    if (g_walk.subdirs)
+        g_ptr_array_free(g_walk.subdirs, TRUE);
+    memset(&g_walk, 0, sizeof(g_walk));
+}
+
+static void show_cache_totals(void)
+{
+    char *size = g_format_size(g_cache_bytes);
+    char *text = g_strdup_printf(_("%u miniaturas em cache, %s"), g_cache_files, size);
     gtk_label_set_text(GTK_LABEL(g_cache_label), text);
     g_free(text);
     g_free(size);
 }
 
-static void dir_clear(const char *path)
+static gboolean walk_idle(gpointer data);
+
+static void start_walk(int clearing)
 {
-    GDir *dir = g_dir_open(path, 0, NULL);
-    if (!dir)
-        return;
-    const char *name;
-    while ((name = g_dir_read_name(dir))) {
-        char *child = g_build_filename(path, name, NULL);
-        if (g_file_test(child, G_FILE_TEST_IS_DIR)) {
-            dir_clear(child);
-            g_rmdir(child);
-        } else {
-            g_unlink(child);
-        }
-        g_free(child);
+    if (g_walk_source) {
+        g_source_remove(g_walk_source);
+        g_walk_source = 0;
     }
-    g_dir_close(dir);
+    walk_reset();
+    g_walk_clearing = clearing;
+    g_walk.stack = g_ptr_array_new_with_free_func(g_free);
+    g_walk.subdirs = g_ptr_array_new_with_free_func(g_free);
+    /* Pushed in reverse so the walk visits them in cache_subs order. */
+    for (int i = 2; i >= 0; i--)
+        g_ptr_array_add(g_walk.stack, cache_dir(cache_subs[i]));
+    gtk_widget_set_sensitive(g_clear_btn, FALSE);
+    if (!clearing) {
+        g_cache_ready = 0;
+        gtk_label_set_text(GTK_LABEL(g_cache_label),
+                           _("Calculando o tamanho do cache..."));
+    }
+    g_walk_source = g_idle_add(walk_idle, NULL);
+}
+
+static void walk_finish(void)
+{
+    g_walk_source = 0;
+    if (g_walk_clearing) {
+        /* Deepest first: subdirs were recorded parent before child. */
+        for (guint i = g_walk.subdirs->len; i-- > 0;)
+            g_rmdir(g_ptr_array_index(g_walk.subdirs, i));
+        walk_reset();
+        gtk_label_set_text(GTK_LABEL(g_status), _("Cache de miniaturas limpo."));
+        start_walk(0);
+        return;
+    }
+    g_cache_bytes = g_walk.bytes;
+    g_cache_files = g_walk.files;
+    g_cache_ready = 1;
+    walk_reset();
+    show_cache_totals();
+    gtk_widget_set_sensitive(g_clear_btn, TRUE);
+}
+
+static gboolean walk_idle(gpointer data)
+{
+    (void)data;
+    gint64 deadline = slice_deadline();
+    int since_check = 0;
+    for (;;) {
+        if (!g_walk.dir) {
+            if (g_walk.stack->len == 0) {
+                walk_finish();
+                return FALSE;
+            }
+            g_walk.dir_path = g_ptr_array_steal_index(
+                g_walk.stack, g_walk.stack->len - 1);
+            g_walk.dir = opendir(g_walk.dir_path);
+            if (!g_walk.dir) {
+                g_free(g_walk.dir_path);
+                g_walk.dir_path = NULL;
+            }
+            continue;
+        }
+        struct dirent *ent = readdir(g_walk.dir);
+        if (!ent) {
+            closedir(g_walk.dir);
+            g_walk.dir = NULL;
+            g_free(g_walk.dir_path);
+            g_walk.dir_path = NULL;
+            continue;
+        }
+        if (!strcmp(ent->d_name, ".") || !strcmp(ent->d_name, ".."))
+            continue;
+        int is_dir = ent->d_type == DT_DIR;
+        struct stat st;
+        int have_stat = 0;
+        if (ent->d_type == DT_UNKNOWN || ent->d_type == DT_LNK) {
+            have_stat = fstatat(dirfd(g_walk.dir), ent->d_name, &st, 0) == 0;
+            is_dir = have_stat && S_ISDIR(st.st_mode);
+        }
+        if (is_dir) {
+            char *child = g_build_filename(g_walk.dir_path, ent->d_name, NULL);
+            if (g_walk_clearing)
+                g_ptr_array_add(g_walk.subdirs, g_strdup(child));
+            g_ptr_array_add(g_walk.stack, child);
+        } else if (g_walk_clearing) {
+            unlinkat(dirfd(g_walk.dir), ent->d_name, 0);
+        } else {
+            if (!have_stat)
+                have_stat = fstatat(dirfd(g_walk.dir), ent->d_name, &st, 0) == 0;
+            if (have_stat) {
+                g_walk.bytes += (guint64)st.st_size;
+                g_walk.files++;
+            }
+        }
+        if (++since_check >= 32) {
+            since_check = 0;
+            if (g_get_monotonic_time() >= deadline)
+                return TRUE;
+        }
+    }
 }
 
 static void on_clear_cache(GtkWidget *widget, gpointer data)
 {
     (void)widget;
     (void)data;
-    guint64 bytes;
-    guint files;
-    cache_totals(&bytes, &files);
-    if (!files)
+    if (!g_cache_ready || !g_cache_files)
         return;
-    char *size = g_format_size(bytes);
+    char *size = g_format_size(g_cache_bytes);
     char *msg = g_strdup_printf(
         _("Apagar as %u miniaturas em cache (%s)? Elas serao geradas de novo "
           "quando forem necessarias. Isso nao pode ser desfeito."),
-        files, size);
+        g_cache_files, size);
     GtkWidget *dlg = gtk_message_dialog_new(NULL, GTK_DIALOG_MODAL, GTK_MESSAGE_WARNING,
                                             GTK_BUTTONS_NONE, "%s", msg);
     dialog_add_answers(dlg, GTK_BUTTONS_YES_NO);
@@ -136,13 +228,7 @@ static void on_clear_cache(GtkWidget *widget, gpointer data)
     g_free(size);
     if (resp != GTK_RESPONSE_YES)
         return;
-    for (int i = 0; cache_subs[i]; i++) {
-        char *dir = cache_dir(cache_subs[i]);
-        dir_clear(dir);
-        g_free(dir);
-    }
-    refresh_cache_label();
-    gtk_label_set_text(GTK_LABEL(g_status), _("Cache de miniaturas limpo."));
+    start_walk(1);
 }
 
 /* ---- the switches --------------------------------------------------------- */
@@ -267,12 +353,16 @@ static gboolean mime_filter_visible(GtkTreeModel *model, GtkTreeIter *iter,
     const gchar *needle = gtk_entry_get_text(GTK_ENTRY(g_mime_search));
     if (!needle || !*needle)
         return TRUE;
-    gchar *mime, *category;
-    gtk_tree_model_get(model, iter, COL_MIME, &mime, COL_CATEGORY, &category, -1);
-    gboolean visible = (mime && contains_ci(mime, needle)) ||
-                       (category && contains_ci(category, needle));
-    g_free(mime);
-    g_free(category);
+    /* Peeked, not copied: this runs per row per keystroke. */
+    GValue mime = {0}, category = {0};
+    gtk_tree_model_get_value(model, iter, COL_MIME, &mime);
+    gtk_tree_model_get_value(model, iter, COL_CATEGORY, &category);
+    const char *m = g_value_get_string(&mime);
+    const char *cat = g_value_get_string(&category);
+    gboolean visible = (m && contains_ci(m, needle)) ||
+                       (cat && contains_ci(cat, needle));
+    g_value_unset(&mime);
+    g_value_unset(&category);
     return visible;
 }
 
@@ -283,24 +373,81 @@ static void on_mime_search_changed(GtkWidget *widget, gpointer data)
     gtk_tree_model_filter_refilter(g_mime_filter);
 }
 
-static GtkWidget *build_mime_list(const XisThumbsConf *c)
+/* Enumerating the generators and inserting a row per type is also
+ * sliced in idle: the tab paints (and answers) first, rows stream
+ * in. Applying mid-fill is safe -- on_apply() reloads the file and
+ * only rewrites listed types, so a type not inserted yet keeps its
+ * saved fine state -- and a category flipped mid-fill is honored by
+ * rows inserted after it, which read the switch, not the file. */
+static XisThumbType *g_types;
+static int g_n_types, g_next_type, g_types_loaded;
+static XisThumbsConf g_mime_conf;
+static guint g_mime_source;
+
+static void mime_fill_reset(void)
 {
-    g_mime_store = gtk_list_store_new(N_COLS, G_TYPE_BOOLEAN, G_TYPE_STRING,
-                                      G_TYPE_STRING, G_TYPE_INT, G_TYPE_INT);
-    XisThumbType *types = NULL;
-    int n = xis_thumb_types_list(&types);
-    for (int i = 0; i < n; i++) {
-        int cat = category_index(types[i].mime);
+    if (g_types) {
+        xis_thumb_types_free(g_types, g_n_types);
+        g_types = NULL;
+    }
+    g_n_types = g_next_type = g_types_loaded = 0;
+    xis_thumbs_conf_free(&g_mime_conf);
+    memset(&g_mime_conf, 0, sizeof(g_mime_conf));
+}
+
+static gboolean mime_fill_idle(gpointer data)
+{
+    (void)data;
+    if (!g_types_loaded) {
+        g_n_types = xis_thumb_types_list(&g_types);
+        g_types_loaded = 1;
+    }
+    gint64 deadline = slice_deadline();
+    while (g_next_type < g_n_types) {
+        const char *mime = g_types[g_next_type].mime;
+        int cat = category_index(mime);
+        int state = xis_thumbs_conf_mime_state(&g_mime_conf, mime);
         GtkTreeIter it;
         gtk_list_store_append(g_mime_store, &it);
         gtk_list_store_set(g_mime_store, &it,
-                           COL_ON, (gboolean)xis_thumbs_conf_allows(c, types[i].mime),
-                           COL_MIME, types[i].mime,
+                           COL_ON, (gboolean)(state >= 0 ? state
+                                                          : category_checked(cat)),
+                           COL_MIME, mime,
                            COL_CATEGORY, _(category_labels[cat]),
-                           COL_STATE, xis_thumbs_conf_mime_state(c, types[i].mime),
+                           COL_STATE, state,
                            COL_CAT, cat, -1);
+        g_next_type++;
+        if ((g_next_type & 31) == 0 && g_get_monotonic_time() >= deadline)
+            return TRUE;
     }
-    xis_thumb_types_free(types, n);
+    mime_fill_reset();
+    g_mime_source = 0;
+    return FALSE;
+}
+
+/* The tab is unbuilt when left: no idle slice may touch its
+ * widgets afterwards. */
+static void on_tab_destroy(GtkWidget *widget, gpointer data)
+{
+    (void)widget;
+    (void)data;
+    if (g_mime_source) {
+        g_source_remove(g_mime_source);
+        g_mime_source = 0;
+    }
+    mime_fill_reset();
+    if (g_walk_source) {
+        g_source_remove(g_walk_source);
+        g_walk_source = 0;
+    }
+    walk_reset();
+}
+
+static GtkWidget *build_mime_list(void)
+{
+    g_mime_store = gtk_list_store_new(N_COLS, G_TYPE_BOOLEAN, G_TYPE_STRING,
+                                      G_TYPE_STRING, G_TYPE_INT, G_TYPE_INT);
+    g_mime_source = g_idle_add(mime_fill_idle, NULL);
 
     GtkTreeModel *filter = gtk_tree_model_filter_new(GTK_TREE_MODEL(g_mime_store), NULL);
     g_mime_filter = GTK_TREE_MODEL_FILTER(filter);
@@ -356,9 +503,12 @@ GtkWidget *build_thumbnails_tab(void)
     XisThumbsConf c;
     xis_thumbs_conf_load(&c, NULL);
     const int values[4] = {c.images, c.videos, c.documents, c.other};
+    /* Ownership moves to the sliced fill, which frees it. */
+    g_mime_conf = c;
 
     GtkWidget *outer = gtk_vbox_new(FALSE, 8);
     gtk_container_set_border_width(GTK_CONTAINER(outer), 12);
+    g_signal_connect(outer, "destroy", G_CALLBACK(on_tab_destroy), NULL);
 
     GtkWidget *note = gtk_label_new(
         _("Quais tipos de arquivo mostram miniatura nas listagens, em vez do "
@@ -384,9 +534,8 @@ GtkWidget *build_thumbnails_tab(void)
     gtk_box_pack_start(GTK_BOX(outer), frame_with(_("Tipos de arquivo"), types_box),
                        FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(outer),
-                       frame_with(_("Tipos individuais"), build_mime_list(&c)),
+                       frame_with(_("Tipos individuais"), build_mime_list()),
                        TRUE, TRUE, 0);
-    xis_thumbs_conf_free(&c);
     for (int i = 0; i < 4; i++)
         g_signal_connect(g_chk[i], "toggled",
                          G_CALLBACK(on_category_toggled), GINT_TO_POINTER(i));
@@ -405,12 +554,12 @@ GtkWidget *build_thumbnails_tab(void)
     g_cache_label = gtk_label_new("");
     gtk_misc_set_alignment(GTK_MISC(g_cache_label), 0.0, 0.5);
     gtk_box_pack_start(GTK_BOX(cache_box), g_cache_label, TRUE, TRUE, 0);
-    GtkWidget *clear_btn = gtk_button_new_with_label(_("Limpar cache"));
-    g_signal_connect(clear_btn, "clicked", G_CALLBACK(on_clear_cache), NULL);
-    gtk_box_pack_end(GTK_BOX(cache_box), clear_btn, FALSE, FALSE, 0);
+    g_clear_btn = gtk_button_new_with_label(_("Limpar cache"));
+    g_signal_connect(g_clear_btn, "clicked", G_CALLBACK(on_clear_cache), NULL);
+    gtk_box_pack_end(GTK_BOX(cache_box), g_clear_btn, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(outer), frame_with(_("Cache de miniaturas"), cache_box),
                        FALSE, FALSE, 0);
-    refresh_cache_label();
+    start_walk(0);
     /* The cache readout and its button act right away; they are not
      * pending edits of the switches above. */
     kiconf_track_ignore(cache_box);

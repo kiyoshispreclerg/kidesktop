@@ -4298,6 +4298,10 @@ msgstr "Mostrados na aba Calendário do xisserve"
 msgid "%u miniaturas em cache, %s"
 msgstr "%u miniaturas em cache, %s"
 
+#: tabs/thumbnails.c
+msgid "Calculando o tamanho do cache..."
+msgstr "Calculando o tamanho do cache..."
+
 #: tabs/thumbnails.c:127
 #, c-format
 msgid ""
