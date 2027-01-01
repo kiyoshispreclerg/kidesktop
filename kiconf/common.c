@@ -672,14 +672,19 @@ const char *mime_query_default(const char *mimetype, char *out, size_t outsz)
     return out;
 }
 
-static void scan_all_apps_dir(const char *dir, int is_user_dir, DesktopApp *out, int *n, int max)
+/* Accepted apps fill out[0..*n); ids of skipped entries (Hidden or
+ * not Type=Application) are parked from the end, out[max-*nshadow..
+ * max), only their id field used. A skipped higher-priority copy
+ * still wins its id (XDG precedence): a Hidden=true copy in the user
+ * dir hides the system app instead of letting it back in. */
+static void scan_all_apps_dir(const char *dir, int is_user_dir, DesktopApp *out, int *n, int *nshadow, int max)
 {
     DIR *d = opendir(dir);
     if (!d) {
         return;
     }
     struct dirent *ent;
-    while (*n < max && (ent = readdir(d))) {
+    while (*n + *nshadow < max && (ent = readdir(d))) {
         size_t len = strlen(ent->d_name);
         if (len < 9 || strcmp(ent->d_name + len - 8, ".desktop")) {
             continue;
@@ -687,6 +692,11 @@ static void scan_all_apps_dir(const char *dir, int is_user_dir, DesktopApp *out,
         for (int i = 0; i < *n; i++) {
             if (!strcmp(out[i].id, ent->d_name)) {
                 goto next; /* a higher-priority dir already provided this id */
+            }
+        }
+        for (int i = 0; i < *nshadow; i++) {
+            if (!strcmp(out[max - 1 - i].id, ent->d_name)) {
+                goto next; /* ... or hid it */
             }
         }
         {
@@ -709,10 +719,10 @@ static void scan_all_apps_dir(const char *dir, int is_user_dir, DesktopApp *out,
                 {"Terminal", terminal, sizeof(terminal), 0},
             };
             desktop_entry_get_many(path, keys, (int)(sizeof(keys) / sizeof(keys[0])));
-            if (keys[0].found && strcmp(type, "Application")) {
-                continue;
-            }
-            if (keys[1].found && !strcmp(hidden, "true")) {
+            if ((keys[0].found && strcmp(type, "Application")) ||
+                (keys[1].found && !strcmp(hidden, "true"))) {
+                snprintf(out[max - 1 - *nshadow].id, sizeof(out[0].id), "%s", ent->d_name);
+                (*nshadow)++;
                 continue;
             }
 
@@ -744,6 +754,7 @@ void session_apps_dir(char *out, size_t outsz)
 int scan_all_apps(DesktopApp *out, int max)
 {
     int n = 0;
+    int nshadow = 0;
     char userdir[512];
     const char *xdg_data = getenv("XDG_DATA_HOME");
     if (xdg_data && *xdg_data) {
@@ -751,7 +762,7 @@ int scan_all_apps(DesktopApp *out, int max)
     } else {
         snprintf(userdir, sizeof(userdir), "%s/.local/share/applications", getenv("HOME") ? getenv("HOME") : "/tmp");
     }
-    scan_all_apps_dir(userdir, 1, out, &n, max);
+    scan_all_apps_dir(userdir, 1, out, &n, &nshadow, max);
 
     char dirs[2048];
     const char *xdg_dirs = getenv("XDG_DATA_DIRS");
@@ -765,7 +776,7 @@ int scan_all_apps(DesktopApp *out, int max)
         if (!strcmp(path, sessdir)) {
             continue;
         }
-        scan_all_apps_dir(path, 0, out, &n, max);
+        scan_all_apps_dir(path, 0, out, &n, &nshadow, max);
     }
     return n;
 }

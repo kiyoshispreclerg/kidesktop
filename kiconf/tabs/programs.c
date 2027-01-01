@@ -24,7 +24,6 @@
 #include "../common.h"
 #include "../tabs.h"
 
-#include <dirent.h>
 #include <errno.h>
 #include <limits.h>
 #include <stdio.h>
@@ -61,67 +60,25 @@ static int categories_has(const char *list, const char *category)
     return 0;
 }
 
-static void scan_apps_dir(const char *dir, const char *category, CategoryApp *out, int *n, int max)
-{
-    DIR *d = opendir(dir);
-    if (!d) {
-        return;
-    }
-    struct dirent *ent;
-    while (*n < max && (ent = readdir(d))) {
-        size_t len = strlen(ent->d_name);
-        if (len < 9 || strcmp(ent->d_name + len - 8, ".desktop")) {
-            continue;
-        }
-        for (int i = 0; i < *n; i++) {
-            if (!strcmp(out[i].id, ent->d_name)) {
-                goto next; /* a higher-priority dir already listed this id */
-            }
-        }
-        {
-            char path[PATH_MAX];
-            snprintf(path, sizeof(path), "%s/%s", dir, ent->d_name);
-            char cats[1024];
-            if (!desktop_entry_get(path, "Categories", cats, sizeof(cats)) || !categories_has(cats, category)) {
-                continue;
-            }
-            char name[NAME_LEN];
-            if (!desktop_entry_get(path, "Name", name, sizeof(name))) {
-                snprintf(name, sizeof(name), "%s", ent->d_name);
-            }
-            snprintf(out[*n].id, sizeof(out[*n].id), "%s", ent->d_name);
-            snprintf(out[*n].name, sizeof(out[*n].name), "%s", name);
-            (*n)++;
-        }
-    next:;
-    }
-    closedir(d);
-}
+/* Every installed app, scanned once for the whole tab (the five
+ * category combos below used to each rescan every applications dir).
+ * scan_all_apps() applies XDG precedence -- the highest-priority copy
+ * of an id is the one listed, and only if it is a real, not Hidden,
+ * application -- so a category only ever shows the copy a launcher
+ * would actually run. */
+static DesktopApp g_all_apps[MAX_DESKTOP_APPS];
+static int g_n_all_apps;
 
-/* $XDG_DATA_HOME/applications, then each $XDG_DATA_DIRS/applications --
- * same precedence order (first found wins an id) real .desktop lookups
- * use, though for listing purposes here a duplicate id just gets skipped
- * rather than mattering which copy "won". */
 static int scan_apps_by_category(const char *category, CategoryApp *out, int max)
 {
     int n = 0;
-    char userdir[PATH_MAX];
-    const char *xdg_data = getenv("XDG_DATA_HOME");
-    if (xdg_data && *xdg_data) {
-        snprintf(userdir, sizeof(userdir), "%s/applications", xdg_data);
-    } else {
-        snprintf(userdir, sizeof(userdir), "%s/.local/share/applications", getenv("HOME") ? getenv("HOME") : "/tmp");
-    }
-    scan_apps_dir(userdir, category, out, &n, max);
-
-    char dirs[2048];
-    const char *xdg_dirs = getenv("XDG_DATA_DIRS");
-    snprintf(dirs, sizeof(dirs), "%s", (xdg_dirs && *xdg_dirs) ? xdg_dirs : "/usr/local/share:/usr/share");
-    char *save = NULL;
-    for (char *tok = strtok_r(dirs, ":", &save); tok; tok = strtok_r(NULL, ":", &save)) {
-        char path[PATH_MAX];
-        snprintf(path, sizeof(path), "%s/applications", tok);
-        scan_apps_dir(path, category, out, &n, max);
+    for (int i = 0; i < g_n_all_apps && n < max; i++) {
+        if (!categories_has(g_all_apps[i].categories, category)) {
+            continue;
+        }
+        snprintf(out[n].id, sizeof(out[n].id), "%s", g_all_apps[i].id);
+        snprintf(out[n].name, sizeof(out[n].name), "%s", g_all_apps[i].name);
+        n++;
     }
     return n;
 }
@@ -239,6 +196,7 @@ GtkWidget *build_programs_tab(void)
     gtk_container_set_border_width(GTK_CONTAINER(outer), 12);
 
     g_n_mime_rows = 0;
+    g_n_all_apps = scan_all_apps(g_all_apps, MAX_DESKTOP_APPS);
     GtkWidget *apps_table = gtk_table_new(5, 2, FALSE);
     add_mime_default_row(apps_table, 0, "Navegador:", "WebBrowser", "x-scheme-handler/http x-scheme-handler/https text/html");
     add_mime_default_row(apps_table, 1, "Gerenciador de arquivos:", "FileManager", "inode/directory");
