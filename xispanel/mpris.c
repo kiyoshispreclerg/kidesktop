@@ -10,8 +10,9 @@
  * Every dbus_* call in this file goes through a function pointer resolved
  * by dlsym(); mpris_available() gates all of them.
  *
- * Player discovery/matching polls (mpris_poll(), ~1.5s, mirroring
- * tasklist's own poll rate) rather than subscribing to DBus signals: this
+ * Player discovery/matching refreshes on demand (mpris_poll(), at most
+ * every ~1.5s and only while a tasklist tooltip is being resolved)
+ * rather than subscribing to DBus signals: this
  * avoids needing to fold libdbus-1's fd(s) into xispanel's select() loop
  * (dbus_glue-style watch/timeout callbacks, flagged as the fiddliest part
  * of DBus integration in the original phased plan) for a feature that
@@ -25,6 +26,7 @@
 
 #include <dlfcn.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define MPRIS_POLL_MS 1500
@@ -307,6 +309,16 @@ int mpris_find_for_pid(unsigned long pid, char *out_busname, size_t bufsz, int *
     if (pid == 0) {
         return 0;
     }
+    /* On demand, not from the main loop: this cache only feeds the
+     * tasklist tooltip, so refreshing it every MPRIS_POLL_MS around
+     * the clock -- ListNames plus two calls per player, forever, even
+     * with no tooltip anywhere near the panel -- was pure idle cost.
+     * A hover refreshes at most once per poll interval, same freshness
+     * the tooltip had before; no hover, no bus traffic at all. */
+    const char *off = getenv("XISPANEL_DISABLE_MPRIS");
+    if (off && off[0] && strcmp(off, "0") != 0)
+        return 0;
+    mpris_poll(now_ms());
     for (int i = 0; i < g_n_players; i++) {
         if (g_players[i].pid == pid) {
             snprintf(out_busname, bufsz, "%s", g_players[i].busname);

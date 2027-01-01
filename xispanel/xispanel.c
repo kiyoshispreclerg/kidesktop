@@ -102,7 +102,7 @@
 #include <unistd.h>
 #include "../shared/xis_safefile.h"
 
-#define XISPANEL_VERSION "0.9.9"
+#define XISPANEL_VERSION "0.9.10"
 #define MAX_PANELS 8
 #define LINE_MAX_LEN 2048
 /* 128KB, not 4KB: GET_NOTIFICATIONS can hand back up to NOTIFD_MAX (50)
@@ -7456,7 +7456,7 @@ static int run_as_daemon(const char *sockpath)
             }
         }
 
-        /* mpris_poll()/sni_poll()/notifd_poll() are only actually called
+        /* sni_poll()/notifd_poll() are only actually called
          * once per select() wake, on whatever cadence *this* loop wakes
          * up at -- they don't get their own timer the way widget ticks
          * do. If nothing above scheduled a wake (no widget with its own
@@ -7743,9 +7743,6 @@ static int run_as_daemon(const char *sockpath)
         toast_tick(now);
         launchfx_tick(now);
         xdnd_tick(now);
-        if (!disable_mpris) {
-            mpris_poll(now);
-        }
         /* mpris feeds tooltips only (no widget paints it), so it doesn't
          * mark panels dirty. sni feeds the tray widget's paint, so a
          * change there does -- and since any panel could host a tray
