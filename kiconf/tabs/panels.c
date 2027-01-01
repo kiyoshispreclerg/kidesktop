@@ -632,7 +632,6 @@ static const WidgetField CLIPBOARD_FIELDS[] = {
 static const WidgetField LOCKKEYS_FIELDS[] = {
     WF_STR("keys", "Teclas mostradas (caps,num)", "caps,num"),
     WF_STR("urgent", "Teclas que sobem pra barra via inline=urgent (caps,num ou none)", "caps"),
-    WF_INT("interval", "Intervalo de leitura (ms)", "250", 50, 5000),
 };
 static const WidgetField NOTIF_FIELDS[] = {
     WF_ENUM("corner", "Canto dos alertas (toast)", "bottom-right", NOTIF_CORNER_OPTS),

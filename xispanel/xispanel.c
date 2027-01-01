@@ -74,6 +74,7 @@
 #include <X11/Xutil.h>
 #include <X11/extensions/Xfixes.h>
 #include <X11/extensions/Xrandr.h>
+#include <X11/XKBlib.h>
 #include <X11/extensions/shape.h>
 
 #include <cairo/cairo-ft.h>
@@ -102,7 +103,7 @@
 #include <unistd.h>
 #include "../shared/xis_safefile.h"
 
-#define XISPANEL_VERSION "0.9.11"
+#define XISPANEL_VERSION "0.9.12"
 #define MAX_PANELS 8
 #define LINE_MAX_LEN 2048
 /* 128KB, not 4KB: GET_NOTIFICATIONS can hand back up to NOTIFD_MAX (50)
@@ -130,6 +131,7 @@ char g_icon_theme[128];  /* same -- THEME's icon_theme=, passed to shared/xis_ic
 static int g_force_shape_corners = 0;
 
 static int g_rr_event_base;
+static int g_xkb_event_base = -1;
 /* A scale/mode change arrives as a burst of RRScreenChangeNotify (CRTC
  * transform, screen size, per output); reloading on each one destroyed and
  * recreated the dock window several times, and the WM refitted maximized
@@ -7247,6 +7249,20 @@ static int run_as_daemon(const char *sockpath)
         XRRSelectInput(g_dpy, g_root, RRScreenChangeNotifyMask);
     }
 
+    /* Lock-key state changes (Caps/Num) as events, so the lockkeys
+     * widget does not have to poll XkbGetState() four times a second:
+     * XkbStateNotify re-polls the ticking widgets, same as a WM
+     * property change, and the widget's own tick is just a fallback. */
+    {
+        int xkb_opcode, xkb_error, xkb_major = XkbMajorVersion, xkb_minor = XkbMinorVersion;
+        if (XkbQueryExtension(g_dpy, &xkb_opcode, &g_xkb_event_base, &xkb_error, &xkb_major, &xkb_minor)) {
+            XkbSelectEventDetails(g_dpy, XkbUseCoreKbd, XkbStateNotify,
+                                  XkbModifierStateMask, XkbModifierStateMask);
+        } else {
+            g_xkb_event_base = -1;
+        }
+    }
+
     unlink(sockpath);
     int listenfd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
     struct sockaddr_un addr;
@@ -7562,6 +7578,10 @@ static int run_as_daemon(const char *sockpath)
                     /* a raw press seen for the open container -- see container_watch_event() */
                 } else if (edge_catcher_filter(&ev)) {
                     /* catcher <-> bar crossing -- see edge_catcher_filter() */
+                } else if (g_xkb_event_base >= 0 && ev.type == g_xkb_event_base) {
+                    /* lock-key/modifier state changed -- see the
+                     * XkbSelectEventDetails() at startup */
+                    schedule_widget_repoll(now_ms());
                 } else if (g_rr_event_base >= 0 && ev.type == g_rr_event_base + RRScreenChangeNotify) {
                     XRRUpdateConfiguration(&ev);
                     g_rr_reload_due = now_ms() + RR_RELOAD_SETTLE_MS;

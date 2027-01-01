@@ -15,8 +15,9 @@
  *
  * State comes from XkbGetState()'s locked modifiers (LockMask = Caps,
  * Mod2Mask = Num -- the layout every XKB keymap the distros ship uses),
- * polled every interval= ms (default 250): one cheap round trip, and the
- * widget only reports a change when a key actually flipped.
+ * refreshed on XkbStateNotify (see xispanel.c), with a slow fallback
+ * poll in case an event is missed; the widget only reports a change
+ * when a key actually flipped.
  */
 #include "../xispanel.h"
 
@@ -29,8 +30,12 @@
 
 typedef enum { LK_CAPS, LK_NUM, LK_COUNT } LockKey;
 
-#define LOCKKEYS_DEFAULT_INTERVAL_MS 250
-#define LOCKKEYS_MIN_INTERVAL_MS 50
+/* Fallback only: modifier changes arrive as XkbStateNotify and
+ * re-poll immediately (xispanel.c), so this just bounds staleness
+ * if an event is ever missed. Not configurable anymore -- an old
+ * interval= in the config is ignored, so a config written when the
+ * poll was the only mechanism does not keep the fast poll alive. */
+#define LOCKKEYS_FALLBACK_MS 5000
 
 static const struct {
     const char *name;
@@ -84,10 +89,7 @@ static int lockkeys_init(PanelWidget *w)
     lp->shown = kv_get(w->config_kv, "keys", buf, sizeof(buf)) ? parse_keys(buf) : (1u << LK_CAPS) | (1u << LK_NUM);
     lp->urgent = kv_get(w->config_kv, "urgent", buf, sizeof(buf)) ? parse_keys(buf) : (1u << LK_CAPS);
     lp->shown |= lp->urgent;
-    lp->interval_ms = kv_get_int(w->config_kv, "interval", LOCKKEYS_DEFAULT_INTERVAL_MS);
-    if (lp->interval_ms < LOCKKEYS_MIN_INTERVAL_MS) {
-        lp->interval_ms = LOCKKEYS_MIN_INTERVAL_MS;
-    }
+    lp->interval_ms = LOCKKEYS_FALLBACK_MS;
     lp->locked = read_locked();
     w->next_tick_ms = now_ms();
     return 0;
