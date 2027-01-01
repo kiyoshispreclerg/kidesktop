@@ -526,17 +526,19 @@ void fprintf_double(FILE *f, const char *key, double val, int digits)
 
 /* ---- .desktop files ---------------------------------------------------- */
 
-int desktop_entry_get(const char *path, const char *key, char *out, size_t outsz)
+int desktop_entry_get_many(const char *path, DesktopEntryKey *keys, int nkeys)
 {
+    for (int i = 0; i < nkeys; i++) {
+        keys[i].found = 0;
+    }
     FILE *f = fopen(path, "r");
     if (!f) {
         return 0;
     }
     int in_entry = 0;
-    int found = 0;
-    size_t keylen = strlen(key);
+    int remaining = nkeys;
     char line[1024];
-    while (!found && fgets(line, sizeof(line), f)) {
+    while (remaining > 0 && fgets(line, sizeof(line), f)) {
         char *l = trim(line);
         if (l[0] == '[') {
             in_entry = !strcmp(l, "[Desktop Entry]");
@@ -551,13 +553,23 @@ int desktop_entry_get(const char *path, const char *key, char *out, size_t outsz
         }
         *eq = '\0';
         char *k = trim(l);
-        if (strlen(k) == keylen && !strcmp(k, key)) {
-            snprintf(out, outsz, "%s", trim(eq + 1));
-            found = 1;
+        size_t klen = strlen(k);
+        for (int i = 0; i < nkeys; i++) {
+            if (!keys[i].found && strlen(keys[i].key) == klen && !strcmp(k, keys[i].key)) {
+                snprintf(keys[i].out, keys[i].outsz, "%s", trim(eq + 1));
+                keys[i].found = 1;
+                remaining--;
+            }
         }
     }
     fclose(f);
-    return found;
+    return nkeys - remaining;
+}
+
+int desktop_entry_get(const char *path, const char *key, char *out, size_t outsz)
+{
+    DesktopEntryKey k = {key, out, outsz, 0};
+    return desktop_entry_get_many(path, &k, 1);
 }
 
 void desktop_entry_set_key(const char *path, const char *key, const char *value)
@@ -680,28 +692,37 @@ static void scan_all_apps_dir(const char *dir, int is_user_dir, DesktopApp *out,
         {
             char path[512];
             snprintf(path, sizeof(path), "%s/%s", dir, ent->d_name);
-            char buf[16];
-            if (desktop_entry_get(path, "Type", buf, sizeof(buf)) && strcmp(buf, "Application")) {
-                continue;
-            }
-            if (desktop_entry_get(path, "Hidden", buf, sizeof(buf)) && !strcmp(buf, "true")) {
-                continue;
-            }
 
             DesktopApp *a = &out[*n];
             memset(a, 0, sizeof(*a));
+            char type[16], hidden[16], nodisplay[16], terminal[16];
+            DesktopEntryKey keys[] = {
+                {"Type", type, sizeof(type), 0},
+                {"Hidden", hidden, sizeof(hidden), 0},
+                {"Name", a->name, sizeof(a->name), 0},
+                {"Comment", a->comment, sizeof(a->comment), 0},
+                {"Icon", a->icon, sizeof(a->icon), 0},
+                {"Exec", a->exec, sizeof(a->exec), 0},
+                {"Categories", a->categories, sizeof(a->categories), 0},
+                {"MimeType", a->mimetypes, sizeof(a->mimetypes), 0},
+                {"NoDisplay", nodisplay, sizeof(nodisplay), 0},
+                {"Terminal", terminal, sizeof(terminal), 0},
+            };
+            desktop_entry_get_many(path, keys, (int)(sizeof(keys) / sizeof(keys[0])));
+            if (keys[0].found && strcmp(type, "Application")) {
+                continue;
+            }
+            if (keys[1].found && !strcmp(hidden, "true")) {
+                continue;
+            }
+
             snprintf(a->path, sizeof(a->path), "%s", path);
             snprintf(a->id, sizeof(a->id), "%s", ent->d_name);
-            if (!desktop_entry_get(path, "Name", a->name, sizeof(a->name))) {
+            if (!keys[2].found) {
                 snprintf(a->name, sizeof(a->name), "%s", ent->d_name);
             }
-            desktop_entry_get(path, "Comment", a->comment, sizeof(a->comment));
-            desktop_entry_get(path, "Icon", a->icon, sizeof(a->icon));
-            desktop_entry_get(path, "Exec", a->exec, sizeof(a->exec));
-            desktop_entry_get(path, "Categories", a->categories, sizeof(a->categories));
-            desktop_entry_get(path, "MimeType", a->mimetypes, sizeof(a->mimetypes));
-            a->nodisplay = desktop_entry_get(path, "NoDisplay", buf, sizeof(buf)) && !strcmp(buf, "true");
-            a->terminal = desktop_entry_get(path, "Terminal", buf, sizeof(buf)) && !strcmp(buf, "true");
+            a->nodisplay = keys[8].found && !strcmp(nodisplay, "true");
+            a->terminal = keys[9].found && !strcmp(terminal, "true");
             a->is_user = is_user_dir;
             (*n)++;
         }

@@ -271,8 +271,11 @@ static void session_get(const DesktopApp *app, char *env, char *args)
     env[0] = args[0] = '\0';
     char path[512];
     if (session_path(app, path, sizeof(path))) {
-        desktop_entry_get(path, "X-KiDesktop-Env", env, SESSION_VAL_LEN);
-        desktop_entry_get(path, "X-KiDesktop-Args", args, SESSION_VAL_LEN);
+        DesktopEntryKey keys[] = {
+            {"X-KiDesktop-Env", env, SESSION_VAL_LEN, 0},
+            {"X-KiDesktop-Args", args, SESSION_VAL_LEN, 0},
+        };
+        desktop_entry_get_many(path, keys, 2);
     }
 }
 

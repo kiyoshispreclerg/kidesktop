@@ -146,6 +146,23 @@ void fprintf_double(FILE *f, const char *key, double val, int digits);
  * kisession itself will see. Returns 1 and fills `out` if found. */
 int desktop_entry_get(const char *path, const char *key, char *out, size_t outsz);
 
+/* One key to collect with desktop_entry_get_many(): `out`/`outsz` as in
+ * desktop_entry_get(), `found` set to 1 when the key was present. */
+typedef struct {
+    const char *key;
+    char *out;
+    size_t outsz;
+    int found;
+} DesktopEntryKey;
+
+/* desktop_entry_get() for several keys in a single pass over the file:
+ * same semantics per key (only [Desktop Entry], exact unlocalized key,
+ * first occurrence wins, same truncation), but the file is opened once
+ * instead of once per key -- scan_all_apps() collects ten keys per app
+ * and runs on every visit to the tabs that list apps. Returns how many
+ * of the `nkeys` keys were found. */
+int desktop_entry_get_many(const char *path, DesktopEntryKey *keys, int nkeys);
+
 /* Sets (value non-NULL) or removes (value NULL) one key inside a
  * .desktop file's [Desktop Entry] group, touching nothing else in the
  * file -- other keys, other groups (a "[Desktop Action ...]" the user
