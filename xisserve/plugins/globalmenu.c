@@ -189,6 +189,73 @@ gboolean xisserve_window_appmenu(unsigned long window, char *busname, size_t bn_
     return busname[0] && objpath[0];
 }
 
+/* The fetched tree, cached: dbusmenu_fetch() is blocking D-Bus on the
+ * UI thread -- AboutToShow + GetLayout, plus one more pair per lazy
+ * submenu (Electron-style servers populate those only on their own
+ * AboutToShow), each call allowed 200ms. Paid on every keystroke, that
+ * was the first-search freeze over an appmenu app: the first query
+ * could spend hundreds of ms in round trips (and a dead/slow app the
+ * full timeout, every keystroke), while the tree itself barely changes
+ * while the launcher is up. So fetch once, filter in memory per
+ * keystroke, and refetch only when the target menu changed or the
+ * cache aged out. A failed fetch is cached too (n <= 0), so a dead app
+ * costs one timeout pair per TTL, not one per keystroke. The TTL also
+ * bounds how stale enabled/labels can get across opens. */
+#define MENU_CACHE_TTL_US (30 * G_USEC_PER_SEC)
+static DbusMenuItem g_cache_items[DBUSMENU_MAX_ITEMS];
+static int g_cache_ids[DBUSMENU_MAX_ITEMS];
+static int g_cache_depths[DBUSMENU_MAX_ITEMS];
+static int g_cache_n;
+static char g_cache_busname[128];
+static char g_cache_objpath[128];
+static gint64 g_cache_at_us;
+
+static gboolean menu_cache_fresh(const char *busname, const char *objpath)
+{
+    return g_cache_at_us && !strcmp(g_cache_busname, busname) && !strcmp(g_cache_objpath, objpath) &&
+           g_get_monotonic_time() - g_cache_at_us < MENU_CACHE_TTL_US;
+}
+
+/* Fetches into the cache unless it already holds this menu fresh.
+ * Returns the item count (<= 0: no menu / fetch failed, cached). */
+static int menu_cache_ensure(const char *busname, const char *objpath)
+{
+    if (menu_cache_fresh(busname, objpath))
+        return g_cache_n;
+    if (g_cache_n > 0)
+        dbusmenu_free_item_icons(g_cache_items, g_cache_n);
+    g_cache_n = dbusmenu_fetch(busname, objpath, 0, -1, g_cache_items, g_cache_ids, g_cache_depths,
+                               DBUSMENU_MAX_ITEMS);
+    g_strlcpy(g_cache_busname, busname, sizeof(g_cache_busname));
+    g_strlcpy(g_cache_objpath, objpath, sizeof(g_cache_objpath));
+    g_cache_at_us = g_get_monotonic_time();
+    return g_cache_n;
+}
+
+/* Warm on launcher show, from idle: the fetch is blocking D-Bus and
+ * cannot be sliced, so the best place for it is after the window is up
+ * and before the first keystroke -- the same reasoning as the kistory
+ * warm, minus the slicing. If the user types before this idle runs,
+ * the search below fetches synchronously instead (today's behavior)
+ * and this becomes a no-op on the fresh cache. */
+static gboolean menu_warm_idle(gpointer data)
+{
+    (void)data;
+    char busname[128] = "", objpath[128] = "";
+    if (xisserve_window_appmenu(xisserve_target_window(), busname, sizeof(busname), objpath, sizeof(objpath)))
+        menu_cache_ensure(busname, objpath);
+    return FALSE;
+}
+
+void plugin_globalmenu_warm(void)
+{
+    char busname[128] = "", objpath[128] = "";
+    if (!xisserve_window_appmenu(xisserve_target_window(), busname, sizeof(busname), objpath, sizeof(objpath)))
+        return;
+    if (!menu_cache_fresh(busname, objpath))
+        g_idle_add(menu_warm_idle, NULL);
+}
+
 void plugin_globalmenu_search(const char *query, GPtrArray *results)
 {
     if (!query || !*query) return;
@@ -196,13 +263,10 @@ void plugin_globalmenu_search(const char *query, GPtrArray *results)
     char busname[128] = "", objpath[128] = "";
     if (!xisserve_window_appmenu(xisserve_target_window(), busname, sizeof(busname), objpath, sizeof(objpath))) return;
 
-    /* static: DBUSMENU_MAX_ITEMS DbusMenuItems (128-byte label each) is
-     * a little large for a comfortable stack frame called on every
-     * keystroke -- same reasoning as dbusmenu.c's own icon_data buffer. */
-    static DbusMenuItem items[DBUSMENU_MAX_ITEMS];
-    static int ids[DBUSMENU_MAX_ITEMS];
-    static int depths[DBUSMENU_MAX_ITEMS];
-    int n = dbusmenu_fetch(busname, objpath, 0, -1, items, ids, depths, DBUSMENU_MAX_ITEMS);
+    DbusMenuItem *items = g_cache_items;
+    int *ids = g_cache_ids;
+    int *depths = g_cache_depths;
+    int n = menu_cache_ensure(busname, objpath);
     if (n <= 0) return;
 
     gchar *ql = g_utf8_casefold(query, -1);
@@ -237,5 +301,5 @@ void plugin_globalmenu_search(const char *query, GPtrArray *results)
         g_ptr_array_add(results, e);
     }
     g_free(ql);
-    dbusmenu_free_item_icons(items, n);
+    /* items/icons belong to the cache now -- freed on refetch. */
 }

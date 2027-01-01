@@ -148,6 +148,12 @@ gboolean xisserve_window_appmenu(unsigned long window, char *busname, size_t bn_
 int appmenu_run(unsigned long window, int x, int y);
 void plugin_globalmenu_search(const char *query, GPtrArray *results);
 
+/* plugins/globalmenu.c: fetch the target window's menu tree into its
+ * cache from idle (launcher shown), so the first search keystroke
+ * filters in memory instead of paying blocking D-Bus round trips.
+ * No-op when the target exports no menu or the cache is fresh. */
+void plugin_globalmenu_warm(void);
+
 /* --question mode: a Zenity-style question popup, entirely outside the
  * launcher's singleton/control-socket machinery (like --menu above, so
  * any number of instances can be up at once). `argv`/`argc` are handed

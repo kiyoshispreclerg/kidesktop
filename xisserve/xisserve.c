@@ -61,7 +61,7 @@
 #include "../shared/xis_direction.h"
 #include "../shared/xis_safefile.h"
 
-#define XISSERVE_VERSION "0.2.40"
+#define XISSERVE_VERSION "0.2.41"
 
 #define WIN_WIDTH 520
 #define WIN_HEIGHT 460
@@ -3173,6 +3173,13 @@ static gboolean on_window_configure(GtkWidget *w, GdkEventConfigure *ev, gpointe
     return FALSE;
 }
 
+static gboolean warm_recent_xbel_idle(gpointer data)
+{
+    (void)data;
+    xisserve_load_recent_xbel();
+    return FALSE;
+}
+
 static void show_launcher(void)
 {
     if (g_hovered_cat_path) {
@@ -3195,9 +3202,19 @@ static void show_launcher(void)
         /* Start the kistory log's sliced parse now, while the user is
          * still looking at the favorites, instead of on the first
          * search keystroke it can answer. */
-        for (int i = 0; i < N_SEARCH_PLUGINS; i++)
-            if (g_plugin_enabled[i] && !strcmp(kSearchPlugins[i].name, "kistory"))
+        for (int i = 0; i < N_SEARCH_PLUGINS; i++) {
+            if (!g_plugin_enabled[i]) continue;
+            if (!strcmp(kSearchPlugins[i].name, "kistory"))
                 plugin_kistory_warm();
+            else if (!strcmp(kSearchPlugins[i].name, "globalmenu"))
+                plugin_globalmenu_warm();
+        }
+        /* Same idea for recently-used.xbel: its first parse (stat per
+         * bookmark) otherwise lands on the first search keystroke --
+         * measured ~20ms at 2000 bookmarks, once per daemon. From
+         * idle, after the window is up; the cache makes later shows
+         * a stat. */
+        g_idle_add(warm_recent_xbel_idle, NULL);
         rescan_apps();
         gtk_entry_set_text(GTK_ENTRY(g_entry), "");
         snprintf(g_selected_category, sizeof(g_selected_category), "favorites");
