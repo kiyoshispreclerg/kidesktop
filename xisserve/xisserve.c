@@ -61,7 +61,7 @@
 #include "../shared/xis_direction.h"
 #include "../shared/xis_safefile.h"
 
-#define XISSERVE_VERSION "0.2.42"
+#define XISSERVE_VERSION "0.2.43"
 
 #define WIN_WIDTH 520
 #define WIN_HEIGHT 460
@@ -3180,6 +3180,31 @@ static gboolean warm_recent_xbel_idle(gpointer data)
     return FALSE;
 }
 
+/* Resolve the favorites' icons before the window is presented, so the
+ * first open of the daemon's life does not show names first and icons
+ * trickling in over the next frames. Favorites are the first thing on
+ * screen and there are only a handful, so paying their resolve cost
+ * up front (a few ms each, disk-cached after the first session) is
+ * cheaper than the blank-icon flash; everything else still fills in
+ * progressively via the IconJob. Later opens hit the in-memory cache
+ * and this is a walk over the favorites list. */
+static void prewarm_favorite_icons(void)
+{
+    if (!g_apps || !g_favorites_order)
+        return;
+    for (guint f = 0; f < g_favorites_order->len; f++) {
+        const char *id = g_ptr_array_index(g_favorites_order, f);
+        for (guint i = 0; i < g_apps->len; i++) {
+            ResultEntry *e = g_ptr_array_index(g_apps, i);
+            if (strcmp(e->id, id) == 0) {
+                if (!e->icon && e->icon_spec[0])
+                    e->icon = xisserve_resolve_icon(e->icon_spec, XISSERVE_ICON_PX);
+                break;
+            }
+        }
+    }
+}
+
 static void show_launcher(void)
 {
     if (g_hovered_cat_path) {
@@ -3216,6 +3241,7 @@ static void show_launcher(void)
          * a stat. */
         g_idle_add(warm_recent_xbel_idle, NULL);
         rescan_apps();
+        prewarm_favorite_icons();
         gtk_entry_set_text(GTK_ENTRY(g_entry), "");
         snprintf(g_selected_category, sizeof(g_selected_category), "favorites");
 
