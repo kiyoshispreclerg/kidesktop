@@ -2081,6 +2081,7 @@ int storage_refresh(void);
 int storage_events_fds(fd_set *rfds, fd_set *efds, int maxfd);
 uint64_t storage_events_next_wake_ms(void);
 void storage_events_poll(uint64_t now, const fd_set *rfds, const fd_set *efds);
+extern unsigned long g_dbg_prop_reads; /* XISPANEL_DEBUG_WAKES counter, ewmh.c */
 
 /* ---- live window thumbnails: XComposite, no libpulse-style dlopen (thumb.c) ----
  *

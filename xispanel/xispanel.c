@@ -2929,6 +2929,14 @@ void panel_foreach(void (*cb)(Panel *p, void *ctx), void *ctx)
 /* clip: repaint (and blit) only the rectangle a hover change dirtied --
  * panel_paint_content() redraws everything from scratch, so the pixels
  * inside come out exactly as a full repaint would leave them. */
+/* XISPANEL_DEBUG_WAKES instrumentation: per-second counters printed
+ * to stderr from the main loop. Zero cost beyond increments when the
+ * env var is unset. */
+static unsigned long g_dbg_iters, g_dbg_repolls, g_dbg_ticks, g_dbg_repaints;
+static int g_dbg_wakes;
+static uint64_t g_dbg_last_report_ms;
+static unsigned long g_dbg_last_prop_reads;
+
 static void panel_repaint_clip(Panel *p, int clip)
 {
     if (!p->cr || !p->buf_cr) {
@@ -3013,6 +3021,7 @@ static void panel_repaint_clip(Panel *p, int clip)
 
 static void panel_repaint(Panel *p)
 {
+    g_dbg_repaints++;
     panel_repaint_clip(p, 0);
 }
 
@@ -7167,6 +7176,7 @@ void panel_dnd_leave(Panel *p)
  * next_tick_ms already feeds the main loop's soonest-wake computation. */
 static void schedule_widget_repoll(uint64_t at_ms)
 {
+    g_dbg_repolls++;
     for (int i = 0; i < MAX_PANELS; i++) {
         if (!g_panels[i].in_use) {
             continue;
@@ -7201,6 +7211,7 @@ static int run_as_daemon(const char *sockpath)
     int disable_sni = env_flag("XISPANEL_DISABLE_SNI");
     int disable_mpris = env_flag("XISPANEL_DISABLE_MPRIS");
     int disable_notifd = env_flag("XISPANEL_DISABLE_NOTIFD");
+    g_dbg_wakes = env_flag("XISPANEL_DEBUG_WAKES");
     if (disable_ewmh_watch || disable_modtap || disable_sni || disable_mpris || disable_notifd) {
         fprintf(stderr,
                 "xispanel: debug subsystem disable flags active:%s%s%s%s%s\n",
@@ -7833,6 +7844,16 @@ static int run_as_daemon(const char *sockpath)
             schedule_widget_repoll(now);
         }
         storage_events_poll(now, r > 0 ? &rfds : NULL, r > 0 ? &efds : NULL);
+        g_dbg_iters++;
+        if (g_dbg_wakes && now - g_dbg_last_report_ms >= 1000) {
+            fprintf(stderr,
+                    "xispanel wakes/s: iters=%lu repolls=%lu ticks=%lu repaints=%lu prop_reads=%lu\n",
+                    g_dbg_iters, g_dbg_repolls, g_dbg_ticks, g_dbg_repaints,
+                    g_dbg_prop_reads - g_dbg_last_prop_reads);
+            g_dbg_iters = g_dbg_repolls = g_dbg_ticks = g_dbg_repaints = 0;
+            g_dbg_last_prop_reads = g_dbg_prop_reads;
+            g_dbg_last_report_ms = now;
+        }
         for (int i = 0; i < MAX_PANELS; i++) {
             Panel *p = &g_panels[i];
             if (!p->in_use) {
@@ -7845,6 +7866,7 @@ static int run_as_daemon(const char *sockpath)
             for (int j = 0; j < p->n_widgets; j++) {
                 PanelWidget *w = &p->widgets[j];
                 if (w->next_tick_ms != 0 && now >= w->next_tick_ms && w->ops->on_tick) {
+                    g_dbg_ticks++;
                     if (w->ops->on_tick(w, now)) {
                         w->panel->dirty = 1; /* the bar it's inlined on, if it is */
                     }

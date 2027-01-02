@@ -20,6 +20,11 @@
 #include <string.h>
 #include <unistd.h>
 
+/* XISPANEL_DEBUG_WAKES instrumentation: count property round-trips.
+ * The parenthesized name keeps the macro from recursing. */
+unsigned long g_dbg_prop_reads;
+#define XGetWindowProperty(...) (g_dbg_prop_reads++, (XGetWindowProperty)(__VA_ARGS__))
+
 Atom g_atom_wm_window_type;
 Atom g_atom_wm_window_type_dock;
 Atom g_atom_wm_window_type_popup_menu;
