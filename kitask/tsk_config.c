@@ -113,6 +113,7 @@ void tsk_config_load(TskConfig *c)
     memset(c, 0, sizeof(*c));
     c->list_interval = 2.0;
     c->graph_interval = 1.0;
+    c->cpu_average = 10.0;
     c->show_graphs = TRUE;
     c->graph_height = 80;
     c->graphs_per_row = 4;
@@ -143,6 +144,8 @@ void tsk_config_load(TskConfig *c)
                 c->list_interval = CLAMP(g_ascii_strtod(val, NULL), 0.25, 60);
             else if (!strcmp(key, "graph_interval"))
                 c->graph_interval = CLAMP(g_ascii_strtod(val, NULL), 0.1, 60);
+            else if (!strcmp(key, "cpu_average"))
+                c->cpu_average = CLAMP(g_ascii_strtod(val, NULL), 0, 120);
             else if (!strcmp(key, "show_graphs"))
                 c->show_graphs = atoi(val) != 0;
             else if (!strcmp(key, "graph_height"))
@@ -203,6 +206,8 @@ void tsk_config_save(const TskConfig *c)
     put_num(s, c->list_interval);
     g_string_append(s, "\ngraph_interval = ");
     put_num(s, c->graph_interval);
+    g_string_append(s, "\ncpu_average = ");
+    put_num(s, c->cpu_average);
     g_string_append_printf(s, "\nshow_graphs = %d\ngraph_height = %d\ngraphs_per_row = %d\n", c->show_graphs,
                            c->graph_height, c->graphs_per_row);
     g_string_append_printf(s, "confirm_signals = %d\nhide_kernel_threads = %d\n", c->confirm_signals,

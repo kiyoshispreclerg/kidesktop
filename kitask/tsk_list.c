@@ -182,7 +182,9 @@ static void cell_data(GtkTreeViewColumn *col, GtkCellRenderer *cell, GtkTreeMode
     char *s = NULL;
     switch (ci->d.fmt) {
     case TSK_FMT_PCT:
-        s = g_strdup_printf("%.1f", v);
+        /* Two decimals below 10%: idle processes live at 0.1-1% and
+         * one decimal hides exactly the range worth reporting. */
+        s = g_strdup_printf(v < 10 ? "%.2f" : "%.1f", v);
         break;
     case TSK_FMT_BYTES:
         s = tsk_fmt_bytes(v);

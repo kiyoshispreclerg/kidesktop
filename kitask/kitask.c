@@ -101,7 +101,7 @@ static void update_status(TskApp *app)
 
 static void refresh_list(TskApp *app)
 {
-    tsk_procs_sample(&app->procs, tsk_list_need(app));
+    tsk_procs_sample(&app->procs, tsk_list_need(app), app->cfg.cpu_average);
     tsk_list_update(app);
     update_status(app);
 }

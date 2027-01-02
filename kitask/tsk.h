@@ -5,7 +5,7 @@
 #include <gtk/gtk.h>
 #include <sys/types.h>
 
-#define KITASK_VERSION "0.1.12"
+#define KITASK_VERSION "0.1.14"
 
 /* ---- what a refresh has to read (tsk_proc.c) -------------------------------
  * The cheap /proc files are always read; each flag below costs extra work per
@@ -30,7 +30,13 @@ typedef struct {
     char comm[32];
     char *name;                 /* comm, or argv[0]'s base name when comm is cut */
     char *cmdline;              /* argv joined by spaces; "[comm]" for kernel threads */
-    double cpu;                 /* % of one core over the last interval */
+    double cpu;                 /* % of one core, averaged over ~10s (see tsk_proc.c) */
+    /* (time, ticks) ring for the cpu average: /proc ticks are 10ms
+     * units, so over a 2s refresh one tick is already 0.5% of a core
+     * and idle processes quantize to 0 / 0.5 / 1.0. Averaging over
+     * ~10s gives 0.1% steps. */
+    struct { gint64 time; unsigned long long ticks; } cpu_hist[64];
+    int cpu_hist_n, cpu_hist_pos;
     double vsize, rss, shared;  /* bytes */
     double uss, pss, swap;      /* bytes; -1 when unreadable */
     double io_read, io_write;   /* bytes since the start; -1 when unreadable */
@@ -63,7 +69,7 @@ typedef struct {
 } TskProcs;
 
 void tsk_procs_init(TskProcs *p);
-void tsk_procs_sample(TskProcs *p, unsigned need);
+void tsk_procs_sample(TskProcs *p, unsigned need, double cpu_average);
 const char *tsk_user_name(uid_t uid);
 /* a whole /proc/PID/<name> file, NULL when unreadable (g_free it) */
 char *tsk_proc_read_file(pid_t pid, const char *name, gsize *len);
@@ -157,6 +163,7 @@ typedef enum { TSK_SCOPE_ALL, TSK_SCOPE_MINE, TSK_SCOPE_WINDOWS } TskScope;
 
 typedef struct {
     double list_interval, graph_interval;   /* seconds */
+    double cpu_average;   /* seconds of CPU% averaging window; 0 = last interval only */
     gboolean show_graphs;
     int graph_height, graphs_per_row;
     gboolean confirm_signals, hide_kthreads;

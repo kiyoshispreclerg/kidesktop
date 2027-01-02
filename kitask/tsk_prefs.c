@@ -39,6 +39,12 @@ static void on_graph_interval(GtkSpinButton *s, Prefs *p)
     tsk_app_save_soon(p->app);
 }
 
+static void on_cpu_average(GtkSpinButton *s, Prefs *p)
+{
+    p->app->cfg.cpu_average = gtk_spin_button_get_value(s);
+    tsk_app_save_soon(p->app);
+}
+
 static void on_show_graphs(GtkToggleButton *b, Prefs *p)
 {
     p->app->cfg.show_graphs = gtk_toggle_button_get_active(b);
@@ -109,7 +115,7 @@ static GtkWidget *check(const char *label, gboolean on, GCallback cb, Prefs *p)
 static GtkWidget *general_page(Prefs *p)
 {
     TskConfig *c = &p->app->cfg;
-    GtkWidget *t = gtk_table_new(8, 2, FALSE);
+    GtkWidget *t = gtk_table_new(9, 2, FALSE);
     gtk_container_set_border_width(GTK_CONTAINER(t), 12);
     gtk_table_set_row_spacings(GTK_TABLE(t), 6);
     gtk_table_set_col_spacings(GTK_TABLE(t), 12);
@@ -117,24 +123,26 @@ static GtkWidget *general_page(Prefs *p)
         _("seconds"));
     row(t, 1, _("_Graphs refresh:"), spin(0.1, 60, 0.1, 1, c->graph_interval, G_CALLBACK(on_graph_interval), p),
         _("seconds"));
-    row(t, 2, _("Graph _height:"), spin(30, 400, 5, 0, c->graph_height, G_CALLBACK(on_graph_height), p),
+    row(t, 2, _("_CPU% average window:"), spin(0, 120, 1, 0, c->cpu_average, G_CALLBACK(on_cpu_average), p),
+        _("seconds (0 = instant)"));
+    row(t, 3, _("Graph _height:"), spin(30, 400, 5, 0, c->graph_height, G_CALLBACK(on_graph_height), p),
         _("pixels"));
-    row(t, 3, _("Graphs per _row:"), spin(1, 16, 1, 0, c->graphs_per_row, G_CALLBACK(on_per_row), p), NULL);
+    row(t, 4, _("Graphs per _row:"), spin(1, 16, 1, 0, c->graphs_per_row, G_CALLBACK(on_per_row), p), NULL);
     gtk_table_attach(GTK_TABLE(t), check(_("_Show the graphs above the list"), c->show_graphs,
                                          G_CALLBACK(on_show_graphs), p),
-                     0, 2, 4, 5, GTK_FILL, 0, 0, 0);
-    gtk_table_attach(GTK_TABLE(t), check(_("Hide _kernel threads"), c->hide_kthreads, G_CALLBACK(on_kthreads), p),
                      0, 2, 5, 6, GTK_FILL, 0, 0, 0);
+    gtk_table_attach(GTK_TABLE(t), check(_("Hide _kernel threads"), c->hide_kthreads, G_CALLBACK(on_kthreads), p),
+                     0, 2, 6, 7, GTK_FILL, 0, 0, 0);
     gtk_table_attach(GTK_TABLE(t), check(_("_Ask before ending, killing or pausing a process"),
                                          c->confirm_signals, G_CALLBACK(on_confirm), p),
-                     0, 2, 6, 7, GTK_FILL, 0, 0, 0);
+                     0, 2, 7, 8, GTK_FILL, 0, 0, 0);
     GtkWidget *note = gtk_label_new(_("Columns that cost more to read (exclusive memory, GPU, network, disk, X11) "
                                       "are only read while they are shown, and only for processes that ran since "
                                       "the last refresh."));
     gtk_label_set_line_wrap(GTK_LABEL(note), TRUE);
     gtk_misc_set_alignment(GTK_MISC(note), 0, 0);
     gtk_widget_set_size_request(note, 380, -1);
-    gtk_table_attach(GTK_TABLE(t), note, 0, 2, 7, 8, GTK_FILL, 0, 0, 8);
+    gtk_table_attach(GTK_TABLE(t), note, 0, 2, 8, 9, GTK_FILL, 0, 0, 8);
     return t;
 }
 

@@ -461,7 +461,7 @@ static gboolean details_refresh(gpointer data)
     set_value(d, "start", g_date_time_format(dt, "%c"));
     g_date_time_unref(dt);
     long t = (long)(p->ticks / app->procs.hz);
-    set_value(d, "cpu", g_strdup_printf(_("%.1f%% of all cores, %.1f%% of one; %ld:%02ld:%02ld in total"),
+    set_value(d, "cpu", g_strdup_printf(_("%.2f%% of all cores, %.2f%% of one; %ld:%02ld:%02ld in total"),
                                         p->cpu / app->procs.ncpu, p->cpu, t / 3600, t / 60 % 60, t % 60));
     set_value(d, "threads", g_strdup_printf(_("%d threads, nice %d, state %c"), p->threads, p->nice, p->state));
     set_value(d, "rss", tsk_fmt_bytes(p->rss));

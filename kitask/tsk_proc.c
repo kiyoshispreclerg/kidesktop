@@ -326,7 +326,7 @@ static void read_gpu(TskProc *p, int dfd, double elapsed, gboolean first)
     }
 }
 
-void tsk_procs_sample(TskProcs *ps, unsigned need)
+void tsk_procs_sample(TskProcs *ps, unsigned need, double cpu_average)
 {
     gint64 now = g_get_monotonic_time();
     double elapsed = ps->last_time ? (double)(now - ps->last_time) / 1e6 : 0;
@@ -412,7 +412,29 @@ void tsk_procs_sample(TskProcs *ps, unsigned need)
         p->kthread = (flags & PF_KTHREAD) != 0;
         unsigned long long ticks = utime + stime;
         p->ran = is_new || ticks != p->ticks;
-        p->cpu = (!is_new && elapsed > 0) ? (double)(ticks - p->ticks) / ps->hz / elapsed * 100.0 : 0;
+        /* Average over the configured window: the oldest sample at
+         * least cpu_average seconds back (or the oldest there is,
+         * for a young process). cpu_average = 0 means just the last
+         * interval -- immediate, but quantized to 0.5% steps. */
+        p->cpu = 0;
+        if (p->cpu_hist_n > 0) {
+            gint64 target = now - (gint64)(cpu_average * 1e6);
+            int pick = (p->cpu_hist_pos - 1 + 64) % 64;   /* newest: last interval */
+            for (int k = 1; k <= p->cpu_hist_n; k++) {
+                int idx = (p->cpu_hist_pos - k + 64) % 64;
+                pick = idx;
+                if (p->cpu_hist[idx].time <= target)
+                    break;
+            }
+            double span = (double)(now - p->cpu_hist[pick].time) / 1e6;
+            if (span > 0)
+                p->cpu = (double)(ticks - p->cpu_hist[pick].ticks) / ps->hz / span * 100.0;
+        }
+        p->cpu_hist[p->cpu_hist_pos].time = now;
+        p->cpu_hist[p->cpu_hist_pos].ticks = ticks;
+        p->cpu_hist_pos = (p->cpu_hist_pos + 1) % 64;
+        if (p->cpu_hist_n < 64)
+            p->cpu_hist_n++;
         p->ticks = ticks;
         if (renamed && p->kthread) {
             /* no cmdline to read, and opening the directory here would leak
