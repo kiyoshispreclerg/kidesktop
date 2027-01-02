@@ -96,3 +96,5 @@ void notifd_set_close_callback(NotifCloseFn fn)
 {
     (void)fn;
 }
+
+uint64_t notifd_next_wake_ms(void) { return 0; }

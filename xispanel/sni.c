@@ -1308,6 +1308,15 @@ void sni_wake(void)
     g_next_poll_ms = 0;
 }
 
+/* Retry wake for the main loop's timeout: while sni_fd() is -1 (not
+ * connected yet, or not owning the bus name) nothing can wake the
+ * loop for us, so declare the next poll; once the fd exists, bus
+ * traffic wakes the loop and this returns 0. */
+uint64_t sni_next_wake_ms(void)
+{
+    return sni_fd() < 0 ? g_next_poll_ms : 0;
+}
+
 int sni_poll(uint64_t now)
 {
     /* This function remains API-compatible with the existing xispanel main

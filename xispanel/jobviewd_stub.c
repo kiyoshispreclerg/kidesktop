@@ -36,3 +36,5 @@ int jobviewd_action(unsigned int id, const char *action)
     (void)action;
     return 0;
 }
+
+uint64_t jobviewd_next_wake_ms(void) { return 0; }

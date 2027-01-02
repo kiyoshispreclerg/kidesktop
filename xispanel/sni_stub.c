@@ -57,3 +57,5 @@ void sni_context_menu(int idx, int x, int y)
     (void)x;
     (void)y;
 }
+
+uint64_t sni_next_wake_ms(void) { return 0; }

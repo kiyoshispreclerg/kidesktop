@@ -103,7 +103,7 @@
 #include <unistd.h>
 #include "../shared/xis_safefile.h"
 
-#define XISPANEL_VERSION "0.9.15"
+#define XISPANEL_VERSION "0.9.16"
 #define MAX_PANELS 8
 #define LINE_MAX_LEN 2048
 /* 128KB, not 4KB: GET_NOTIFICATIONS can hand back up to NOTIFD_MAX (50)
@@ -7484,21 +7484,33 @@ static int run_as_daemon(const char *sockpath)
             }
         }
 
-        /* sni_poll()/notifd_poll() are only actually called
-         * once per select() wake, on whatever cadence *this* loop wakes
-         * up at -- they don't get their own timer the way widget ticks
-         * do. If nothing above scheduled a wake (no widget with its own
-         * on_tick, e.g. a panel of just spacer/launcher/folder widgets),
-         * timeout_ms is still -1 here and select() would block
-         * indefinitely, silently starving those DBus pollers until some
-         * unrelated X/IPC event happens to nudge the loop -- confirmed
-         * live: a real Notify() call timed out completely against a
-         * spacer-only panel until this fallback was added. 1000ms is
-         * looser than any of their own poll intervals, so it never
-         * tightens the common case (some widget's own tick already
-         * bounds the wake tighter than this whenever one exists). */
+        /* The bus pollers declare retry wakes while their fd is -1
+         * (not connected / not owning the name yet -- once the fd
+         * exists, bus traffic wakes select() itself), same folding
+         * as storage_wake above. */
+        {
+            uint64_t wakes[3];
+            wakes[0] = disable_sni ? 0 : sni_next_wake_ms();
+            wakes[1] = disable_notifd ? 0 : notifd_next_wake_ms();
+            wakes[2] = disable_notifd ? 0 : jobviewd_next_wake_ms();
+            for (int i = 0; i < 3; i++) {
+                if (wakes[i] != 0) {
+                    long delta = (long)(wakes[i] > now ? wakes[i] - now : 0);
+                    if (timeout_ms < 0 || delta < timeout_ms) {
+                        timeout_ms = delta;
+                    }
+                }
+            }
+        }
+
+        /* Safety net only: everything that needs a periodic wake now
+         * declares one above, so this just bounds how long a missed
+         * path could starve (the original 1000ms version existed
+         * because the bus pollers had no fd in the select() set and a
+         * real Notify() timed out against a spacer-only panel). 12s
+         * keeps that bound without waking an idle panel every second. */
         if (timeout_ms < 0) {
-            timeout_ms = 1000;
+            timeout_ms = 12000;
         }
         maxfd = a11y_fds(&rfds, maxfd, &timeout_ms);
         /* A round-trip made since the last drain (a property read, a

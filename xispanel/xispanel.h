@@ -1458,6 +1458,7 @@ int sni_poll(uint64_t now);
  * select() wake instead of within a widget-tick interval. */
 int sni_fd(void);
 void sni_wake(void);
+uint64_t sni_next_wake_ms(void); /* retry wake while the bus fd is -1, else 0 */
 /* Pixel size tray icons are actually drawn at -- IconPixmap/icon-theme
  * lookups are shrunk to this size right after resolving (see
  * xis_icon_shrink()) instead of keeping whatever resolution the
@@ -1580,7 +1581,8 @@ typedef struct {
 } NotifEntry;
 void notifd_poll(uint64_t now); /* call periodically from the main loop, e.g. alongside sni_poll() */
 int notifd_fd(void);   /* bus fd for select(), -1 until owning the name */
-void notifd_wake(void); /* lifts the poll throttle; call when notifd_fd() is readable */
+void notifd_wake(void);
+uint64_t notifd_next_wake_ms(void); /* retry wake while the bus fd is -1, else 0 */ /* lifts the poll throttle; call when notifd_fd() is readable */
 int notifd_count(void); /* currently held, oldest first */
 const NotifEntry *notifd_get(int idx); /* NULL if idx out of range */
 int notifd_unread_count(void);
@@ -1658,7 +1660,8 @@ typedef struct {
 } JobEntry;
 void jobviewd_poll(uint64_t now); /* call periodically from the main loop, like notifd_poll() */
 int jobviewd_fd(void);   /* bus fd for select(), -1 until owning the name */
-void jobviewd_wake(void); /* lifts the poll throttle; call when jobviewd_fd() is readable */
+void jobviewd_wake(void);
+uint64_t jobviewd_next_wake_ms(void); /* retry wake while the bus fd is -1, else 0 */ /* lifts the poll throttle; call when jobviewd_fd() is readable */
 int jobviewd_count(void);
 const JobEntry *jobviewd_get(int idx); /* NULL if idx out of range; order is not meaningful */
 /* "cancel", "suspend" or "resume": asks the app via the job's signal. 0 if

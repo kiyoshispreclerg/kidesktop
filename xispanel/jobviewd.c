@@ -562,6 +562,15 @@ void jobviewd_wake(void)
     g_next_poll_ms = 0;
 }
 
+/* Retry wake for the main loop's timeout: while jobviewd_fd() is -1 (not
+ * connected yet, or not owning the bus name) nothing can wake the
+ * loop for us, so declare the next poll; once the fd exists, bus
+ * traffic wakes the loop and this returns 0. */
+uint64_t jobviewd_next_wake_ms(void)
+{
+    return jobviewd_fd() < 0 ? g_next_poll_ms : 0;
+}
+
 void jobviewd_poll(uint64_t now)
 {
     if (now < g_next_poll_ms) {
