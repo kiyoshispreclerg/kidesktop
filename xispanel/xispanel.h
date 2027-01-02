@@ -78,6 +78,10 @@ typedef struct {
      * waking monitors/clocks/volume on every title change was pure
      * waste. Asyncmd/audio completions still re-poll everyone. */
     int wm_state;
+    /* 1 if this widget reads asyncmd snapshots (network, storage,
+     * volume, launcher cmd=, external modules): only these re-poll
+     * when a command completes. */
+    int asyncmd_user;
     /* Optional, NULL-terminated: kiconf tabs (untranslated label, see
      * `kiconf --list-tabs`) that configure this widget type, each with
      * its context-menu text (N_() literal). Every context menu opened

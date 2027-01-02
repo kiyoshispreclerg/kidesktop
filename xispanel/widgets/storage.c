@@ -183,6 +183,7 @@ static int storage_on_button(PanelWidget *w, int button, int local_x, int local_
 
 const PanelWidgetOps storage_ops = {
     .type_name = "storage",
+    .asyncmd_user = 1,
     .handles_rotation = 1,
     .embeddable = 1,
     .priv_size = sizeof(StoragePriv),

@@ -230,6 +230,7 @@ static void ext_load(ExtOps *e)
     e->ops.type_name = e->type;
     e->ops.priv_size = m->priv_size;
     e->ops.embeddable = m->embeddable;
+    e->ops.asyncmd_user = 1; /* unknown: may read asyncmd snapshots */
     e->ops.init = ext_init;
     e->ops.destroy = ext_destroy;
     e->ops.measure = ext_measure;
