@@ -44,10 +44,13 @@
 #include <string.h>
 
 #define VERSION_CMD "pactl --version 2>/dev/null"
-/* State snapshots refresh at the volume widget's own tick cadence;
- * event-driven callers (audio_events.c) invalidate instead of asking
- * for a fast refresh, so without a volume widget nothing polls. */
-#define STATE_REFRESH_MS 1000
+/* State snapshots refresh on audio_events.c invalidation (pactl
+ * subscribe) plus this slow safety cadence -- at 1000ms the volume
+ * widget forked four pactl processes a second forever (sink/source
+ * volume+mute) to learn nothing changed. The widget's own tick is
+ * the same 5s fallback; real changes arrive by event and re-poll
+ * the widgets immediately (see xispanel.c's audiofd handling). */
+#define STATE_REFRESH_MS 5000
 #define NAME_REFRESH_MS (3600u * 1000u)
 
 int pulse_available(void)

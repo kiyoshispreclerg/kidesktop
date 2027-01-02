@@ -65,7 +65,11 @@ static int volume_init(PanelWidget *w)
 static int volume_on_tick(PanelWidget *w, uint64_t now)
 {
     VolumePriv *vp = w->priv;
-    w->next_tick_ms = now + 1000;
+    /* Fallback only: volume/mute changes arrive via pactl subscribe
+     * (audio_events.c invalidates the snapshot, the loop re-polls
+     * widgets), so this just backstops a missed event -- and the
+     * source state, which subscribe doesn't toast. */
+    w->next_tick_ms = now + 5000;
     int o_have_sink = vp->have_sink, o_sink_pct = vp->sink_pct, o_sink_muted = vp->sink_muted;
     int o_have_source = vp->have_source, o_source_pct = vp->source_pct, o_source_muted = vp->source_muted;
     vp->have_sink = pulse_get_sink_state("@DEFAULT_SINK@", &vp->sink_pct, &vp->sink_muted);

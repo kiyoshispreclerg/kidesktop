@@ -103,7 +103,7 @@
 #include <unistd.h>
 #include "../shared/xis_safefile.h"
 
-#define XISPANEL_VERSION "0.9.16"
+#define XISPANEL_VERSION "0.9.17"
 #define MAX_PANELS 8
 #define LINE_MAX_LEN 2048
 /* 128KB, not 4KB: GET_NOTIFICATIONS can hand back up to NOTIFD_MAX (50)
@@ -7799,6 +7799,11 @@ static int run_as_daemon(const char *sockpath)
         }
         if (audiofd >= 0 && r > 0 && FD_ISSET(audiofd, &rfds)) {
             audio_events_poll();
+            /* The event invalidated the pulse snapshot; re-poll the
+             * widgets so the volume icon follows now instead of on
+             * its 5s fallback tick. The fresh snapshot lands via
+             * asyncmd, whose completion re-polls again. */
+            schedule_widget_repoll(now);
         }
         if (xgfd >= 0 && r > 0 && FD_ISSET(xgfd, &rfds)) {
             uint64_t xg_gen = xisguard_events_get()->generation;
