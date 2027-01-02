@@ -2935,6 +2935,7 @@ void panel_foreach(void (*cb)(Panel *p, void *ctx), void *ctx)
 static unsigned long g_dbg_iters, g_dbg_repolls, g_dbg_ticks, g_dbg_repaints;
 static unsigned long g_dbg_timeout_wakes, g_dbg_fd_wakes, g_dbg_x_events;
 static unsigned long g_dbg_ev_by_type[64];
+static unsigned long g_dbg_fd_src[8]; /* x sni notif job audio xisguard asyncmd theme */
 static int g_dbg_wakes;
 static uint64_t g_dbg_last_report_ms;
 static unsigned long g_dbg_last_prop_reads;
@@ -7575,6 +7576,15 @@ static int run_as_daemon(const char *sockpath)
             g_dbg_timeout_wakes++;
         } else if (r > 0) {
             g_dbg_fd_wakes++;
+            if (g_dbg_wakes) {
+                if (FD_ISSET(xfd, &rfds)) g_dbg_fd_src[0]++;
+                if (snifd >= 0 && FD_ISSET(snifd, &rfds)) g_dbg_fd_src[1]++;
+                if (notifdfd >= 0 && FD_ISSET(notifdfd, &rfds)) g_dbg_fd_src[2]++;
+                if (jobfd >= 0 && FD_ISSET(jobfd, &rfds)) g_dbg_fd_src[3]++;
+                if (audiofd >= 0 && FD_ISSET(audiofd, &rfds)) g_dbg_fd_src[4]++;
+                if (xgfd >= 0 && FD_ISSET(xgfd, &rfds)) g_dbg_fd_src[5]++;
+                if (g_theme_watch_fd >= 0 && FD_ISSET(g_theme_watch_fd, &rfds)) g_dbg_fd_src[7]++;
+            }
         }
         a11y_dispatch(r > 0 ? &rfds : NULL);
         if (r < 0) {
@@ -7646,6 +7656,13 @@ static int run_as_daemon(const char *sockpath)
                 g_dbg_x_events++;
                 if (g_dbg_wakes && ev.type >= 0 && ev.type < 64) {
                     g_dbg_ev_by_type[ev.type]++;
+                }
+                if (g_dbg_wakes && ev.type == ClientMessage) {
+                    char *an = XGetAtomName(g_dpy, ev.xclient.message_type);
+                    fprintf(stderr, "xispanel clientmsg: win=0x%lx type=%s\n", ev.xclient.window, an ? an : "?");
+                    if (an) {
+                        XFree(an);
+                    }
                 }
                 if (g_dbg_wakes && ev.type == PropertyNotify) {
                     char *an = XGetAtomName(g_dpy, ev.xproperty.atom);
@@ -7906,6 +7923,12 @@ static int run_as_daemon(const char *sockpath)
                         g_dbg_ev_by_type[t] = 0;
                     }
                 }
+            }
+            if (g_dbg_wakes) {
+                fprintf(stderr, "xispanel fdsrc/s: x=%lu sni=%lu notif=%lu job=%lu audio=%lu xisguard=%lu theme=%lu\n",
+                        g_dbg_fd_src[0], g_dbg_fd_src[1], g_dbg_fd_src[2], g_dbg_fd_src[3], g_dbg_fd_src[4],
+                        g_dbg_fd_src[5], g_dbg_fd_src[7]);
+                memset(g_dbg_fd_src, 0, sizeof(g_dbg_fd_src));
             }
             g_dbg_timeout_wakes = g_dbg_fd_wakes = g_dbg_x_events = 0;
             g_dbg_last_prop_reads = g_dbg_prop_reads;
