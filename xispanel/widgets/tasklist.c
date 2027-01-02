@@ -71,7 +71,7 @@
 #define TASKLIST_ARROW_GAP 4
 /* Urgent-task hover-blink: half-period (2fps = 500ms on, 500ms off) and how
  * often on_tick() re-runs while any task is urgent, fast enough for the
- * blink transitions to actually land visibly (the normal 2000ms fallback
+ * blink transitions to actually land visibly (the normal 5000ms fallback
  * poll below is far too coarse for that). */
 #define TASKLIST_URGENT_BLINK_PERIOD_MS 500
 #define TASKLIST_URGENT_TICK_MS 150
@@ -883,7 +883,7 @@ static int tasklist_on_tick(PanelWidget *w, uint64_t now)
      * events that re-poll this widget immediately (see ewmh_watch_init() +
      * xispanel.c's PropertyNotify handler), so this periodic tick just
      * backstops the event path. */
-    w->next_tick_ms = now + 2000;
+    w->next_tick_ms = now + 5000;
 
     if (tp->drag_scroll) {
         if (now >= tp->drag_scroll_due) {

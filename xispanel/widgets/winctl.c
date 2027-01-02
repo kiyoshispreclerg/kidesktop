@@ -363,7 +363,7 @@ static int winctl_on_tick(PanelWidget *w, uint64_t now)
      * (see ewmh_watch_init() and the PropertyNotify handler in xispanel.c),
      * so this periodic tick just backstops anything the event path might
      * miss rather than being the primary refresh. */
-    w->next_tick_ms = now + 2000;
+    w->next_tick_ms = now + 5000;
 
     /* Snapshot everything winctl_paint() draws, so this tick only asks
      * for a repaint when one of them actually changed (the active window
