@@ -2933,6 +2933,8 @@ void panel_foreach(void (*cb)(Panel *p, void *ctx), void *ctx)
  * to stderr from the main loop. Zero cost beyond increments when the
  * env var is unset. */
 static unsigned long g_dbg_iters, g_dbg_repolls, g_dbg_ticks, g_dbg_repaints;
+static unsigned long g_dbg_timeout_wakes, g_dbg_fd_wakes, g_dbg_x_events;
+static unsigned long g_dbg_ev_by_type[64];
 static int g_dbg_wakes;
 static uint64_t g_dbg_last_report_ms;
 static unsigned long g_dbg_last_prop_reads;
@@ -7569,6 +7571,11 @@ static int run_as_daemon(const char *sockpath)
         }
 
         int r = select(maxfd + 1, &rfds, NULL, &efds, tvp);
+        if (r == 0) {
+            g_dbg_timeout_wakes++;
+        } else if (r > 0) {
+            g_dbg_fd_wakes++;
+        }
         a11y_dispatch(r > 0 ? &rfds : NULL);
         if (r < 0) {
             if (errno == EINTR) {
@@ -7636,6 +7643,17 @@ static int run_as_daemon(const char *sockpath)
             while (XPending(g_dpy)) {
                 XEvent ev;
                 XNextEvent(g_dpy, &ev);
+                g_dbg_x_events++;
+                if (g_dbg_wakes && ev.type >= 0 && ev.type < 64) {
+                    g_dbg_ev_by_type[ev.type]++;
+                }
+                if (g_dbg_wakes && ev.type == PropertyNotify) {
+                    char *an = XGetAtomName(g_dpy, ev.xproperty.atom);
+                    fprintf(stderr, "xispanel prop: win=0x%lx atom=%s\n", ev.xproperty.window, an ? an : "?");
+                    if (an) {
+                        XFree(an);
+                    }
+                }
                 if (container_watch_event(&ev)) {
                     /* a raw press seen for the open container -- see container_watch_event() */
                 } else if (edge_catcher_filter(&ev)) {
@@ -7877,10 +7895,19 @@ static int run_as_daemon(const char *sockpath)
         g_dbg_iters++;
         if (g_dbg_wakes && now - g_dbg_last_report_ms >= 1000) {
             fprintf(stderr,
-                    "xispanel wakes/s: iters=%lu repolls=%lu ticks=%lu repaints=%lu prop_reads=%lu\n",
-                    g_dbg_iters, g_dbg_repolls, g_dbg_ticks, g_dbg_repaints,
+                    "xispanel wakes/s: iters=%lu timeout=%lu fd=%lu xevents=%lu repolls=%lu ticks=%lu prop_reads=%lu\n",
+                    g_dbg_iters, g_dbg_timeout_wakes, g_dbg_fd_wakes, g_dbg_x_events, g_dbg_repolls, g_dbg_ticks,
                     g_dbg_prop_reads - g_dbg_last_prop_reads);
             g_dbg_iters = g_dbg_repolls = g_dbg_ticks = g_dbg_repaints = 0;
+            if (g_dbg_wakes) {
+                for (int t = 0; t < 64; t++) {
+                    if (g_dbg_ev_by_type[t]) {
+                        fprintf(stderr, "xispanel evtype %d: %lu/s\n", t, g_dbg_ev_by_type[t]);
+                        g_dbg_ev_by_type[t] = 0;
+                    }
+                }
+            }
+            g_dbg_timeout_wakes = g_dbg_fd_wakes = g_dbg_x_events = 0;
             g_dbg_last_prop_reads = g_dbg_prop_reads;
             g_dbg_last_report_ms = now;
         }
