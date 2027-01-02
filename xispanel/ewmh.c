@@ -201,6 +201,32 @@ void ewmh_init_atoms(void)
  * (~800ms tick cadence): a handful of 4-CARDINAL ChangeProperty calls. */
 void ewmh_set_icon_geometry(Window win, int x, int y, int w, int h)
 {
+    /* Only write on change: tasklist calls this on every repaint, and
+     * each XChangeProperty bounces back as a PropertyNotify on the
+     * watched window, waking the main loop for nothing (measured:
+     * the top idle wake source, one per task per repaint, plus one
+     * per pixel of mouse motion over the tasklist). */
+    static struct {
+        Window win;
+        int x, y, w, h;
+    } last[256];
+    static int n_last;
+    /* Match on (window, geometry), not window alone: the same task
+     * shows on two panels with two geometries, and each panel's
+     * repaint would otherwise undo the other's entry and rewrite. */
+    for (int i = 0; i < n_last; i++) {
+        if (last[i].win == win && last[i].x == x && last[i].y == y && last[i].w == w && last[i].h == h) {
+            return;
+        }
+    }
+    if (n_last < 256) {
+        last[n_last].win = win;
+        last[n_last].x = x;
+        last[n_last].y = y;
+        last[n_last].w = w;
+        last[n_last].h = h;
+        n_last++;
+    }
     long geom[4] = {x, y, w, h};
     XChangeProperty(g_dpy, win, g_atom_net_wm_icon_geometry, XA_CARDINAL, 32, PropModeReplace,
                      (unsigned char *)geom, 4);
