@@ -922,6 +922,7 @@ static const WidgetConfigEntry winctl_config[] = {
 
 const PanelWidgetOps winctl_ops = {
     .type_name = "winctl",
+    .wm_state = 1,
     .config_entries = winctl_config,
     .priv_size = sizeof(WinctlPriv),
     .init = winctl_init,

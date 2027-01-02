@@ -564,6 +564,7 @@ static int globalmenu_on_button(PanelWidget *w, int button, int local_x, int loc
 
 const PanelWidgetOps globalmenu_ops = {
     .type_name = "globalmenu",
+    .wm_state = 1,
     .handles_rotation = 1,
     .priv_size = sizeof(GlobalmenuPriv),
     .init = globalmenu_init,

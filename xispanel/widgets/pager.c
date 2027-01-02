@@ -835,6 +835,7 @@ static const WidgetConfigEntry pager_config[] = {
 
 const PanelWidgetOps pager_ops = {
     .type_name = "pager",
+    .wm_state = 1,
     .config_entries = pager_config,
     .priv_size = sizeof(PagerPriv),
     .init = pager_init,

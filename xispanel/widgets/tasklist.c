@@ -3389,6 +3389,7 @@ static const WidgetConfigEntry tasklist_config[] = {
 
 const PanelWidgetOps tasklist_ops = {
     .type_name = "tasklist",
+    .wm_state = 1,
     .config_entries = tasklist_config,
     .priv_size = sizeof(TasklistPriv),
     .init = tasklist_init,

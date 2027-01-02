@@ -72,6 +72,12 @@ typedef struct {
      * type itself (no nesting) leave this 0 -- panel_add_widget() refuses
      * them on a container panel. */
     int embeddable;
+    /* 1 if this widget draws window-manager state (tasklist, pager,
+     * winctl, globalmenu): only these re-poll on PropertyNotify /
+     * geometry events. Everything else keeps its own cadence --
+     * waking monitors/clocks/volume on every title change was pure
+     * waste. Asyncmd/audio completions still re-poll everyone. */
+    int wm_state;
     /* Optional, NULL-terminated: kiconf tabs (untranslated label, see
      * `kiconf --list-tabs`) that configure this widget type, each with
      * its context-menu text (N_() literal). Every context menu opened
@@ -936,6 +942,7 @@ int ewmh_get_desktop_layout(int *out_cols, int *out_rows, int *out_orientation, 
 void ewmh_watch_init(void);
 void ewmh_watch_windows(void);
 int ewmh_property_event_is_relevant(const XPropertyEvent *ev, int *out_client_list_changed);
+void ewmh_cache_invalidate(Window win, Atom atom); /* atom None = every property of win */
 int ewmh_skip_taskbar(Window w); /* 1 if a taskbar should never list this window */
 int ewmh_window_in_rect(Window w, int rx, int ry, int rw, int rh); /* 1 if w's center is inside the rect */
 /* 1 if w belongs to the output a panel is bound to: kiwm's _KIWM_WM_OUTPUT

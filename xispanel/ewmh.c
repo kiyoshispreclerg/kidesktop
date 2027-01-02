@@ -20,10 +20,88 @@
 #include <string.h>
 #include <unistd.h>
 
-/* XISPANEL_DEBUG_WAKES instrumentation: count property round-trips.
- * The parenthesized name keeps the macro from recursing. */
-unsigned long g_dbg_prop_reads;
-#define XGetWindowProperty(...) (g_dbg_prop_reads++, (XGetWindowProperty)(__VA_ARGS__))
+/* Property cache: a repoll re-reads every window's title/state/
+ * desktop/class from the Xserver (~180 round-trips with a handful of
+ * windows on two panels), almost always to learn nothing changed.
+ * Cache each (window, atom) read here and invalidate on the
+ * PropertyNotify that already arrives for watched windows and the
+ * root (ewmh_cache_invalidate(), called from the main loop before
+ * the repoll it triggers). Only plain offset-0 non-deleting reads
+ * are cached; anything else goes straight through. Entries for
+ * destroyed windows are dropped on client-list change and by a
+ * size cap, so a recycled window id can't serve stale data for
+ * long -- and its properties' PropertyNotify invalidates anyway
+ * once watched. */
+unsigned long g_dbg_prop_reads; /* XISPANEL_DEBUG_WAKES: real round-trips */
+
+#define PROP_CACHE_MAX 512
+typedef struct {
+    Window win;
+    Atom atom;
+    Atom type;
+    int format;
+    unsigned long n_items;
+    unsigned long bytes_after;
+    unsigned char *data; /* owned copy; format 32 is an array of long in Xlib, not 4 bytes/item */
+} PropCacheEntry;
+static PropCacheEntry g_prop_cache[PROP_CACHE_MAX];
+static int g_prop_cache_n;
+
+void ewmh_cache_invalidate(Window win, Atom atom)
+{
+    for (int i = 0; i < g_prop_cache_n; i++) {
+        if (g_prop_cache[i].win == win && (atom == None || g_prop_cache[i].atom == atom)) {
+            free(g_prop_cache[i].data);
+            g_prop_cache[i] = g_prop_cache[--g_prop_cache_n];
+            i--;
+        }
+    }
+}
+
+static int cached_get_window_property(Display *dpy, Window w, Atom atom, long offset, long length, Bool del,
+                                      Atom req_type, Atom *actual_type, int *actual_format,
+                                      unsigned long *n_items, unsigned long *bytes_after, unsigned char **prop)
+{
+    if (offset != 0 || del) {
+        g_dbg_prop_reads++;
+        return (XGetWindowProperty)(dpy, w, atom, offset, length, del, req_type, actual_type, actual_format,
+                                     n_items, bytes_after, prop);
+    }
+    for (int i = 0; i < g_prop_cache_n; i++) {
+        PropCacheEntry *e = &g_prop_cache[i];
+        if (e->win == w && e->atom == atom) {
+            size_t bytes = e->n_items * (e->format == 32 ? sizeof(long) : (size_t)(e->format / 8));
+            *actual_type = e->type;
+            *actual_format = e->format;
+            *n_items = e->n_items;
+            *bytes_after = e->bytes_after;
+            *prop = malloc(bytes ? bytes : 1);
+            if (bytes) {
+                memcpy(*prop, e->data, bytes);
+            }
+            return Success;
+        }
+    }
+    g_dbg_prop_reads++;
+    int status = (XGetWindowProperty)(dpy, w, atom, offset, length, del, req_type, actual_type, actual_format,
+                                       n_items, bytes_after, prop);
+    if (status == Success && *prop && g_prop_cache_n < PROP_CACHE_MAX) {
+        PropCacheEntry *e = &g_prop_cache[g_prop_cache_n++];
+        size_t bytes = *n_items * (*actual_format == 32 ? sizeof(long) : (size_t)(*actual_format / 8));
+        e->win = w;
+        e->atom = atom;
+        e->type = *actual_type;
+        e->format = *actual_format;
+        e->n_items = *n_items;
+        e->bytes_after = *bytes_after;
+        e->data = malloc(bytes ? bytes : 1);
+        if (bytes) {
+            memcpy(e->data, *prop, bytes);
+        }
+    }
+    return status;
+}
+#define XGetWindowProperty cached_get_window_property
 
 Atom g_atom_wm_window_type;
 Atom g_atom_wm_window_type_dock;

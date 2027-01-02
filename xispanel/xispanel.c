@@ -3715,6 +3715,7 @@ static void load_config(void)
 
 static void link_containers(void);
 static void schedule_widget_repoll(uint64_t at_ms);
+static void schedule_all_widget_repoll(uint64_t at_ms);
 
 /* PANEL lines' focus_key= -- one keyboard-navigation hotkey for the whole
  * daemon (it picks the bar under the pointer), so the first line that
@@ -6724,7 +6725,7 @@ static void container_close(Panel *q)
             panel_autohide_leave(o);
         }
     }
-    schedule_widget_repoll(now_ms()); /* notif re-reads panel_free_area() right away */
+    schedule_all_widget_repoll(now_ms()); /* notif re-reads panel_free_area() right away */
     XFlush(g_dpy);
 }
 
@@ -6750,7 +6751,7 @@ static void container_open(Panel *q)
     container_watch_start();
     container_grab(q);
     q->owner->panel->dirty = 1;
-    schedule_widget_repoll(now_ms()); /* notif re-reads panel_free_area() right away */
+    schedule_all_widget_repoll(now_ms()); /* notif re-reads panel_free_area() right away */
 }
 
 void panel_container_toggle(Panel *popup)
@@ -7174,7 +7175,7 @@ void panel_dnd_leave(Panel *p)
  * geometry change into an immediate (at_ms = now) or debounced (at_ms =
  * now + WATCH_GEOMETRY_DEBOUNCE_MS) re-poll without any extra timer, since
  * next_tick_ms already feeds the main loop's soonest-wake computation. */
-static void schedule_widget_repoll(uint64_t at_ms)
+static void schedule_repoll_filtered(uint64_t at_ms, int wm_only)
 {
     g_dbg_repolls++;
     for (int i = 0; i < MAX_PANELS; i++) {
@@ -7183,11 +7184,27 @@ static void schedule_widget_repoll(uint64_t at_ms)
         }
         for (int j = 0; j < g_panels[i].n_widgets; j++) {
             PanelWidget *w = &g_panels[i].widgets[j];
+            if (wm_only && !w->ops->wm_state) {
+                continue;
+            }
             if (w->ops->on_tick && w->next_tick_ms != 0 && w->next_tick_ms > at_ms) {
                 w->next_tick_ms = at_ms;
             }
         }
     }
+}
+
+/* WM property/geometry events: only window-state widgets care. */
+static void schedule_widget_repoll(uint64_t at_ms)
+{
+    schedule_repoll_filtered(at_ms, 1);
+}
+
+/* Asyncmd/audio completions: the widget that asked is unknown, so
+ * everyone re-polls -- these are rare compared to PropertyNotify. */
+static void schedule_all_widget_repoll(uint64_t at_ms)
+{
+    schedule_repoll_filtered(at_ms, 0);
 }
 
 /* 1 if envvar `name` is set to anything other than "" or "0" -- used
@@ -7616,7 +7633,7 @@ static int run_as_daemon(const char *sockpath)
                 } else if (g_xkb_event_base >= 0 && ev.type == g_xkb_event_base) {
                     /* lock-key/modifier state changed -- see the
                      * XkbSelectEventDetails() at startup */
-                    schedule_widget_repoll(now_ms());
+                    schedule_all_widget_repoll(now_ms());
                 } else if (g_rr_event_base >= 0 && ev.type == g_rr_event_base + RRScreenChangeNotify) {
                     XRRUpdateConfiguration(&ev);
                     g_rr_reload_due = now_ms() + RR_RELOAD_SETTLE_MS;
@@ -7740,8 +7757,10 @@ static int run_as_daemon(const char *sockpath)
                     /* consumed: _X_DENSITY_REQUESTED on one of our own panel
                      * windows -- see density.c/TESTS/X-DENSITY.md */
                 } else if (ev.type == PropertyNotify && ewmh_is_kiwm_window_gap_event(&ev.xproperty)) {
+                    ewmh_cache_invalidate(ev.xproperty.window, ev.xproperty.atom);
                     panels_update_wm_gap();
                 } else if (ev.type == PropertyNotify) {
+                    ewmh_cache_invalidate(ev.xproperty.window, ev.xproperty.atom);
                     /* A WM property the polling widgets depend on changed
                      * (active window, client list, current desktop, or a
                      * window's title/max/min state/desktop) -- re-poll every
@@ -7814,13 +7833,13 @@ static int run_as_daemon(const char *sockpath)
              * widgets so the volume icon follows now instead of on
              * its 5s fallback tick. The fresh snapshot lands via
              * asyncmd, whose completion re-polls again. */
-            schedule_widget_repoll(now);
+            schedule_all_widget_repoll(now);
         }
         if (xgfd >= 0 && r > 0 && FD_ISSET(xgfd, &rfds)) {
             uint64_t xg_gen = xisguard_events_get()->generation;
             xisguard_events_poll();
             if (xisguard_events_get()->generation != xg_gen) {
-                schedule_widget_repoll(now);
+                schedule_all_widget_repoll(now);
             }
         }
         int tray_changed = disable_sni ? 0 : sni_poll(now);
@@ -7841,7 +7860,7 @@ static int run_as_daemon(const char *sockpath)
          * of letting the new value sit unpainted until each widget's next
          * natural tick (same mechanism a geometry change uses). */
         if (asyncmd_poll(now)) {
-            schedule_widget_repoll(now);
+            schedule_all_widget_repoll(now);
         }
         storage_events_poll(now, r > 0 ? &rfds : NULL, r > 0 ? &efds : NULL);
         g_dbg_iters++;
