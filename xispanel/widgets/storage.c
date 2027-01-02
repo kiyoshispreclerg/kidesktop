@@ -17,6 +17,12 @@
 #include <stdio.h>
 #include <string.h>
 
+/* How often the widget re-reads the shared snapshot for its icon.
+ * This tick no longer drives `lsblk` itself -- refreshes are
+ * event-driven from storage_events.c, and a completed run re-ticks
+ * every widget (asyncmd_poll() in xispanel.c), so the icon still
+ * flips as soon as fresh data lands. The tick is just a cheap
+ * re-check of the cached snapshot. */
 #define STORAGE_POLL_MS 3000
 #define STORAGE_MAX_DEVICES 16
 #define STORAGE_TOOLTIP_MAX_LINES 4
@@ -51,7 +57,7 @@ static int storage_on_tick(PanelWidget *w, uint64_t now)
      * the background (see ../storage.c). Generation 0 means the first run
      * hasn't landed yet: keep the previous state rather than briefly
      * painting "nothing attached". */
-    if (storage_list(STORAGE_POLL_MS, sp->devices, STORAGE_MAX_DEVICES, &sp->count) == 0) {
+    if (storage_list(STORAGE_SNAPSHOT_SAFETY_MS, sp->devices, STORAGE_MAX_DEVICES, &sp->count) == 0) {
         sp->count = o_count;
         memcpy(sp->devices, old, sizeof(old));
         return 0;

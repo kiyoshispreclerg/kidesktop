@@ -333,12 +333,31 @@ uint64_t asyncmd_get(const char *cmd, unsigned refresh_ms, const char **out_text
     return j->generation;
 }
 
-void asyncmd_invalidate(const char *cmd)
+int asyncmd_invalidate(const char *cmd)
 {
     AsyncJob *j = find_slot(cmd);
     if (j) {
         j->result_ms = 0; /* the snapshot stays readable, the next asyncmd_get() re-runs */
+        /* A child already in flight may have started before whatever
+         * event prompted this invalidation, so the snapshot it is about
+         * to publish can predate that event -- say so, and the caller
+         * can schedule one more run after it lands instead of trusting
+         * it as post-event data. */
+        return j->pid > 0;
     }
+    return 0;
+}
+
+/* The generation asyncmd_get() would return for `cmd`, without the
+ * scheduling side effect: no slot claimed, no run spawned, nothing
+ * parsed. For callers that wake far more often than the command should
+ * ever run (storage_events.c is called every main-loop iteration) and
+ * only want to know whether a new snapshot landed since they last
+ * looked. */
+uint64_t asyncmd_generation(const char *cmd)
+{
+    AsyncJob *j = find_slot(cmd);
+    return j ? j->generation : 0;
 }
 
 int asyncmd_fds(fd_set *rfds, int maxfd)

@@ -7331,6 +7331,8 @@ static int run_as_daemon(const char *sockpath)
     while (!g_quit) {
         fd_set rfds;
         FD_ZERO(&rfds);
+        fd_set efds; /* exceptional set: only storage_events' mountinfo fd */
+        FD_ZERO(&efds);
         FD_SET(listenfd, &rfds);
         FD_SET(xfd, &rfds);
         int maxfd = listenfd > xfd ? listenfd : xfd;
@@ -7393,6 +7395,9 @@ static int run_as_daemon(const char *sockpath)
          * flight (asyncmd.c) -- a varying set each iteration, so this
          * adds them wholesale rather than tracking individual fds here. */
         maxfd = asyncmd_fds(&rfds, maxfd);
+        /* Removable-device events: inotify on /dev into rfds,
+         * mountinfo into efds (see storage_events.c). */
+        maxfd = storage_events_fds(&rfds, &efds, maxfd);
 
         uint64_t now = now_ms();
         long timeout_ms = -1;
@@ -7471,6 +7476,13 @@ static int run_as_daemon(const char *sockpath)
                 timeout_ms = delta;
             }
         }
+        uint64_t storage_wake = storage_events_next_wake_ms();
+        if (storage_wake != 0) {
+            long delta = (long)(storage_wake > now ? storage_wake - now : 0);
+            if (timeout_ms < 0 || delta < timeout_ms) {
+                timeout_ms = delta;
+            }
+        }
 
         /* sni_poll()/notifd_poll() are only actually called
          * once per select() wake, on whatever cadence *this* loop wakes
@@ -7506,7 +7518,7 @@ static int run_as_daemon(const char *sockpath)
             tvp = &tv;
         }
 
-        int r = select(maxfd + 1, &rfds, NULL, NULL, tvp);
+        int r = select(maxfd + 1, &rfds, NULL, &efds, tvp);
         a11y_dispatch(r > 0 ? &rfds : NULL);
         if (r < 0) {
             if (errno == EINTR) {
@@ -7803,7 +7815,7 @@ static int run_as_daemon(const char *sockpath)
         if (asyncmd_poll(now)) {
             schedule_widget_repoll(now);
         }
-        storage_events_poll(now); /* rate-limits itself internally, see its own doc comment */
+        storage_events_poll(now, r > 0 ? &rfds : NULL, r > 0 ? &efds : NULL);
         for (int i = 0; i < MAX_PANELS; i++) {
             Panel *p = &g_panels[i];
             if (!p->in_use) {

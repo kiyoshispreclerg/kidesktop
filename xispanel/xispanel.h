@@ -1969,8 +1969,15 @@ uint64_t asyncmd_get(const char *cmd, unsigned refresh_ms, const char **out_text
  * readiness. */
 /* Marks `cmd`'s cached snapshot stale (still returned meanwhile), so the next
  * asyncmd_get() for it spawns a run whatever its refresh_ms. For commands
- * refreshed by an event rather than a timer. */
-void asyncmd_invalidate(const char *cmd);
+ * refreshed by an event rather than a timer. Returns 1 when a run is
+ * already in flight -- that run may predate the event, so its snapshot
+ * cannot be trusted as post-event data. */
+int asyncmd_invalidate(const char *cmd);
+
+/* asyncmd_get()'s generation for `cmd` with none of its side effects:
+ * no slot claimed, no run spawned. 0 when no run has completed (or the
+ * command was never asked for). */
+uint64_t asyncmd_generation(const char *cmd);
 
 int asyncmd_fds(fd_set *rfds, int maxfd);
 int asyncmd_poll(uint64_t now);
@@ -2007,7 +2014,17 @@ uint64_t network_get_summary(unsigned refresh_ms, char *type, size_t type_sz, ch
  *
  * Used by both widgets/storage.c (its own tooltip) and storage_events.c
  * (hotplug/mount toasts) -- see storage_events.c's own doc comment for
- * why this is polled rather than driven off `udisksctl monitor`. */
+ * why this is driven off /dev + mount-table events rather than
+ * `udisksctl monitor`. */
+
+/* How old the shared `lsblk` snapshot may get before a plain
+ * storage_list() ask refreshes it on age alone. Real refreshes are
+ * event-driven (storage_refresh(), from storage_events.c); this is
+ * only the safety net for changes no event source reports (media
+ * swapped in a reader whose device node never disappears), so it is
+ * deliberately slow: at the old 2s poll cadence an idle panel forked
+ * `sh -c lsblk` 1800 times an hour to learn nothing had changed. */
+#define STORAGE_SNAPSHOT_SAFETY_MS 60000
 typedef struct {
     char name[64];        /* e.g. "sdb1" */
     char pkname[64];       /* parent disk, e.g. "sdb"; "" if this row IS a disk */
@@ -2034,17 +2051,33 @@ typedef struct {
  * compare the generation against the last one they parsed. */
 uint64_t storage_list(unsigned refresh_ms, StorageDevice *out, int max, int *out_count);
 
+/* The current snapshot's generation, with no spawn and no parse -- for
+ * checking whether a new snapshot landed before paying to parse it. */
+uint64_t storage_generation(void);
+
+/* Forces a fresh `lsblk` run in the background now. Returns 1 when a
+ * run was already in flight, whose snapshot may predate the caller's
+ * event (see asyncmd_invalidate()). */
+int storage_refresh(void);
+
 /* ---- removable-device hotplug/mount toasts (storage_events.c) ----
  *
- * Polls storage_list() on its own internal cadence (STORAGE_EVENTS_POLL_MS
- * in storage_events.c) and diffs against the previous snapshot: a toast
- * for a newly-appeared device, and one when a device's mountpoint clears
- * *and* no sibling partition of the same disk is still mounted (i.e. it's
- * now safe to physically unplug). xispanel.c's main loop calls this
- * every iteration, same as notifd_poll() -- it rate-limits itself
- * internally, so there's no fd to wire in and no harm calling it more
- * often than it actually acts. */
-void storage_events_poll(uint64_t now);
+ * Diffs each new storage_list() snapshot against the previous one: a
+ * toast for a newly-appeared device, and one when a device's
+ * mountpoint clears *and* no sibling partition of the same disk is
+ * still mounted (i.e. it's now safe to physically unplug). Refreshes
+ * are event-driven: storage_events_fds() folds an inotify watch on
+ * /dev (hotplug nodes) into the main loop's read set and
+ * /proc/self/mountinfo into its exceptional set (mount/unmount), and
+ * storage_events_poll() -- called every iteration, like notifd_poll()
+ * -- is handed the select() result sets (NULL on a timeout) so it can
+ * tell which of the two fired. A slow safety refresh
+ * (STORAGE_SNAPSHOT_SAFETY_MS) covers changes neither source reports;
+ * if neither source could be opened at all, it falls back to the old
+ * 2-second poll so toasts keep working. */
+int storage_events_fds(fd_set *rfds, fd_set *efds, int maxfd);
+uint64_t storage_events_next_wake_ms(void);
+void storage_events_poll(uint64_t now, const fd_set *rfds, const fd_set *efds);
 
 /* ---- live window thumbnails: XComposite, no libpulse-style dlopen (thumb.c) ----
  *

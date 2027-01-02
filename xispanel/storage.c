@@ -11,9 +11,11 @@
  * instant, but it stat()s every block device, so a spun-down or dying USB
  * disk can stall it for seconds -- and anything that stalls here stalls
  * the whole panel (see asyncmd.c's doc comment). Going through asyncmd
- * also means widgets/storage.c and storage_events.c, which ask on
- * different intervals for the exact same command, now share one child
+ * also means widgets/storage.c and storage_events.c share one child
  * process and one snapshot instead of each forking its own.
+ * storage_events.c drives the refreshes off /dev + mount-table events
+ * (storage_refresh() below); the widget only reads the cached
+ * snapshot, so an idle panel no longer forks `lsblk` on a timer.
  */
 #include "xispanel.h"
 
@@ -89,6 +91,23 @@ static void apply_kv(StorageDevice *d, char removable[8], char hotplug[8], const
     } else if (!strcmp(key, "HOTPLUG")) {
         xis_strlcpy(hotplug, val, 8);
     }
+}
+
+uint64_t storage_generation(void)
+{
+    return asyncmd_generation(STORAGE_LSBLK_CMD);
+}
+
+/* Forces a fresh `lsblk` run now, whatever the snapshot's age -- the
+ * event-driven counterpart to storage_list()'s refresh_ms, called by
+ * storage_events.c when /dev or the mount table changes. Returns 1
+ * when a run was already in flight (see asyncmd_invalidate()). */
+int storage_refresh(void)
+{
+    int in_flight = asyncmd_invalidate(STORAGE_LSBLK_CMD);
+    const char *text = "";
+    asyncmd_get(STORAGE_LSBLK_CMD, STORAGE_SNAPSHOT_SAFETY_MS, &text); /* spawns now unless in flight */
+    return in_flight;
 }
 
 uint64_t storage_list(unsigned refresh_ms, StorageDevice *out, int max, int *out_count)
