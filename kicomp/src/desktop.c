@@ -435,9 +435,12 @@ bool desktop_request_hold(const CompWindow *w, int ms)
     msg.data.data32[0] = w->client != XCB_NONE ? w->client : w->id;
     msg.data.data32[1] = (uint32_t)ms;
 
-    xcb_send_event(comp.conn, 0, comp.root,
-                   XCB_EVENT_MASK_SUBSTRUCTURE_NOTIFY |
-                   XCB_EVENT_MASK_SUBSTRUCTURE_REDIRECT,
+    /* Redirect only, no Notify: _KIWM_HOLD_WINDOW is kiwm's own
+     * protocol and kiwm selects Redirect on the root, while Notify
+     * would also deliver a copy to every client watching root
+     * structure (the panel) -- one wakeup per window per renewal,
+     * forever, for a message none of them can act on. */
+    xcb_send_event(comp.conn, 0, comp.root, XCB_EVENT_MASK_SUBSTRUCTURE_REDIRECT,
                    (const char *)&msg);
     xcb_flush(comp.conn);
     return true;

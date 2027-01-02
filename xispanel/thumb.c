@@ -218,8 +218,9 @@ static void ask_hold(Window win)
     ev.xclient.format = 32;
     ev.xclient.data.l[0] = (long)win;
     ev.xclient.data.l[1] = HOLD_MS;
-    XSendEvent(g_dpy, DefaultRootWindow(g_dpy), False,
-               SubstructureNotifyMask | SubstructureRedirectMask, &ev);
+    /* Redirect only: see desktop_request_hold() in kicomp -- Notify
+     * copies would wake every root-structure watcher (ourselves). */
+    XSendEvent(g_dpy, DefaultRootWindow(g_dpy), False, SubstructureRedirectMask, &ev);
     XFlush(g_dpy);
     /* No reply, and none wanted: the window mapping is the answer, and it
      * arrives as the MapNotify note_structure_event() already watches
